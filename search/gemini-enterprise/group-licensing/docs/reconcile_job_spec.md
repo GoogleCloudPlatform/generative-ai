@@ -357,13 +357,51 @@ Hexagonal layering applies. The new service imports ports only.
 
 - No port changes, so `mocks_test.go` needs no new methods.
 - `LicenseConfigEntry.SKU` is needed because the direct-law index key carries no SKU. Without it, fallback pools and the tier of a held pool cannot be resolved in that mode. The field is additive.
-- `joiner.go` and `gc.go` keep their behavior. Shared logic (the staleness clock, batching, exhaustion handling) MAY be extracted into helpers they also call, provided their existing tests pass unmodified.
+- `joiner.go` and `gc.go` keep their behavior. Shared logic (the staleness clock, batching, exhaustion handling) MAY be extracted into helpers they also call, provided every existing test passes without edits (section 13.1).
 
 ## 13. Tests
 
-Unit tests only, following the repo conventions: white-box, table-driven, `testify/mock` ports from `mocks_test.go`, no credentials.
+All tests are unit tests under the repo conventions:
 
-**`internal/services/reconcile_test.go`**
+- white-box, in the package under test;
+- table-driven with `t.Run`;
+- port mocks from `internal/services/mocks_test.go`;
+- config fixtures written to `t.TempDir()`;
+- adapter tests through the package-private `newWith*` constructors;
+- no credentials and no network.
+
+`go test ./...` and `go vet ./...` MUST pass.
+
+### 13.1 Existing tests
+
+- Every existing test MUST pass without edits. The changes in section 12 are additive, so an existing test that needs editing signals a change in legacy behavior.
+- Two existing tests call unexported code directly, which fixes its shape. Extracting shared helpers MUST leave both as they are:
+  - `TestJoinerService_collectGroupMembers_PageLimitReached` fixes the `collectGroupMembers` signature and the `userEntitlement` type.
+  - `TestGCService_processProject_PageLimitReached` fixes the `GCService.processProject` signature.
+- The new `reconcile_test.go` shares package `services` with the joiner and GC tests. It reuses their helpers and mocks (`boolPtr`, `projectNumber`, `licenseIndexForProject`, `MockIdpClient`, `MockGeminiClient`, `MockResourceManagerClient`). Redeclaring any of them does not compile.
+
+### 13.2 Additions to existing test files
+
+| File | Add |
+|---|---|
+| `internal/config/job_settings_test.go` | A `JOB_TYPE=reconcile` case in the `TestLoadJobSettings` table. Cases for `GC_SKIP_GROUP_EVAL` under reconcile once O2 is decided. |
+| `internal/config/config_test.go` | `fallback_subscription_tier` absent, empty, valid, not a recognized SKU, and not a string. Each case checks the reconcile validation result, and that `Load` succeeds exactly as it does without the field. |
+| `internal/models/enums_test.go` | `WorkflowReconcile` in `TestWorkflowType_Values`. |
+| `internal/models/dto/sync_test.go` | For the reconcile request and response types, the same `Validate`, request-ID, and zero-value tests the existing types have. |
+| `internal/adapters/discoveryengine/adapter_test.go` | `LicenseConfigEntry.SKU` in the `TestAccumulateLicenseConfigs_*` cases, for automatic and direct-law modes. A `NO_LICENSE_ATTEMPTED_LOGIN` record is returned as a non-assigned record with `lastLoginTime` and `createTime` populated, which rule 6.2 depends on. If O5 is adopted: `update_time` mapped, and absent. |
+
+No test changes are needed in:
+
+- `internal/services/mocks_test.go`, because no port changes;
+- `internal/adapters/cloudidentity/adapter_test.go` and `internal/middleware/logging_test.go`, because that code does not change.
+
+`cmd/job/main.go` has no tests today. Its new dispatch branch stays untested, like the existing branches.
+
+### 13.3 New file: `internal/services/reconcile_test.go`
+
+Cases that assert on a warning capture log output by replacing `slog.Default()` for the test and restoring it in `t.Cleanup`. `middleware` offers no way to put a logger into the context from another package. These cases MUST NOT run in parallel.
+
+**Staleness and grants** (sections 4.1 and 6.2)
 
 1. A stale assigned license is revoked whether its pool is managed, fallback, or unmanaged, and the user is not granted in the same run.
 2. An entitled user with no assigned license:
@@ -371,27 +409,57 @@ Unit tests only, following the repo conventions: white-box, table-driven, `testi
    - is granted with the stored principal when their record is not stale;
    - is granted with the address as Cloud Identity returned it when no record exists.
 3. With `staleness_threshold_days = 0`, nothing is revoked as stale and every entitled user without a license is granted.
-4. An already-correct license produces no write, including one in a key's second pool. A second run issues no writes.
-5. A non-member in a membership-enforced pool is revoked when `HasMember` is false for all of L's groups, kept when any is true, and skipped with a warning on `ErrInvalidMemberKey`.
-6. A non-member in an unmanaged pool or a fallback pool is left alone.
-7. When the fallback tier is also configured for groups, a non-member keeps the license and one warning is logged.
-8. A downgrade is cancelled when `HasMember` is true for a held-tier group, applied when false, and skipped on `ErrInvalidMemberKey`.
-9. An upgrade into a full pool goes one by one, spills to the next pool, then soft-fails. No revoke is sent for the user.
-10. Writes within a location are ordered: revokes, downgrades, upgrades, grants.
-11. A user entitled in two locations is granted in both. A license in L is not justified by a group that appears only in another location's entries.
-12. In direct-law mode the last listed entry wins, and already correct means the same subscription.
-13. A group shared by several projects and locations is listed once per run.
-14. A truncated license listing skips new grants for that location and logs a warning.
-15. A target key with no pool fails the project before any write.
-16. In a dry run, `BatchUpdateUserLicenses` is never called and the counts reflect the planned actions.
-17. Matching ignores case and surrounding whitespace.
+4. The staleness clock agrees with GC for: a recent sign-in, an old sign-in, and no sign-in with a recent, an old, and an absent `createTime`. If one shared function serves both jobs, one table test of that function covers this.
 
-**Other packages**
+**No-op rule and matching** (sections 4.3, 8.3, and 8.4)
 
-18. `config`: `fallback_subscription_tier` valid, absent, and invalid under reconcile. An invalid value does not fail `Load` for the legacy job types.
-19. `config`: `JOB_TYPE=reconcile` is accepted.
-20. `discoveryengine`: `LicenseConfigEntry.SKU` is populated in automatic and direct-law modes.
-21. Existing joiner and GC tests pass unmodified.
+5. An already-correct license produces no write, including one in a key's second pool. A second run issues no writes.
+6. Matching ignores case and surrounding whitespace.
+7. A held pool matches its index entry when the two paths differ only in project ID versus project number. A path that does not parse is treated as unmanaged.
+
+**Membership** (sections 6.1 and 6.3)
+
+8. A non-member in a membership-enforced pool is revoked when `HasMember` is false for all of L's groups, kept when any is true, and skipped with a warning on `ErrInvalidMemberKey`.
+9. A non-member in an unmanaged pool or a fallback pool is left alone.
+10. Members whose type is not `USER` are ignored.
+11. A group shared by several projects and locations is listed once per run.
+12. Group and license listings that span several pages are read in full.
+
+**Fallback tier** (section 5.2)
+
+13. When the fallback tier is also configured for groups, a non-member keeps the license and one warning is logged.
+14. When a configured project and location has no active pool of the fallback tier, one warning is logged.
+15. An entitled user who holds a fallback or unmanaged license is moved to their entitled tier.
+
+**Moves** (sections 6.1, 6.3, and 8.2)
+
+16. A downgrade is cancelled when `HasMember` is true for a held-tier group, applied when false, and skipped on `ErrInvalidMemberKey`. It proceeds without a check when the held tier has no configured groups.
+17. Writes within a location are ordered: revokes, downgrades, upgrades, grants.
+18. In direct-law mode the last listed entry wins, and already correct means the same subscription.
+
+**Locations** (section 4)
+
+19. A user entitled in two locations is granted in both. A license in L is not justified by a group that appears only in another location's entries.
+
+**Batching and exhaustion** (section 8.3)
+
+20. More than `MaxBatchSize` revocations, and more than `MaxBatchSize` grants, are split into chunks. Grants and revokes never share a call.
+21. A grant into a full pool and an upgrade into a full pool each go one by one, spill to the key's next pool, then soft-fail. No revoke is sent for the user being upgraded.
+22. Updates within a group are sent in the same order on every run.
+
+**Errors and limits** (section 9)
+
+23. A license listing that reaches `MaxPagesPerGroup` skips new grants for that location and logs a warning. A group listing that reaches it logs a warning and the run continues.
+24. A target key with no pool fails the project before any write.
+25. A hard error from each port method is returned, and no later write is sent.
+26. A cancelled context returns an error before any port call.
+
+**Dry run and reporting** (sections 8.5 and 11)
+
+27. In a dry run, `BatchUpdateUserLicenses` is never called and the counts reflect the planned actions.
+28. A run that exercises every action reports the right count in each field of section 11.
+29. Log output at `INFO` and above contains no user address, except in `problematic_username`.
+30. If O5 is adopted: a stale license whose `updateTime` is later than `lastSeen` plus the threshold is counted in `licenses_regranted_while_stale` and triggers the warning.
 
 ## 14. Behavior changes from the legacy jobs
 
