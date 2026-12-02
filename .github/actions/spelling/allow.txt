@@ -251,7 +251,6 @@ Evalset
 Evalsets
 Eventarc
 Exfil
-Fairwind
 FAISS
 FAQs
 FDCWD
@@ -270,6 +269,7 @@ FTPS
 FYWWN
 Failsafe
 Fairall
+Fairwind
 Familia
 Fangming
 Fastmcp
@@ -1327,6 +1327,7 @@ docstring
 doi
 dotpath
 dotprompt
+downmixes
 dpf
 dpi
 dpo
@@ -1970,6 +1971,7 @@ ntry
 nunique
 nvidia
 oai
+oatmilk
 objc
 ocr
 odr
