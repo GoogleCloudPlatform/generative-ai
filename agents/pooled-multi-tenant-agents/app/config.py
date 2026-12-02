@@ -121,7 +121,7 @@ DEFAULT_TENANT_POLICIES: Mapping[str, TenantPolicy] = MappingProxyType(
             tier="enterprise",
             oidc_issuer="https://finvault.okta.com/oauth2/default",
             oidc_audience="cymbal-cloudops-api",
-            service_account_email="ct-finvault@cymbal-multitenancy-example.iam.gserviceaccount.com",
+            service_account_email="ct-finvault@cymbal-multitenancy.example.com",
             kms_key_name=(
                 "projects/cymbal-multitenancy-example/locations/us-central1/"
                 "keyRings/cymbal-tenants/cryptoKeys/tenant-finvault-alpha"
@@ -148,9 +148,7 @@ DEFAULT_TENANT_POLICIES: Mapping[str, TenantPolicy] = MappingProxyType(
             tier="standard",
             oidc_issuer="https://login.microsoftonline.com/retailstream-tenant/v2.0",
             oidc_audience="cymbal-cloudops-api",
-            service_account_email=(
-                "ct-retailstream@cymbal-multitenancy-example.iam.gserviceaccount.com"
-            ),
+            service_account_email="ct-retailstream@cymbal-multitenancy.example.com",
             kms_key_name=(
                 "projects/cymbal-multitenancy-example/locations/us-central1/"
                 "keyRings/cymbal-tenants/cryptoKeys/tenant-retailstream-beta"
@@ -176,7 +174,7 @@ DEFAULT_TENANT_POLICIES: Mapping[str, TenantPolicy] = MappingProxyType(
             tier="enterprise",
             oidc_issuer="https://eurobank.okta.eu/oauth2/default",
             oidc_audience="cymbal-cloudops-api",
-            service_account_email="ct-eurobank@cymbal-multitenancy-example.iam.gserviceaccount.com",
+            service_account_email="ct-eurobank@cymbal-multitenancy.example.com",
             kms_key_name=(
                 "projects/cymbal-multitenancy-example/locations/europe-west3/"
                 "keyRings/cymbal-tenants/cryptoKeys/tenant-eurobank-gamma"
