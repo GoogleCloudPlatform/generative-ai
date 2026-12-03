@@ -10,7 +10,7 @@
 - **Module:** `github.com/GoogleCloudPlatform/generative-ai/search/gemini-enterprise/group-licensing`
 - **Language:** Go 1.25.4
 - **Deployment:** Google Cloud Run Jobs (serverless batch — no HTTP server)
-- **Purpose:** Automates Gemini Enterprise license lifecycle management by reconciling Google Cloud Identity group membership with Discovery Engine user license state. Runs two independent workflows from a single binary: `joiner` (grant) and `garbage_collection` (revoke).
+- **Purpose:** Automates Gemini Enterprise license lifecycle management by reconciling Google Cloud Identity group membership with Discovery Engine user license state. Runs three workflows from a single binary: `reconcile` (unified end-to-end reconciliation), plus the legacy `joiner` (grant) and `garbage_collection` (revoke) workflows.
 
 ## Quick reference
 
@@ -57,16 +57,18 @@ Add this to any new adapter you write.
 | `internal/ports/gemini.go` | `GeminiClient` interface (Discovery Engine) |
 | `internal/ports/idp.go` | `IdpClient` interface (Cloud Identity) |
 | `internal/ports/resourcemanager.go` | `ResourceManagerClient` interface |
-| `internal/services/joiner.go` | Joiner workflow business logic |
-| `internal/services/gc.go` | GC workflow business logic + `chunkLicenseUpdates` (shared) |
+| `internal/services/reconcile.go` | Unified reconcile workflow business logic (self-contained; zero dependency on `joiner.go` or `gc.go`) |
+| `internal/services/joiner.go` | Legacy joiner workflow business logic |
+| `internal/services/gc.go` | Legacy GC workflow business logic + `chunkLicenseUpdates` (legacy shared) |
 | `internal/services/mocks_test.go` | `testify/mock` implementations of all three ports (package-internal) |
 | `internal/models/types.go` | Domain data structures: `Member`, `UserLicense`, `LicenseUpdate`, `LicenseConfigKey`, `LicenseConfigEntry`, `LicenseConfigIndex` |
 | `internal/models/enums.go` | All typed-string enums: `SKU`, `WorkflowType`, `LicenseState`, `LicenseAction`, `Location`, `MemberType` |
 | `internal/models/errors.go` | All sentinel errors — use `errors.Is` against these |
 | `internal/models/constants.go` | `MaxBatchSize=100`, `MembersListPageSize=200`, `MaxPagesPerGroup=5000`, `ConfigFilePath` |
-| `internal/models/dto/sync.go` | Request and response DTOs (`SyncAddRequest`/`Response`, `SyncRemoveRequest`/`Response`) |
+| `internal/models/dto/sync.go` | Request and response DTOs (`SyncAddRequest`/`Response`, `SyncRemoveRequest`/`Response`, `SyncReconcileRequest`/`Response`) |
 | `internal/config/config.go` | JSON config parsing and validation rules for entitlement configuration |
 | `internal/config/job_settings.go` | Parses and validates Cloud Run Job runtime environment variables (`JOB_TYPE`, `DRY_RUN`, etc.) |
+| `internal/adapters/retry/retry.go` | Stdlib-only exponential backoff with jitter for transient `429` / `5xx` API errors |
 | `internal/adapters/discoveryengine/adapter.go` | Most complex adapter — see Known Constraints below |
 | `internal/adapters/cloudidentity/adapter.go` | Cloud Identity Admin SDK adapter implementation |
 | `internal/adapters/resourcemanager/adapter.go` | Cloud Resource Manager API v3 adapter implementation |
@@ -96,6 +98,16 @@ type ResourceManagerClient interface {
 
 ## Workflows
 
+### Reconcile (`JOB_TYPE=reconcile`)
+
+1. Once per run: `FetchLicenseConfigIndex`, `ResolveProjectNumber` for all assigned projects, capture `now`, and initialize a run-scoped normalized group cache shared across projects and locations (`ListMembers` called once per unique normalized group).
+2. Per project and distinct configured location `L`, execute in strict phase order so seats are vacated before being claimed:
+   - **Resolve targets:** Build `L`'s entitlement map from cached groups (highest SKU precedence in automatic mode; last listed entry in direct-law mode). Fail before any write if a target key with cached users has no pool in `LicenseConfigIndex`.
+   - **Scan and revoke:** Page `ListUserLicenses` up to `MaxPagesPerGroup`. Match held pools on `(location, licenseConfigID)` for that project number and location to classify managed vs. unmanaged pools. Revoke stale licenses across all pools (tracking `licenses_regranted_while_stale` via `UpdateTime` strictly for once-per-project external-modification `WARN` observability); leave already-correct licenses untouched (no-op rule); queue cached downgrades and upgrades; run priority-ordered `HasMember` checks for cache misses on managed pools; leave non-members on unmanaged pools untouched. Flush revocations per page in `MaxBatchSize` chunks.
+   - **Downgrades:** Confirm cached downgrades via priority-ordered `HasMember` strictly above cached target up to and including the held tier (retargeting to intermediate qualified tiers when found), combine with Row-5 confirmed downgrades, and apply in deterministic `MaxBatchSize` batches with multi-pool spill.
+   - **Upgrades:** Apply queued upgrades in deterministic `MaxBatchSize` batches with multi-pool spill.
+   - **New grants:** Skipped if `ListUserLicenses` hit `MaxPagesPerGroup`. Hold back entitled users whose existing non-assigned record is stale; grant non-stale existing records with their stored `UserPrincipal` and brand-new users with their Cloud Identity email, in deterministic `MaxBatchSize` batches with multi-pool spill.
+
 ### Joiner (`JOB_TYPE=joiner`)
 
 1. `FetchLicenseConfigIndex` — builds a `LicenseConfigIndex`: `map[LicenseConfigKey][]LicenseConfigEntry`. Multiple active subscriptions for the same `(SKU, ProjectNumber, Location)` appear as distinct slice entries (multi-pool spill).
@@ -121,9 +133,9 @@ type ResourceManagerClient interface {
 
 | Error | Classification | Behavior |
 |---|---|---|
-| `ErrLicensesExhausted` | Soft failure (joiner only) | Fetch usage stats, retry 1-by-1, spill to next pool, `WARN` log, exit 0 |
-| `ErrInvalidMemberKey` | Soft failure (GC only) | Skip user, `WARN` log with `problematic_username`, no revocation |
-| `ErrAPIRateLimited` | Hard failure | Return error, job exits 1 |
+| `ErrLicensesExhausted` | Soft failure (`joiner` and `reconcile`) | Fetch usage stats, retry 1-by-1, spill to next pool, `WARN` log, exit 0 |
+| `ErrInvalidMemberKey` | Soft failure (`garbage_collection` and `reconcile`) | Skip user, `WARN` log with `problematic_username`, no revocation or move |
+| `ErrAPIRateLimited` / `ErrAPIUnavailable` | Transient retry in adapters; hard failure once retries exhausted | Retried up to 4 times with exponential backoff + jitter in adapter layer; returns error and exits 1 if exhausted |
 | All other errors | Hard failure | Return error, job exits 1 |
 
 Never promote a soft-failure error to a hard failure. Never demote a hard failure to a soft one without explicit justification.
@@ -160,11 +172,11 @@ Environment variables (`internal/config/job_settings.go`):
 
 | Variable | Required | Default | Notes |
 |---|---|---|---|
-| `JOB_TYPE` | Yes | — | `joiner` or `garbage_collection` |
+| `JOB_TYPE` | Yes | — | `reconcile`, `joiner`, or `garbage_collection` |
 | `DRY_RUN` | No | `false` | Skips all write API calls when `true` |
 | `DIRECT_LAW` | No | `false` | When true, assignments map to admin-specified subscription IDs |
-| `GC_SKIP_GROUP_EVAL` | No | `false` | When true, GC skips group membership checks and revokes based on staleness only |
-| `GC_GROUP_CACHING_MODE` | No | `false` | When true, GC pre-fetches and caches group members in memory |
+| `GC_SKIP_GROUP_EVAL` | No | `false` | When true, GC skips group membership checks and revokes based on staleness only (ignored by `reconcile`) |
+| `GC_GROUP_CACHING_MODE` | No | `false` | When true, GC pre-fetches and caches group members in memory (ignored by `reconcile`, which always caches groups) |
 | `CLOUD_RUN_TASK_INDEX` | No | `0` | Injected by Cloud Run |
 | `CLOUD_RUN_TASK_COUNT` | No | `1` | Injected by Cloud Run |
 
@@ -193,7 +205,15 @@ Environment variables (`internal/config/job_settings.go`):
 
 **PII policy:** User email addresses must not appear in log output at `INFO` level or higher. The sole exception is the `problematic_username` field in the GC `ErrInvalidMemberKey` warning — it is deliberate and logged to help operators diagnose malformed emails stored in Discovery Engine.
 
-**`GROUP`-typed members are discarded in the joiner:** `ListMembers` is called with `includeDerivedMembership=true`, which causes the Admin SDK to return flattened leaf members. Any `Member` whose `Type != MemberTypeUser` is skipped. Do not attempt to recurse into nested groups manually.
+**`GROUP`-typed members are discarded in the joiner and reconcile:** `ListMembers` is called with `includeDerivedMembership=true`, which causes the Admin SDK to return flattened leaf members. Any `Member` whose `Type != MemberTypeUser` is skipped. Do not attempt to recurse into nested groups manually.
+
+**Observed Discovery Engine `lastLoginTime` / `updateTime` behavior and SDK doc discrepancy:** Observed live behavior shows that when an unassigned (`NO_LICENSE`) user tries to sign in and is denied, state transitions to `NO_LICENSE_ATTEMPTED_LOGIN`, `lastLoginTime` advances to the attempt time, `updateTime` changes, and `createTime` stays unchanged (contradicting SDK docs stating `NO_LICENSE_ATTEMPTED_LOGIN` is only used on first login). Sending a grant for an already-assigned license in the same pool also mutates `updateTime`. Therefore `updateTime` MUST NEVER be used in license decisions (it is used solely in `reconcile` for the once-per-project external-modification `WARN`).
+
+**Reconcile no-op rule:** `ReconcileService` MUST NOT issue a write for a user who already holds an `ASSIGNED` license in any pool of their target key (preventing unnecessary `updateTime` churn and re-stamping across pools).
+
+**Reconcile decoupling from legacy services:** `internal/services/reconcile.go` and `internal/services/reconcile_test.go` are strictly independent of `joiner.go`, `gc.go`, `joiner_test.go`, and `gc_test.go` (sharing only `internal/services/mocks_test.go`). Deleting the legacy service and test files must leave reconcile compiling and passing with zero edits.
+
+**Adapter-level retry (`internal/adapters/retry`):** Transient `429` (including Cloud Identity HTTP 403 rate-limit/quota reasons) and `5xx`/unavailable errors are retried inside the adapter layer using only the Go standard library (`retry.DefaultConfig()` in production; `retry.TestConfig()` with 0ms sleep in package-private `newWith*` test constructors). Keep retry logic in the adapter layer so ports and services remain transport-agnostic.
 
 ## External API surface
 

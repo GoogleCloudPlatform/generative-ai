@@ -670,6 +670,7 @@ func TestAccumulateLicenseConfigs_SingleActiveEntry(t *testing.T) {
 	key := models.LicenseConfigKey{SKU: models.SKUEnterprise, ProjectNumber: "123", Location: models.LocationGlobal}
 	require.Len(t, index[key], 1)
 	assert.Equal(t, "projects/123/locations/global/licenseConfigs/ent-1", index[key][0].Path)
+	assert.Equal(t, models.SKUEnterprise, index[key][0].SKU)
 	assert.Equal(t, int64(50), index[key][0].AllocatedCount)
 }
 
@@ -703,6 +704,8 @@ func TestAccumulateLicenseConfigs_TwoSubscriptionsSameSKUProjectLocation_BothAcc
 	paths := map[string]int64{index[key][0].Path: index[key][0].AllocatedCount, index[key][1].Path: index[key][1].AllocatedCount}
 	assert.Equal(t, int64(30), paths["projects/123/locations/global/licenseConfigs/ent-pool-a"])
 	assert.Equal(t, int64(20), paths["projects/123/locations/global/licenseConfigs/ent-pool-b"])
+	assert.Equal(t, models.SKUEnterprise, index[key][0].SKU)
+	assert.Equal(t, models.SKUEnterprise, index[key][1].SKU)
 }
 
 func TestAccumulateLicenseConfigs_InactiveSubscription_Excluded(t *testing.T) {
@@ -798,5 +801,134 @@ func TestAccumulateLicenseConfigs_DirectLaw(t *testing.T) {
 	require.Contains(t, index, key, "expected index key to map via subscription ID under direct_law mode")
 	require.Len(t, index[key], 1)
 	assert.Equal(t, "projects/123/locations/global/licenseConfigs/sub-uuid-abc-123", index[key][0].Path)
+	assert.Equal(t, models.SKUEnterprise, index[key][0].SKU)
 	assert.Equal(t, int64(100), index[key][0].AllocatedCount)
+}
+
+func TestListUserLicenses_TransientUnavailable_RecoversOnRetry(t *testing.T) {
+	page := []*discoveryenginepb.UserLicense{
+		{
+			UserPrincipal:          "alice@example.com",
+			LicenseConfig:          "projects/123/locations/global/licenseConfigs/ent-1",
+			LicenseAssignmentState: discoveryenginepb.UserLicense_ASSIGNED,
+		},
+	}
+
+	mockClient := new(fakeUserLicenseClient)
+	mockClient.On("ListUserLicenses", mock.Anything, mock.AnythingOfType("*discoveryenginepb.ListUserLicensesRequest")).
+		Return(newFakeIterator(nil, makeGRPCError(codes.Unavailable))).Once()
+	mockClient.On("ListUserLicenses", mock.Anything, mock.AnythingOfType("*discoveryenginepb.ListUserLicensesRequest")).
+		Return(newFakeIterator([][]*discoveryenginepb.UserLicense{page}, nil)).Once()
+
+	adapter := newWithClient(mockClient)
+	got, tok, err := adapter.ListUserLicenses(context.Background(), "my-project", models.LocationGlobal, "")
+
+	require.NoError(t, err)
+	assert.Equal(t, "", tok)
+	require.Len(t, got, 1)
+	assert.Equal(t, "alice@example.com", got[0].UserEmail)
+	mockClient.AssertNumberOfCalls(t, "ListUserLicenses", 2)
+	mockClient.AssertExpectations(t)
+}
+
+func TestBatchUpdateUserLicenses_TransientResourceExhausted_RecoversOnRetry(t *testing.T) {
+	updates := []models.LicenseUpdate{
+		{UserEmail: "alice@example.com", LicenseConfigPath: "projects/123/locations/global/licenseConfigs/ent-1", Action: models.LicenseActionGrant},
+	}
+
+	mockClient := new(fakeUserLicenseClient)
+	mockClient.On("BatchUpdateUserLicenses", mock.Anything, mock.AnythingOfType("*discoveryenginepb.BatchUpdateUserLicensesRequest")).
+		Return(makeGRPCError(codes.ResourceExhausted)).Once()
+	mockClient.On("BatchUpdateUserLicenses", mock.Anything, mock.AnythingOfType("*discoveryenginepb.BatchUpdateUserLicensesRequest")).
+		Return(nil).Once()
+
+	adapter := newWithClient(mockClient)
+	err := adapter.BatchUpdateUserLicenses(context.Background(), "my-project", models.LocationGlobal, updates)
+
+	require.NoError(t, err)
+	mockClient.AssertNumberOfCalls(t, "BatchUpdateUserLicenses", 2)
+	mockClient.AssertExpectations(t)
+}
+
+func TestBatchUpdateUserLicenses_LicensesExhausted_NotRetried(t *testing.T) {
+	updates := []models.LicenseUpdate{
+		{UserEmail: "alice@example.com", LicenseConfigPath: "projects/123/locations/global/licenseConfigs/ent-1", Action: models.LicenseActionGrant},
+	}
+
+	exhaustionErr := status.Error(codes.InvalidArgument, "Subscription reaches the limit of 3 licenses for license config projects/123/locations/global/licenseConfigs/ent-1")
+
+	mockClient := new(fakeUserLicenseClient)
+	mockClient.On("BatchUpdateUserLicenses", mock.Anything, mock.AnythingOfType("*discoveryenginepb.BatchUpdateUserLicensesRequest")).
+		Return(exhaustionErr)
+
+	adapter := newWithClient(mockClient)
+	err := adapter.BatchUpdateUserLicenses(context.Background(), "my-project", models.LocationGlobal, updates)
+
+	require.Error(t, err)
+	assert.ErrorIs(t, err, models.ErrLicensesExhausted)
+	assert.ErrorIs(t, err, models.ErrBatchUpdateFailed)
+	mockClient.AssertNumberOfCalls(t, "BatchUpdateUserLicenses", 1)
+}
+
+func TestListUserLicenses_NoLicenseAttemptedLogin(t *testing.T) {
+	loginTime := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	createTime := time.Date(2026, 1, 10, 8, 0, 0, 0, time.UTC)
+
+	page := []*discoveryenginepb.UserLicense{
+		{
+			UserPrincipal:          "returning@example.com",
+			LicenseConfig:          "",
+			LicenseAssignmentState: discoveryenginepb.UserLicense_NO_LICENSE_ATTEMPTED_LOGIN,
+			LastLoginTime:          timestamppb.New(loginTime),
+			CreateTime:             timestamppb.New(createTime),
+		},
+	}
+	fakeIt := newFakeIterator([][]*discoveryenginepb.UserLicense{page}, nil)
+
+	mockClient := new(fakeUserLicenseClient)
+	mockClient.On("ListUserLicenses", mock.Anything, mock.AnythingOfType("*discoveryenginepb.ListUserLicensesRequest")).
+		Return(fakeIt)
+
+	adapter := newWithClient(mockClient)
+	got, _, err := adapter.ListUserLicenses(context.Background(), "my-project", models.LocationGlobal, "")
+
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, models.LicenseStateRevoked, got[0].State)
+	assert.True(t, got[0].LastLoginTime.Equal(loginTime))
+	assert.True(t, got[0].AssignmentTime.Equal(createTime))
+	mockClient.AssertExpectations(t)
+}
+
+func TestListUserLicenses_UpdateTimeMapping(t *testing.T) {
+	updateTime := time.Date(2026, 11, 20, 15, 30, 0, 0, time.UTC)
+
+	page := []*discoveryenginepb.UserLicense{
+		{
+			UserPrincipal:          "with-update@example.com",
+			LicenseConfig:          "projects/123/locations/global/licenseConfigs/ent-1",
+			LicenseAssignmentState: discoveryenginepb.UserLicense_ASSIGNED,
+			UpdateTime:             timestamppb.New(updateTime),
+		},
+		{
+			UserPrincipal:          "without-update@example.com",
+			LicenseConfig:          "projects/123/locations/global/licenseConfigs/ent-1",
+			LicenseAssignmentState: discoveryenginepb.UserLicense_ASSIGNED,
+			UpdateTime:             nil,
+		},
+	}
+	fakeIt := newFakeIterator([][]*discoveryenginepb.UserLicense{page}, nil)
+
+	mockClient := new(fakeUserLicenseClient)
+	mockClient.On("ListUserLicenses", mock.Anything, mock.AnythingOfType("*discoveryenginepb.ListUserLicensesRequest")).
+		Return(fakeIt)
+
+	adapter := newWithClient(mockClient)
+	got, _, err := adapter.ListUserLicenses(context.Background(), "my-project", models.LocationGlobal, "")
+
+	require.NoError(t, err)
+	require.Len(t, got, 2)
+	assert.True(t, got[0].UpdateTime.Equal(updateTime))
+	assert.True(t, got[1].UpdateTime.IsZero())
+	mockClient.AssertExpectations(t)
 }

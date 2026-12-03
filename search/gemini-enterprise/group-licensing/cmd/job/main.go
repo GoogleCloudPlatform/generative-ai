@@ -136,6 +136,16 @@ func main() {
 			slog.Error("garbage collection workflow failed", slog.Any("error", err))
 			os.Exit(1)
 		}
+
+	case models.WorkflowReconcile:
+		req := dto.SyncReconcileRequest{
+			DryRun:    &settings.DryRun,
+			DirectLaw: &settings.DirectLaw,
+		}
+		if _, err := services.NewReconcileService(idpAdapter, geminiAdapter, rmAdapter).Run(ctx, cfg, req); err != nil {
+			slog.Error("reconcile workflow failed", slog.Any("error", err))
+			os.Exit(1)
+		}
 	}
 
 	// Step 8: clean exit.

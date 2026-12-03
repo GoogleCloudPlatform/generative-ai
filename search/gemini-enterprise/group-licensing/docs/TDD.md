@@ -76,26 +76,30 @@ Each project maps to an ordered array of entitlement entries. A project may have
 
 | Field | Type | Required | Description |
 | ----- | ----- | ----- | ----- |
-| `subscription_tier` | string | Yes | The Gemini SKU to assign. Must be a valid `SubscriptionTier` enum value (see section 5.3). |
+| `subscription_tier` | string | Yes | The Gemini SKU to assign. Must be a valid `SubscriptionTier` enum value (see section 5.4). |
 | `location` | string | Yes | Geographic region for license management. Must be one of: `global`, `us`, `eu`. |
 | `groups` | array of strings | Yes | List of Google Group email addresses whose members are entitled to this SKU. |
 ```
 
 ## **4. Job Definitions & Triggers**
 
-The utility is packaged as a single container image and deployed as **two Cloud Run Job definitions**, each configured with a different `JOB_TYPE` environment variable. Both jobs are triggered by Cloud Scheduler via the Cloud Run Jobs API on independent schedules.
+The utility is packaged as a single container image and supports **three Cloud Run Job workflows**, selected via the `JOB_TYPE` environment variable. New deployments can run a single `reconcile` job definition instead of pairing the legacy `joiner` and `garbage_collection` jobs. Jobs are triggered by Cloud Scheduler via the Cloud Run Jobs API.
 
 | Job Definition | `JOB_TYPE` | Schedule | Description |
 | ----- | ----- | ----- | ----- |
-| `gemini-box-office-joiner` | `joiner` | Daily (24hr) | Finds and grants licenses to members of entitled groups. |
-| `gemini-box-office-gc` | `gc` | Every 6 hours | Finds and revokes licenses from stale or unentitled users. |
+| `gemini-box-office-reconcile` | `reconcile` | Every 6 hours | Unified reconciliation: revokes stale/unentitled licenses, applies tier downgrades and upgrades, and grants missing licenses to active members in one pass without no-op rewrites. |
+| `gemini-box-office-joiner` | `joiner` | Daily (24hr) | Legacy workflow: finds and grants licenses to members of entitled groups. |
+| `gemini-box-office-gc` | `garbage_collection` | Every 6 hours | Legacy workflow: finds and revokes licenses from stale or unentitled users. |
 
 ### **4.1. Environment Variables**
 
 | Variable | Source | Description | Default |
 | ----- | ----- | ----- | ----- |
-| `JOB_TYPE` | Job definition | Selects the workflow to execute (`joiner` or `gc`). Required. | — |
+| `JOB_TYPE` | Job definition | Selects the workflow to execute (`reconcile`, `joiner`, or `garbage_collection`). Required. | — |
 | `DRY_RUN` | Job definition / per-execution override | When `true`, evaluation runs in full but no write API calls are made. Can be overridden per execution via the Cloud Scheduler request body. | `false` |
+| `DIRECT_LAW` | Job definition | When `true`, assigns by admin-specified `subscription_id` (last listed config entry wins). Supported by all workflows. | `false` |
+| `GC_SKIP_GROUP_EVAL` | Job definition | When `true`, `garbage_collection` skips group membership checks and revokes on staleness only. Ignored by `reconcile`. | `false` |
+| `GC_GROUP_CACHING_MODE` | Job definition | When `true`, `garbage_collection` pre-fetches group members into memory. Ignored by `reconcile` (which always caches groups). | `false` |
 | `CLOUD_RUN_TASK_INDEX` | Injected by Cloud Run | 0-based index of this task instance. Used to shard the project list. | `0` |
 | `CLOUD_RUN_TASK_COUNT` | Injected by Cloud Run | Total number of concurrent task instances. | `1` |
 
@@ -105,7 +109,7 @@ When `CLOUD_RUN_TASK_COUNT` is greater than `1`, each task instance processes on
 
 ## **5. Detailed Workflows & External API Integrations**
 
-The utility's logic is divided into two primary reconciliation workflows.
+The utility supports three reconciliation workflows: the legacy `joiner` and `garbage_collection` pair, and the unified `reconcile` workflow.
 
 ### **5.1. Workflow 1: Bulk "Joiner" Job (Scheduled: 24hr)**
 
@@ -132,7 +136,7 @@ The utility's logic is divided into two primary reconciliation workflows.
 
 ### **5.2. Workflow 2: Bulk "Garbage Collection" Job (Scheduled: 6hr)**
 
-* **Trigger:** Cloud Scheduler via the Cloud Run Jobs API (`JOB_TYPE=gc`).
+* **Trigger:** Cloud Scheduler via the Cloud Run Jobs API (`JOB_TYPE=garbage_collection`).
 * **External APIs:**  
   1. **Discovery Engine API:** [`listUserLicenses`](https://cloud.google.com/go/discoveryengine/apiv1) and [`batchUpdateUserLicenses`](https://cloud.google.com/go/discoveryengine/apiv1).  
   2. **Cloud Identity Admin API:** [`members.hasMember`](https://developers.google.com/workspace/admin/directory/reference/rest/v1/members/hasMember) — Go client: [`google.golang.org/api/admin/directory/v1`](https://pkg.go.dev/google.golang.org/api/admin/directory/v1)
@@ -143,7 +147,22 @@ The utility's logic is divided into two primary reconciliation workflows.
       - **Entitlement**: Calls the **Cloud Identity Admin API's** `members.hasMember` method to confirm if the user is still a member of any entitled group. If the API returns HTTP 400 (invalid member key — e.g. a typo'd email entered manually via the Discovery Engine UI), the user is skipped with a structured `WARN` log entry and the job continues; no revocation is performed for that user.
   3. If **either** condition is met (the user is stale OR no longer entitled), the utility calls the **Discovery Engine API** (`batchUpdateUserLicenses`) to revoke the license.
 
-### **5.3. License Precedence Logic**
+### **5.3. Workflow 3: Unified "Reconcile" Job (Scheduled: 6hr)**
+
+* **Trigger:** Cloud Scheduler via the Cloud Run Jobs API (`JOB_TYPE=reconcile`).
+* **External APIs:** Uses the same APIs, IAM roles, and OAuth scopes as Joiner and Garbage Collection:
+  1. **Discovery Engine REST v1alpha:** `billingAccounts.billingAccountLicenseConfigs.list` and `projects.locations.userStores.licenseConfigsUsageStats.list`.
+  2. **Cloud Resource Manager API v3:** `projects.get` (project ID → numeric project number).
+  3. **Cloud Identity Admin API:** `members.list` (cached once per unique normalized group across the run) and `members.hasMember` (priority-ordered fallback for cache misses and downgrade confirmation).
+  4. **Discovery Engine gRPC API:** `ListUserLicenses` and `BatchUpdateUserLicenses`.
+* **Flow (per project and distinct configured location `L`):**
+  1. **Resolve targets:** Build `L`'s entitlement map from the shared run-scoped group cache (highest SKU precedence in automatic mode; last listed entry in direct-law mode). Fail the project before any write if any referenced target key lacks a pool in `LicenseConfigIndex`.
+  2. **Scan and revoke:** Page through `ListUserLicenses` for `L`. Match held pools on `(location, licenseConfigID)` to distinguish managed vs. unmanaged pools. Revoke stale licenses across all pools; keep already-correct licenses untouched (no-op rule, including secondary pools); queue cached downgrades and upgrades; run priority-ordered `HasMember` checks for cache misses on managed pools (re-tiering or revoking); leave non-members on unmanaged pools untouched. Flush revocations per page in `MaxBatchSize` chunks.
+  3. **Downgrades (confirm then batch):** Confirm cached downgrades with priority-ordered `HasMember` checks strictly above the cached target up to and including the held tier (retargeting to intermediate qualified tiers if found), combine with confirmed downgrades from step 2, and apply in `MaxBatchSize` batches with multi-pool spill.
+  4. **Upgrades (batched):** Apply queued upgrades in `MaxBatchSize` batches with multi-pool spill.
+  5. **New grants (batched):** Evaluate entitled users without an `ASSIGNED` license in `L` (skipped if `ListUserLicenses` hit `MaxPagesPerGroup`). Hold back users whose existing non-assigned record is stale; grant non-stale existing records using their stored `UserPrincipal` and brand-new users using their Cloud Identity email. Apply in `MaxBatchSize` batches with multi-pool spill.
+
+### **5.4. License Precedence Logic**
 
 In scenarios where a user belongs to multiple groups mapped to different SKUs, the utility applies a hardcoded precedence ranking to ensure the highest entitlement is granted.
 
@@ -187,13 +206,13 @@ Two distinct layers of security must be implemented:
 
 * **API Rate Limiting & Concurrency:**
     *   **Request Batching:** The utility MUST utilize the `batchUpdateUserLicenses` endpoint to consolidate up to 100 license modifications (assignments or revocations) per API request, minimizing round-trip latency and quota consumption.
-    *   **Backoff:** Exponential backoff will be applied to all 429 and 5xx errors using a standard retry library.
-    *   **License Pool Exhaustion:** License pool exhaustion (`ErrLicensesExhausted`) is treated as a soft failure distinct from rate limiting (`ErrAPIRateLimited`). Exhaustion triggers a `licenseConfigsUsageStats.list` lookup, a trimmed retry for remaining available seats, and a structured warning log — it does not abort the job.
-    *   **Invalid Member Key (GC only):** If `members.hasMember` returns HTTP 400 (`ErrInvalidMemberKey`) for a licensed user — indicating the stored email is malformed or otherwise unresolvable by the Admin API — the user is skipped with a `WARN` log entry. No revocation is issued and the job continues. This guards against typo'd emails entered via the Discovery Engine UI, which lacks input validation.
+    *   **Backoff:** Exponential backoff with jitter is implemented in the adapter layer (`internal/adapters/retry`) using only the Go standard library (`go.mod` unchanged). Transient `429` (`ErrAPIRateLimited`, including Cloud Identity HTTP `403` responses with `rateLimitExceeded`, `userRateLimitExceeded`, or `quotaExceeded` reasons) and `5xx`/unavailable (`ErrAPIUnavailable`) errors are automatically retried up to `MaxRetries=4` times (5 total attempts: `1s`, `2s`, `4s`, `8s`, capped at `30s`, with uniform jitter in `[0.5*delay, 1.0*delay]`) on `cloudidentity.ListMembers`, `cloudidentity.HasMember`, `discoveryengine.ListUserLicenses`, and `discoveryengine.BatchUpdateUserLicenses`. Non-retryable errors (`ErrInvalidMemberKey`, `ErrLicensesExhausted`, `ErrAPIUnauthorized`, `ErrAPINotFound`, context cancellation) return immediately with zero retries.
+    *   **License Pool Exhaustion:** License pool exhaustion (`ErrLicensesExhausted`) is treated as a soft failure distinct from rate limiting (`ErrAPIRateLimited`). Exhaustion triggers a `licenseConfigsUsageStats.list` lookup, a 1-by-1 fallback retry, multi-pool spill, and a structured warning log — it does not abort the job.
+    *   **Invalid Member Key (GC and Reconcile):** If `members.hasMember` returns HTTP 400 (`ErrInvalidMemberKey`) for a licensed user — indicating the stored email is malformed or otherwise unresolvable by the Admin API — the user is skipped with a `WARN` log entry (`problematic_username`). No revocation or move is issued and the job continues. This guards against typo'd emails entered via the Discovery Engine UI, which lacks input validation.
 * **Structured Logging:**
     *   **Format:** All logs MUST be emitted in JSON format to stdout for automatic ingestion by Cloud Logging.
     *   **Library:** Use Go's standard `log/slog` library.
-    *   **Fields:** Every log entry MUST include `severity`, `workflow` (`joiner` | `garbage_collection`), and `message`.
+    *   **Fields:** Every log entry MUST include `severity`, `workflow` (`reconcile` | `joiner` | `garbage_collection`), and `message`.
     *   **Contextual Fields:** Include `group_id`, `sku_id`, and `duration_ms` where applicable.
     *   **PII Protection:** `user_email` and other personally identifiable information MUST NOT be logged. `group_id` is the primary identifier for reconciliation context.
 * **Multi-Project Deployment:** A single job definition handles all configured projects. For customers with very large project portfolios, `CLOUD_RUN_TASK_COUNT` can be increased to shard the project list across parallel task instances (see section 4.2).

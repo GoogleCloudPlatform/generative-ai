@@ -41,6 +41,7 @@ type UserLicense struct {
 	State             LicenseState
 	LastLoginTime     time.Time
 	AssignmentTime    time.Time // zero when the API omits create_time
+	UpdateTime        time.Time // zero when the API omits update_time; used only for external-modification warning observability
 }
 
 // LicenseUpdate is the unit of work passed to BatchUpdateUserLicenses.
@@ -70,12 +71,14 @@ type LicenseConfigKey struct {
 	Location       Location
 }
 
-// LicenseConfigEntry holds the full licenseConfig resource path and the number
-// of licenses allocated to it from the billing account subscription.
+// LicenseConfigEntry holds the full licenseConfig resource path, its
+// subscription SKU, and the number of licenses allocated to it from the
+// billing account subscription.
 // AllocatedCount is the value from BillingAccountLicenseConfig.LicenseConfigDistributions
 // and represents the seat cap for this project/SKU/location combination.
 type LicenseConfigEntry struct {
 	Path           string
+	SKU            SKU
 	AllocatedCount int64
 }
 
