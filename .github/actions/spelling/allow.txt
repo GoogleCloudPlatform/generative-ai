@@ -251,7 +251,6 @@ Evalset
 Evalsets
 Eventarc
 Exfil
-Fairwind
 FAISS
 FAQs
 FDCWD
@@ -270,6 +269,7 @@ FTPS
 FYWWN
 Failsafe
 Fairall
+Fairwind
 Familia
 Fangming
 Fastmcp
