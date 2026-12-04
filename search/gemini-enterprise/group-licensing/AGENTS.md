@@ -101,12 +101,13 @@ type ResourceManagerClient interface {
 ### Reconcile (`JOB_TYPE=reconcile`)
 
 1. Once per run: `FetchLicenseConfigIndex`, `ResolveProjectNumber` for all assigned projects, capture `now`, and initialize a run-scoped normalized group cache shared across projects and locations (`ListMembers` called once per unique normalized group).
-2. Per project and distinct configured location `L`, execute in strict phase order so seats are vacated before being claimed:
-   - **Resolve targets:** Build `L`'s entitlement map from cached groups (highest SKU precedence in automatic mode; last listed entry in direct-law mode). Fail before any write if a target key with cached users has no pool in `LicenseConfigIndex`.
-   - **Scan and revoke:** Page `ListUserLicenses` up to `MaxPagesPerGroup`. Match held pools on `(location, licenseConfigID)` for that project number and location to classify managed vs. unmanaged pools. Revoke stale licenses across all pools (tracking `licenses_regranted_while_stale` via `UpdateTime` strictly for once-per-project external-modification `WARN` observability); leave already-correct licenses untouched (no-op rule); queue cached downgrades and upgrades; run priority-ordered `HasMember` checks for cache misses on managed pools; leave non-members on unmanaged pools untouched. Flush revocations per page in `MaxBatchSize` chunks.
-   - **Downgrades:** Confirm cached downgrades via priority-ordered `HasMember` strictly above cached target up to and including the held tier (retargeting to intermediate qualified tiers when found), combine with Row-5 confirmed downgrades, and apply in deterministic `MaxBatchSize` batches with multi-pool spill.
-   - **Upgrades:** Apply queued upgrades in deterministic `MaxBatchSize` batches with multi-pool spill.
-   - **New grants:** Skipped if `ListUserLicenses` hit `MaxPagesPerGroup`. Hold back entitled users whose existing non-assigned record is stale; grant non-stale existing records with their stored `UserPrincipal` and brand-new users with their Cloud Identity email, in deterministic `MaxBatchSize` batches with multi-pool spill.
+2. Per project, execute in strict order:
+   - **Resolve and check targets for all locations (up front):** Before any license read or write for the project, build each configured location's entitlement map from cached groups (highest SKU precedence in automatic mode; last listed entry in direct-law mode) and verify every target key with cached users resolves to at least one pool in `LicenseConfigIndex`. Fail the project before any `ListUserLicenses` or `BatchUpdateUserLicenses` call if any location has a missing pool.
+   - **Then per distinct configured location `L` (in config order):**
+     - **Scan and revoke:** Page `ListUserLicenses` up to `MaxPagesPerGroup`. Match held pools on `(location, licenseConfigID)` for that project number and location to classify managed vs. unmanaged pools. Revoke stale licenses across all pools (tracking `licenses_regranted_while_stale` via `UpdateTime` strictly for once-per-project external-modification `WARN` observability); leave already-correct licenses untouched (no-op rule); queue cached downgrades and upgrades; run priority-ordered `HasMember` checks for cache misses on managed pools (leaving a license unchanged in `licenses_unchanged` with a once-per-key-per-location `WARN` if the matched tier has no pool); leave non-members on unmanaged pools untouched. Flush revocations per page in `MaxBatchSize` chunks.
+     - **Downgrades:** Confirm cached downgrades via priority-ordered `HasMember` strictly above cached target up to and including the held tier (retargeting to intermediate qualified tiers when found, or leaving unchanged with a once-per-key-per-location `WARN` if the retargeted tier has no pool), combine with Row-5 confirmed downgrades, and apply in deterministic `MaxBatchSize` batches with multi-pool spill.
+     - **Upgrades:** Apply queued upgrades in deterministic `MaxBatchSize` batches with multi-pool spill.
+     - **New grants:** Skipped if `ListUserLicenses` hit `MaxPagesPerGroup`. Hold back entitled users whose existing non-assigned record is stale; grant non-stale existing records with their stored `UserPrincipal` and brand-new users with their Cloud Identity email, in deterministic `MaxBatchSize` batches with multi-pool spill.
 
 ### Joiner (`JOB_TYPE=joiner`)
 
@@ -135,6 +136,7 @@ type ResourceManagerClient interface {
 |---|---|---|
 | `ErrLicensesExhausted` | Soft failure (`joiner` and `reconcile`) | Fetch usage stats, retry 1-by-1, spill to next pool, `WARN` log, exit 0 |
 | `ErrInvalidMemberKey` | Soft failure (`garbage_collection` and `reconcile`) | Skip user, `WARN` log with `problematic_username`, no revocation or move |
+| `HasMember` lands on a tier with no pool | Soft (`reconcile`) | License unchanged; `WARN` once per tier per location |
 | `ErrAPIRateLimited` / `ErrAPIUnavailable` | Transient retry in adapters; hard failure once retries exhausted | Retried up to 4 times with exponential backoff + jitter in adapter layer; returns error and exits 1 if exhausted |
 | All other errors | Hard failure | Return error, job exits 1 |
 

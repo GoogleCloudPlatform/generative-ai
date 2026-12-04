@@ -34,7 +34,10 @@ import (
 	"github.com/GoogleCloudPlatform/generative-ai/search/gemini-enterprise/group-licensing/internal/ports"
 )
 
-const externalModificationWarnMsg = "Another system or admin is editing license assignments; therefore, Reconcile's system behavior may deviate from documentation or expectations"
+const (
+	externalModificationWarnMsg = "Another system or admin is editing license assignments; therefore, Reconcile's system behavior may deviate from documentation or expectations"
+	tierWithoutPoolWarnMsg      = "configured tier has no license pool; leaving matching licenses unchanged"
+)
 
 // ReconcileService implements the "reconcile" workflow: on each run it brings
 // every configured Google Cloud project and location to the desired state
@@ -346,6 +349,28 @@ func (s *ReconcileService) processProject(
 		entriesByLoc[entry.Location] = append(entriesByLoc[entry.Location], entry)
 	}
 
+	// Step 1: resolve and verify targets for every location before any license
+	// is read or written for the project.
+	entitlementsByLoc := make(map[models.Location]map[string]reconcileTarget, len(locations))
+	for _, location := range locations {
+		entitlements, err := s.resolveLocationTargets(
+			ctx,
+			projectID,
+			projectNumber,
+			location,
+			entriesByLoc[location],
+			licenseIndex,
+			directLaw,
+			groupCache,
+			&stats,
+		)
+		if err != nil {
+			return reconcileProjectStats{}, err
+		}
+		entitlementsByLoc[location] = entitlements
+	}
+
+	// Steps 2-5: reconcile each location in config order.
 	for _, location := range locations {
 		if err := s.processLocation(
 			ctx,
@@ -353,12 +378,12 @@ func (s *ReconcileService) processProject(
 			projectNumber,
 			location,
 			entriesByLoc[location],
+			entitlementsByLoc[location],
 			licenseIndex,
 			thresholdDays,
 			now,
 			dryRun,
 			directLaw,
-			groupCache,
 			&stats,
 		); err != nil {
 			return reconcileProjectStats{}, err
@@ -368,32 +393,28 @@ func (s *ReconcileService) processProject(
 	return stats, nil
 }
 
-// processLocation runs the 5-step reconcile pipeline for one (project, location):
-//  1. Resolve cached targets and verify every referenced target key has a pool.
-//  2. Scan ListUserLicenses and flush revocations per page.
-//  3. Confirm cached downgrades with tier-aware HasMember and apply downgrades in batches.
-//  4. Apply queued upgrades in batches.
-//  5. Apply new grants in batches (skipped if license listing hit MaxPagesPerGroup).
-func (s *ReconcileService) processLocation(
+// resolveLocationTargets executes step 1 for one (project, location): builds
+// the entitlement map from the run-scoped group cache (highest SKU precedence
+// in automatic mode; last listed entry in direct-law mode), increments
+// stats.groupsProcessed per configured group reference, and verifies every
+// referenced target key resolves to at least one pool in licenseIndex.
+func (s *ReconcileService) resolveLocationTargets(
 	ctx context.Context,
 	projectID, projectNumber string,
 	location models.Location,
 	locEntries []config.ProjectEntry,
 	licenseIndex models.LicenseConfigIndex,
-	thresholdDays int,
-	now time.Time,
-	dryRun, directLaw bool,
+	directLaw bool,
 	groupCache reconcileGroupCache,
 	stats *reconcileProjectStats,
-) error {
-	// Step 1: Resolve entitlement targets from the run-scoped group cache.
+) (map[string]reconcileTarget, error) {
 	entitlements := make(map[string]reconcileTarget)
 	for idx, entry := range locEntries {
 		key := reconcileKeyForEntry(entry, projectNumber, directLaw)
 		for _, groupEmail := range entry.Groups {
 			members, err := s.ensureGroupCached(ctx, projectID, groupEmail, groupCache)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			stats.groupsProcessed++
 
@@ -420,8 +441,6 @@ func (s *ReconcileService) processLocation(
 		}
 	}
 
-	// Verify every target key mapped to at least one cached user resolves to at
-	// least one pool in LicenseConfigIndex before issuing any license reads/writes.
 	checkedKeys := make(map[models.LicenseConfigKey]bool)
 	for _, target := range entitlements {
 		if checkedKeys[target.key] {
@@ -429,14 +448,49 @@ func (s *ReconcileService) processLocation(
 		}
 		checkedKeys[target.key] = true
 		if err := reconcileRequirePool(projectID, location, target, licenseIndex, directLaw); err != nil {
-			return err
+			return nil, err
 		}
 	}
 
+	return entitlements, nil
+}
+
+// processLocation runs steps 2-5 of the reconcile pipeline for one (project,
+// location) using precomputed entitlements:
+//  2. Scan ListUserLicenses and flush revocations per page.
+//  3. Confirm cached downgrades with tier-aware HasMember and apply downgrades in batches.
+//  4. Apply queued upgrades in batches.
+//  5. Apply new grants in batches (skipped if license listing hit MaxPagesPerGroup).
+func (s *ReconcileService) processLocation(
+	ctx context.Context,
+	projectID, projectNumber string,
+	location models.Location,
+	locEntries []config.ProjectEntry,
+	entitlements map[string]reconcileTarget,
+	licenseIndex models.LicenseConfigIndex,
+	thresholdDays int,
+	now time.Time,
+	dryRun, directLaw bool,
+	stats *reconcileProjectStats,
+) error {
 	// Build pool lookup (location, licenseConfigID) -> metadata for this project
 	// number and location, plus priority-ordered entries for HasMember fallbacks.
 	poolLookup := reconcileBuildPoolLookup(projectNumber, location, locEntries, licenseIndex, directLaw)
 	priorityEntries := reconcileBuildPriorityEntries(locEntries, projectNumber, directLaw)
+
+	warnedMissingPool := make(map[models.LicenseConfigKey]bool)
+	warnMissingPoolOnce := func(target reconcileTarget) {
+		if warnedMissingPool[target.key] {
+			return
+		}
+		warnedMissingPool[target.key] = true
+		middleware.LoggerFromContext(ctx).WarnContext(ctx, tierWithoutPoolWarnMsg,
+			slog.String("project_id", projectID),
+			slog.String("location", string(location)),
+			slog.String("subscription_tier", string(target.sku)),
+			slog.String("subscription_id", target.key.SubscriptionID),
+		)
+	}
 
 	// Step 2: Scan ListUserLicenses and flush revocations per page.
 	hasAssigned := make(map[string]bool)
@@ -563,8 +617,10 @@ func (s *ReconcileService) processLocation(
 					stats.licensesUnchanged++
 					continue
 				}
-				if err := reconcileRequirePool(projectID, location, *matchedTarget, licenseIndex, directLaw); err != nil {
-					return err
+				if len(licenseIndex[matchedTarget.key]) == 0 {
+					stats.licensesUnchanged++
+					warnMissingPoolOnce(*matchedTarget)
+					continue
 				}
 				item := reconcileGrantItem{
 					normEmail: normEmail,
@@ -618,8 +674,10 @@ func (s *ReconcileService) processLocation(
 			stats.licensesUnchanged++
 			continue
 		}
-		if err := reconcileRequirePool(projectID, location, finalTarget, licenseIndex, directLaw); err != nil {
-			return err
+		if len(licenseIndex[finalTarget.key]) == 0 {
+			stats.licensesUnchanged++
+			warnMissingPoolOnce(finalTarget)
+			continue
 		}
 		confirmedDowngrades = append(confirmedDowngrades, reconcileGrantItem{
 			normEmail: cand.normEmail,

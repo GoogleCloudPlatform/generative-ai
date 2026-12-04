@@ -169,3 +169,32 @@ func TestComputeDelay(t *testing.T) {
 		assert.Equal(t, time.Duration(0), computeDelay(TestConfig(), 3))
 	})
 }
+
+func TestIsRetryable(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{name: "nil error", err: nil, want: false},
+		{name: "context.Canceled", err: context.Canceled, want: false},
+		{name: "wrapped context.DeadlineExceeded", err: fmt.Errorf("x: %w", context.DeadlineExceeded), want: false},
+		{name: "ErrAPINotFound", err: models.ErrAPINotFound, want: false},
+		{name: "wrapped ErrAPIRateLimited", err: fmt.Errorf("rate limit: %w", models.ErrAPIRateLimited), want: true},
+		{name: "wrapped ErrAPIUnavailable", err: fmt.Errorf("unavailable: %w", models.ErrAPIUnavailable), want: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, IsRetryable(tc.err))
+		})
+	}
+}
+
+func TestDefaultConfig(t *testing.T) {
+	cfg := DefaultConfig()
+	assert.Equal(t, 4, cfg.MaxRetries)
+	assert.Equal(t, 1*time.Second, cfg.BaseDelay)
+	assert.Equal(t, 30*time.Second, cfg.MaxDelay)
+	assert.True(t, cfg.Jitter)
+}

@@ -199,6 +199,35 @@ On completion the job exits `0` (success) or `1` (failure). Results are emitted 
 {"time":"...","severity":"INFO","workflow":"reconcile","task_index":0,"msg":"reconcile workflow complete","duration_ms":12450,"licenses_granted":18,"licenses_soft_failed":0,"groups_processed":5,"licenses_revoked":12,"licenses_revoked_stale":9,"licenses_revoked_unentitled":3,"licenses_regranted_while_stale":0,"users_evaluated":500,"licenses_downgraded":4,"licenses_upgraded":7,"licenses_held_back_stale":6,"licenses_unchanged":477,"dry_run":false,"direct_law_mode":false}
 ```
 
+### Reconcile counts and warnings
+
+**Count definitions (`reconcile`):**
+
+- `licenses_granted`: new licenses granted to entitled users without an assigned license (step 5).
+- `licenses_downgraded`: assigned licenses moved to a lower-priority tier (step 3).
+- `licenses_upgraded`: assigned licenses moved to a higher-priority tier or from an unmanaged pool (step 4).
+- `licenses_granted_<tier>` (emitted per project on `"project processed"`): all successful `GRANT` updates targeting `<tier>`, including tier moves. A project's `licenses_granted_<tier>` fields add up to `licenses_granted` + `licenses_downgraded` + `licenses_upgraded`.
+- `licenses_revoked`: total revocations (`licenses_revoked_stale` + `licenses_revoked_unentitled`).
+- `licenses_held_back_stale`: entitled users without an assigned license whose existing record is stale, held back until they attempt to sign in again.
+- `licenses_unchanged`: `ASSIGNED` licenses left untouched (already correct, cache-miss users confirmed on their held tier, non-members on unmanaged pools, cancelled downgrades, and users whose `HasMember` match landed on a configured tier with no active pool).
+- `licenses_soft_failed`: grants or moves that could not be seated after all pools for the target key were exhausted.
+
+**Operational warnings (`reconcile`):**
+
+- **External modification detected (`WARN`, once per project when `licenses_regranted_while_stale > 0`):**
+  ```json
+  {"time":"...","severity":"WARN","workflow":"reconcile","task_index":0,"msg":"Another system or admin is editing license assignments; therefore, Reconcile's system behavior may deviate from documentation or expectations","project_id":"customer-project-alpha","licenses_regranted_while_stale":3}
+  ```
+  - **What it means:** At least one stale license had an `updateTime` later than when the user became stale, indicating something other than `reconcile` is assigning or editing licenses.
+  - **What to check:** Legacy `joiner` or `garbage_collection` Cloud Run Jobs still scheduled for the same projects, manual edits in the Google Cloud Console, and any other automation scripts.
+
+- **Tier without a pool (`WARN`, once per key per location):**
+  ```json
+  {"time":"...","severity":"WARN","workflow":"reconcile","task_index":0,"msg":"configured tier has no license pool; leaving matching licenses unchanged","project_id":"customer-project-alpha","location":"global","subscription_tier":"SUBSCRIPTION_TIER_FRONTLINE_WORKER","subscription_id":""}
+  ```
+  - **What it means:** A `HasMember` fallback check matched a configured tier that has no active license pool in the billing account index for that project and location, so matching licenses were left unchanged (`licenses_unchanged`).
+  - **What to fix:** Verify the `entitlements.json` entry (subscription tier, subscription ID, and location) or check the billing account subscription's license distribution to that project.
+
 ```json
 {"time":"...","level":"INFO","workflow":"joiner","task_index":0,"msg":"joiner workflow complete","duration_ms":4821,"licenses_granted":42,"licenses_soft_failed":0,"groups_processed":5,"dry_run":false}
 ```

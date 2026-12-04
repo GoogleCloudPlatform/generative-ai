@@ -1516,11 +1516,11 @@ func TestReconcileService_MultiLocation_IndependentEntitlements(t *testing.T) {
 	rm := new(MockResourceManagerClient)
 
 	const (
-		projectID     = "proj-multiloc"
-		groupGlobal   = "global-ent@example.com"
-		groupUS       = "us-ent@example.com"
-		bothLocsUser  = "both@example.com"
-		usOnlyOnGlob  = "us-only@example.com"
+		projectID    = "proj-multiloc"
+		groupGlobal  = "global-ent@example.com"
+		groupUS      = "us-ent@example.com"
+		bothLocsUser = "both@example.com"
+		usOnlyOnGlob = "us-only@example.com"
 	)
 
 	globPath := reconcilePoolPath(reconcileTestProjectNumber, models.LocationGlobal, "ent-global")
@@ -2063,25 +2063,25 @@ func TestReconcileService_ExternalModificationWarning(t *testing.T) {
 	thresholdBoundary := staleLogin.AddDate(0, 0, 30)
 
 	tests := []struct {
-		name               string
-		licenses           []models.UserLicense
-		wantCount          int
-		wantWarnLineCount  int
+		name              string
+		licenses          []models.UserLicense
+		wantCount         int
+		wantWarnLineCount int
 	}{
 		{
 			name: "UpdateTime after lastSeen + threshold emits WARN once per project even with multiple stale regrants",
 			licenses: []models.UserLicense{
 				{
-					UserEmail:         "u1@example.com",
-					State:             models.LicenseStateAssigned,
-					LastLoginTime:     staleLogin,
-					UpdateTime:        thresholdBoundary.Add(time.Hour),
+					UserEmail:     "u1@example.com",
+					State:         models.LicenseStateAssigned,
+					LastLoginTime: staleLogin,
+					UpdateTime:    thresholdBoundary.Add(time.Hour),
 				},
 				{
-					UserEmail:         "u2@example.com",
-					State:             models.LicenseStateAssigned,
-					LastLoginTime:     staleLogin,
-					UpdateTime:        thresholdBoundary.Add(24 * time.Hour),
+					UserEmail:     "u2@example.com",
+					State:         models.LicenseStateAssigned,
+					LastLoginTime: staleLogin,
+					UpdateTime:    thresholdBoundary.Add(24 * time.Hour),
 				},
 			},
 			wantCount:         2,
@@ -2190,4 +2190,562 @@ func TestReconcileService_ExternalModificationWarning(t *testing.T) {
 			assert.Equal(t, tc.wantWarnLineCount, warnCount)
 		})
 	}
+}
+
+// --- Rev 4 review fix tests ---
+
+func TestReconcileService_MissingPoolInLaterLocation_FailsBeforeAnyWrite(t *testing.T) {
+	ctx := context.Background()
+	idp := new(MockIdpClient)
+	geminiClient := new(MockGeminiClient)
+	rm := new(MockResourceManagerClient)
+
+	const (
+		projectID   = "proj-later-loc-missing"
+		groupGlobal = "ent-global@example.com"
+		groupUS     = "ent-us@example.com"
+	)
+
+	// Index has a global Enterprise pool, but no US Enterprise pool.
+	idx := models.LicenseConfigIndex{
+		{SKU: models.SKUEnterprise, ProjectNumber: reconcileTestProjectNumber, Location: models.LocationGlobal}: {
+			{Path: reconcilePoolPath(reconcileTestProjectNumber, models.LocationGlobal, "ent-global-1"), SKU: models.SKUEnterprise, AllocatedCount: 100},
+		},
+	}
+
+	geminiClient.On("FetchLicenseConfigIndex", mock.Anything, reconcileBillingAccount, false).Return(idx, nil)
+	rm.On("ResolveProjectNumber", mock.Anything, projectID).Return(reconcileTestProjectNumber, nil)
+	idp.On("ListMembers", mock.Anything, groupGlobal, "").Return([]models.Member{
+		{Email: "u-global@example.com", Type: models.MemberTypeUser},
+	}, "", nil)
+	idp.On("ListMembers", mock.Anything, groupUS, "").Return([]models.Member{
+		{Email: "u-us@example.com", Type: models.MemberTypeUser},
+	}, "", nil)
+
+	cfg := reconcileTestConfig(30, map[string]config.ProjectConfig{
+		projectID: {
+			{SubscriptionTier: models.SKUEnterprise, Location: models.LocationGlobal, Groups: []string{groupGlobal}},
+			{SubscriptionTier: models.SKUEnterprise, Location: models.LocationUS, Groups: []string{groupUS}},
+		},
+	})
+
+	svc := reconcileNewTestService(idp, geminiClient, rm)
+	_, err := svc.Run(ctx, cfg, dto.SyncReconcileRequest{})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "no licenseConfig found")
+	geminiClient.AssertNotCalled(t, "ListUserLicenses")
+	geminiClient.AssertNotCalled(t, "BatchUpdateUserLicenses")
+}
+
+func TestReconcileService_HasMemberTierWithoutPool_LeftUnchanged(t *testing.T) {
+	t.Run("Row 5", func(t *testing.T) {
+		logBuf := reconcileCaptureLogs(t, slog.LevelWarn)
+
+		ctx := context.Background()
+		idp := new(MockIdpClient)
+		geminiClient := new(MockGeminiClient)
+		rm := new(MockResourceManagerClient)
+
+		const (
+			projectID = "proj-row5-nopool"
+			groupEnt  = "ent@example.com"
+			groupFL   = "fl@example.com"
+			userEmail = "alice@example.com"
+		)
+
+		entPath := reconcilePoolPath(reconcileTestProjectNumber, models.LocationGlobal, "ent-pool-1")
+		// Index has Enterprise only; Frontline Worker has no pool.
+		idx := models.LicenseConfigIndex{
+			{SKU: models.SKUEnterprise, ProjectNumber: reconcileTestProjectNumber, Location: models.LocationGlobal}: {
+				{Path: entPath, SKU: models.SKUEnterprise, AllocatedCount: 100},
+			},
+		}
+
+		geminiClient.On("FetchLicenseConfigIndex", mock.Anything, reconcileBillingAccount, false).Return(idx, nil)
+		rm.On("ResolveProjectNumber", mock.Anything, projectID).Return(reconcileTestProjectNumber, nil)
+		idp.On("ListMembers", mock.Anything, groupEnt, "").Return([]models.Member{}, "", nil)
+		idp.On("ListMembers", mock.Anything, groupFL, "").Return([]models.Member{}, "", nil)
+		geminiClient.On("ListUserLicenses", mock.Anything, projectID, models.LocationGlobal, "").Return([]models.UserLicense{
+			{UserEmail: userEmail, LicenseConfigPath: entPath, State: models.LicenseStateAssigned, LastLoginTime: reconcileFixedNow.AddDate(0, 0, -2)},
+		}, "", nil)
+		idp.On("HasMember", mock.Anything, groupEnt, userEmail).Return(false, nil).Once()
+		idp.On("HasMember", mock.Anything, groupFL, userEmail).Return(true, nil).Once()
+
+		cfg := reconcileTestConfig(30, map[string]config.ProjectConfig{
+			projectID: {
+				{SubscriptionTier: models.SKUEnterprise, Location: models.LocationGlobal, Groups: []string{groupEnt}},
+				{SubscriptionTier: models.SKUFrontlineWorker, Location: models.LocationGlobal, Groups: []string{groupFL}},
+			},
+		})
+
+		svc := reconcileNewTestService(idp, geminiClient, rm)
+		resp, err := svc.Run(ctx, cfg, dto.SyncReconcileRequest{})
+
+		require.NoError(t, err)
+		assert.Equal(t, 1, resp.LicensesUnchanged)
+		assert.Equal(t, 0, resp.LicensesRevoked)
+		geminiClient.AssertNotCalled(t, "BatchUpdateUserLicenses")
+		idp.AssertExpectations(t)
+
+		records := reconcileParseLogLines(t, logBuf)
+		var matched []map[string]any
+		for _, r := range records {
+			if r["msg"] == tierWithoutPoolWarnMsg {
+				matched = append(matched, r)
+			}
+		}
+		require.Len(t, matched, 1)
+		assert.Equal(t, projectID, matched[0]["project_id"])
+		assert.Equal(t, string(models.LocationGlobal), matched[0]["location"])
+		assert.Equal(t, string(models.SKUFrontlineWorker), matched[0]["subscription_tier"])
+		assert.Equal(t, "", matched[0]["subscription_id"])
+	})
+
+	t.Run("Downgrade retarget", func(t *testing.T) {
+		logBuf := reconcileCaptureLogs(t, slog.LevelWarn)
+
+		ctx := context.Background()
+		idp := new(MockIdpClient)
+		geminiClient := new(MockGeminiClient)
+		rm := new(MockResourceManagerClient)
+
+		const (
+			projectID = "proj-retarget-nopool"
+			groupPlus = "plus@example.com"
+			groupEnt  = "ent@example.com"
+			groupBiz  = "biz@example.com"
+			userEmail = "bob@example.com"
+		)
+
+		plusPath := reconcilePoolPath(reconcileTestProjectNumber, models.LocationGlobal, "plus-pool-1")
+		bizPath := reconcilePoolPath(reconcileTestProjectNumber, models.LocationGlobal, "biz-pool-1")
+		// Index has Search & Assistant and Gemini Business, but NO Enterprise pool.
+		idx := models.LicenseConfigIndex{
+			{SKU: models.SKUSearchAndAssistant, ProjectNumber: reconcileTestProjectNumber, Location: models.LocationGlobal}: {
+				{Path: plusPath, SKU: models.SKUSearchAndAssistant, AllocatedCount: 100},
+			},
+			{SKU: models.SKUGeminiBusiness, ProjectNumber: reconcileTestProjectNumber, Location: models.LocationGlobal}: {
+				{Path: bizPath, SKU: models.SKUGeminiBusiness, AllocatedCount: 100},
+			},
+		}
+
+		geminiClient.On("FetchLicenseConfigIndex", mock.Anything, reconcileBillingAccount, false).Return(idx, nil)
+		rm.On("ResolveProjectNumber", mock.Anything, projectID).Return(reconcileTestProjectNumber, nil)
+		idp.On("ListMembers", mock.Anything, groupBiz, "").Return([]models.Member{
+			{Email: userEmail, Type: models.MemberTypeUser},
+		}, "", nil)
+		idp.On("ListMembers", mock.Anything, groupEnt, "").Return([]models.Member{}, "", nil)
+		idp.On("ListMembers", mock.Anything, groupPlus, "").Return([]models.Member{}, "", nil)
+		geminiClient.On("ListUserLicenses", mock.Anything, projectID, models.LocationGlobal, "").Return([]models.UserLicense{
+			{UserEmail: userEmail, LicenseConfigPath: plusPath, State: models.LicenseStateAssigned, LastLoginTime: reconcileFixedNow.AddDate(0, 0, -2)},
+		}, "", nil)
+		idp.On("HasMember", mock.Anything, groupPlus, userEmail).Return(false, nil).Once()
+		idp.On("HasMember", mock.Anything, groupEnt, userEmail).Return(true, nil).Once()
+
+		cfg := reconcileTestConfig(30, map[string]config.ProjectConfig{
+			projectID: {
+				{SubscriptionTier: models.SKUGeminiBusiness, Location: models.LocationGlobal, Groups: []string{groupBiz}},
+				{SubscriptionTier: models.SKUEnterprise, Location: models.LocationGlobal, Groups: []string{groupEnt}},
+				{SubscriptionTier: models.SKUSearchAndAssistant, Location: models.LocationGlobal, Groups: []string{groupPlus}},
+			},
+		})
+
+		svc := reconcileNewTestService(idp, geminiClient, rm)
+		resp, err := svc.Run(ctx, cfg, dto.SyncReconcileRequest{})
+
+		require.NoError(t, err)
+		assert.Equal(t, 1, resp.LicensesUnchanged)
+		assert.Equal(t, 0, resp.LicensesDowngraded)
+		geminiClient.AssertNotCalled(t, "BatchUpdateUserLicenses")
+		idp.AssertExpectations(t)
+
+		records := reconcileParseLogLines(t, logBuf)
+		var matched []map[string]any
+		for _, r := range records {
+			if r["msg"] == tierWithoutPoolWarnMsg {
+				matched = append(matched, r)
+			}
+		}
+		require.Len(t, matched, 1)
+		assert.Equal(t, string(models.SKUEnterprise), matched[0]["subscription_tier"])
+		assert.Equal(t, string(models.LocationGlobal), matched[0]["location"])
+	})
+
+	t.Run("One WARN per tier", func(t *testing.T) {
+		logBuf := reconcileCaptureLogs(t, slog.LevelWarn)
+
+		ctx := context.Background()
+		idp := new(MockIdpClient)
+		geminiClient := new(MockGeminiClient)
+		rm := new(MockResourceManagerClient)
+
+		const (
+			projectID = "proj-one-warn"
+			groupEnt  = "ent@example.com"
+			groupFL   = "fl@example.com"
+			user1     = "pii-one@example.com"
+			user2     = "pii-two@example.com"
+		)
+
+		entPath := reconcilePoolPath(reconcileTestProjectNumber, models.LocationGlobal, "ent-pool-1")
+		idx := models.LicenseConfigIndex{
+			{SKU: models.SKUEnterprise, ProjectNumber: reconcileTestProjectNumber, Location: models.LocationGlobal}: {
+				{Path: entPath, SKU: models.SKUEnterprise, AllocatedCount: 100},
+			},
+		}
+
+		geminiClient.On("FetchLicenseConfigIndex", mock.Anything, reconcileBillingAccount, false).Return(idx, nil)
+		rm.On("ResolveProjectNumber", mock.Anything, projectID).Return(reconcileTestProjectNumber, nil)
+		idp.On("ListMembers", mock.Anything, groupEnt, "").Return([]models.Member{}, "", nil)
+		idp.On("ListMembers", mock.Anything, groupFL, "").Return([]models.Member{}, "", nil)
+
+		recent := reconcileFixedNow.AddDate(0, 0, -2)
+		geminiClient.On("ListUserLicenses", mock.Anything, projectID, models.LocationGlobal, "").Return([]models.UserLicense{
+			{UserEmail: user1, LicenseConfigPath: entPath, State: models.LicenseStateAssigned, LastLoginTime: recent},
+			{UserEmail: user2, LicenseConfigPath: entPath, State: models.LicenseStateAssigned, LastLoginTime: recent},
+		}, "", nil)
+		idp.On("HasMember", mock.Anything, groupEnt, user1).Return(false, nil).Once()
+		idp.On("HasMember", mock.Anything, groupFL, user1).Return(true, nil).Once()
+		idp.On("HasMember", mock.Anything, groupEnt, user2).Return(false, nil).Once()
+		idp.On("HasMember", mock.Anything, groupFL, user2).Return(true, nil).Once()
+
+		cfg := reconcileTestConfig(30, map[string]config.ProjectConfig{
+			projectID: {
+				{SubscriptionTier: models.SKUEnterprise, Location: models.LocationGlobal, Groups: []string{groupEnt}},
+				{SubscriptionTier: models.SKUFrontlineWorker, Location: models.LocationGlobal, Groups: []string{groupFL}},
+			},
+		})
+
+		svc := reconcileNewTestService(idp, geminiClient, rm)
+		resp, err := svc.Run(ctx, cfg, dto.SyncReconcileRequest{})
+
+		require.NoError(t, err)
+		assert.Equal(t, 2, resp.LicensesUnchanged)
+		assert.Equal(t, 0, resp.LicensesRevoked)
+		geminiClient.AssertNotCalled(t, "BatchUpdateUserLicenses")
+		idp.AssertExpectations(t)
+
+		records := reconcileParseLogLines(t, logBuf)
+		warnCount := 0
+		for _, r := range records {
+			if r["msg"] == tierWithoutPoolWarnMsg {
+				warnCount++
+			}
+		}
+		assert.Equal(t, 1, warnCount, "expected exactly one tier-without-pool WARN per tier per location")
+
+		rawWarn := logBuf.String()
+		assert.NotContains(t, rawWarn, user1, "user email must not appear in tier-without-pool WARN")
+		assert.NotContains(t, rawWarn, user2, "user email must not appear in tier-without-pool WARN")
+	})
+}
+
+func TestReconcileService_MultipleTargetTiersInOnePhase_OrderedByKey(t *testing.T) {
+	ctx := context.Background()
+	const (
+		projectID = "proj-key-order"
+		groupA    = "group-a@example.com"
+		groupB    = "group-b@example.com"
+	)
+
+	idx := reconcileAutoIndex(reconcileTestProjectNumber, models.LocationGlobal)
+	bizPath := reconcilePoolPath(reconcileTestProjectNumber, models.LocationGlobal, "biz-pool-1")
+	entPath := reconcilePoolPath(reconcileTestProjectNumber, models.LocationGlobal, "ent-pool-1")
+
+	cfg := reconcileTestConfig(30, map[string]config.ProjectConfig{
+		projectID: {
+			{SubscriptionTier: models.SKUEnterprise, Location: models.LocationGlobal, Groups: []string{groupA}},
+			{SubscriptionTier: models.SKUGeminiBusiness, Location: models.LocationGlobal, Groups: []string{groupB}},
+		},
+	})
+
+	runOnce := func() []string {
+		idp := new(MockIdpClient)
+		geminiClient := new(MockGeminiClient)
+		rm := new(MockResourceManagerClient)
+
+		geminiClient.On("FetchLicenseConfigIndex", mock.Anything, reconcileBillingAccount, false).Return(idx, nil)
+		rm.On("ResolveProjectNumber", mock.Anything, projectID).Return(reconcileTestProjectNumber, nil)
+		idp.On("ListMembers", mock.Anything, groupA, "").Return([]models.Member{
+			{Email: "a1@example.com", Type: models.MemberTypeUser},
+		}, "", nil)
+		idp.On("ListMembers", mock.Anything, groupB, "").Return([]models.Member{
+			{Email: "b1@example.com", Type: models.MemberTypeUser},
+		}, "", nil)
+		geminiClient.On("ListUserLicenses", mock.Anything, projectID, models.LocationGlobal, "").Return([]models.UserLicense{}, "", nil)
+
+		var paths []string
+		geminiClient.On("BatchUpdateUserLicenses", mock.Anything, projectID, models.LocationGlobal, mock.Anything).
+			Run(func(args mock.Arguments) {
+				batch := args.Get(3).([]models.LicenseUpdate)
+				require.Len(t, batch, 1)
+				paths = append(paths, batch[0].LicenseConfigPath)
+			}).Return(nil)
+
+		svc := reconcileNewTestService(idp, geminiClient, rm)
+		resp, err := svc.Run(ctx, cfg, dto.SyncReconcileRequest{})
+		require.NoError(t, err)
+		assert.Equal(t, 2, resp.LicensesGranted)
+		return paths
+	}
+
+	want := []string{bizPath, entPath}
+	for i := 0; i < 3; i++ {
+		assert.Equal(t, want, runOnce())
+	}
+}
+
+func TestReconcileService_DirectLaw_DowngradeFromUnmanagedPool(t *testing.T) {
+	const (
+		projectID = "proj-dl-unmanaged-down"
+		subFL     = "sub-fl"
+		subBiz    = "sub-biz"
+		subEntX   = "sub-ent-x"
+		groupFL   = "fl@example.com"
+		groupBiz  = "biz@example.com"
+		userEmail = "user@example.com"
+	)
+
+	pathFL := reconcilePoolPath(reconcileTestProjectNumber, models.LocationGlobal, subFL)
+	pathBiz := reconcilePoolPath(reconcileTestProjectNumber, models.LocationGlobal, subBiz)
+	pathEntX := reconcilePoolPath(reconcileTestProjectNumber, models.LocationGlobal, subEntX)
+
+	idx := models.LicenseConfigIndex{
+		{SubscriptionID: subFL, ProjectNumber: reconcileTestProjectNumber, Location: models.LocationGlobal}: {
+			{Path: pathFL, SKU: models.SKUFrontlineWorker, AllocatedCount: 100},
+		},
+		{SubscriptionID: subBiz, ProjectNumber: reconcileTestProjectNumber, Location: models.LocationGlobal}: {
+			{Path: pathBiz, SKU: models.SKUGeminiBusiness, AllocatedCount: 100},
+		},
+		{SubscriptionID: subEntX, ProjectNumber: reconcileTestProjectNumber, Location: models.LocationGlobal}: {
+			{Path: pathEntX, SKU: models.SKUEnterprise, AllocatedCount: 100},
+		},
+	}
+
+	cfg := reconcileTestConfig(30, map[string]config.ProjectConfig{
+		projectID: {
+			{SubscriptionTier: models.SKUFrontlineWorker, SubscriptionID: reconcileStrPtr(subFL), Location: models.LocationGlobal, Groups: []string{groupFL}},
+			{SubscriptionTier: models.SKUGeminiBusiness, SubscriptionID: reconcileStrPtr(subBiz), Location: models.LocationGlobal, Groups: []string{groupBiz}},
+		},
+	})
+
+	tests := []struct {
+		name         string
+		hasMemberBiz bool
+		wantPath     string
+		wantSKU      models.SKU
+	}{
+		{
+			name:         "HasMember true retargets to higher-priority config entry",
+			hasMemberBiz: true,
+			wantPath:     pathBiz,
+			wantSKU:      models.SKUGeminiBusiness,
+		},
+		{
+			name:         "HasMember false confirms downgrade to cached target",
+			hasMemberBiz: false,
+			wantPath:     pathFL,
+			wantSKU:      models.SKUFrontlineWorker,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			idp := new(MockIdpClient)
+			geminiClient := new(MockGeminiClient)
+			rm := new(MockResourceManagerClient)
+
+			geminiClient.On("FetchLicenseConfigIndex", mock.Anything, reconcileBillingAccount, true).Return(idx, nil)
+			rm.On("ResolveProjectNumber", mock.Anything, projectID).Return(reconcileTestProjectNumber, nil)
+			idp.On("ListMembers", mock.Anything, groupFL, "").Return([]models.Member{
+				{Email: userEmail, Type: models.MemberTypeUser},
+			}, "", nil)
+			idp.On("ListMembers", mock.Anything, groupBiz, "").Return([]models.Member{}, "", nil)
+			geminiClient.On("ListUserLicenses", mock.Anything, projectID, models.LocationGlobal, "").Return([]models.UserLicense{
+				{UserEmail: userEmail, LicenseConfigPath: pathEntX, State: models.LicenseStateAssigned, LastLoginTime: reconcileFixedNow.AddDate(0, 0, -2)},
+			}, "", nil)
+			idp.On("HasMember", mock.Anything, groupBiz, userEmail).Return(tc.hasMemberBiz, nil).Once()
+			geminiClient.On("BatchUpdateUserLicenses", mock.Anything, projectID, models.LocationGlobal, []models.LicenseUpdate{
+				{UserEmail: userEmail, SKU: tc.wantSKU, Location: models.LocationGlobal, LicenseConfigPath: tc.wantPath, Action: models.LicenseActionGrant},
+			}).Return(nil).Once()
+
+			svc := reconcileNewTestService(idp, geminiClient, rm)
+			resp, err := svc.Run(ctx, cfg, dto.SyncReconcileRequest{DirectLaw: reconcileBoolPtr(true)})
+
+			require.NoError(t, err)
+			assert.Equal(t, 1, resp.LicensesDowngraded)
+			idp.AssertExpectations(t)
+			geminiClient.AssertExpectations(t)
+		})
+	}
+}
+
+func TestReconcileService_ParseablePathNotInIndex_TreatedAsUnmanaged(t *testing.T) {
+	ctx := context.Background()
+	idp := new(MockIdpClient)
+	geminiClient := new(MockGeminiClient)
+	rm := new(MockResourceManagerClient)
+
+	const (
+		projectID = "proj-retired-pool"
+		groupEnt  = "ent@example.com"
+		nonMember = "nonmember@example.com"
+		member    = "member@example.com"
+	)
+
+	idx := reconcileAutoIndex(reconcileTestProjectNumber, models.LocationGlobal)
+	entPath := reconcilePoolPath(reconcileTestProjectNumber, models.LocationGlobal, "ent-pool-1")
+	retiredPath := reconcilePoolPath(reconcileTestProjectNumber, models.LocationGlobal, "retired-pool")
+
+	geminiClient.On("FetchLicenseConfigIndex", mock.Anything, reconcileBillingAccount, false).Return(idx, nil)
+	rm.On("ResolveProjectNumber", mock.Anything, projectID).Return(reconcileTestProjectNumber, nil)
+	idp.On("ListMembers", mock.Anything, groupEnt, "").Return([]models.Member{
+		{Email: member, Type: models.MemberTypeUser},
+	}, "", nil)
+
+	recent := reconcileFixedNow.AddDate(0, 0, -2)
+	geminiClient.On("ListUserLicenses", mock.Anything, projectID, models.LocationGlobal, "").Return([]models.UserLicense{
+		{UserEmail: nonMember, LicenseConfigPath: retiredPath, State: models.LicenseStateAssigned, LastLoginTime: recent},
+		{UserEmail: member, LicenseConfigPath: retiredPath, State: models.LicenseStateAssigned, LastLoginTime: recent},
+	}, "", nil)
+
+	geminiClient.On("BatchUpdateUserLicenses", mock.Anything, projectID, models.LocationGlobal, []models.LicenseUpdate{
+		{UserEmail: member, SKU: models.SKUEnterprise, Location: models.LocationGlobal, LicenseConfigPath: entPath, Action: models.LicenseActionGrant},
+	}).Return(nil).Once()
+
+	cfg := reconcileTestConfig(30, map[string]config.ProjectConfig{
+		projectID: {
+			{SubscriptionTier: models.SKUEnterprise, Location: models.LocationGlobal, Groups: []string{groupEnt}},
+		},
+	})
+
+	svc := reconcileNewTestService(idp, geminiClient, rm)
+	resp, err := svc.Run(ctx, cfg, dto.SyncReconcileRequest{})
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, resp.LicensesUnchanged)
+	assert.Equal(t, 1, resp.LicensesUpgraded)
+	assert.Equal(t, 0, resp.LicensesRevoked)
+	idp.AssertNotCalled(t, "HasMember")
+	geminiClient.AssertExpectations(t)
+}
+
+func TestReconcileService_DirectLaw_MissingSubscriptionPool_ErrorMessage(t *testing.T) {
+	ctx := context.Background()
+	idp := new(MockIdpClient)
+	geminiClient := new(MockGeminiClient)
+	rm := new(MockResourceManagerClient)
+
+	const (
+		projectID = "proj-dl-missing"
+		subID     = "sub-missing"
+		group     = "ent@example.com"
+	)
+
+	geminiClient.On("FetchLicenseConfigIndex", mock.Anything, reconcileBillingAccount, true).
+		Return(models.LicenseConfigIndex{}, nil)
+	rm.On("ResolveProjectNumber", mock.Anything, projectID).Return(reconcileTestProjectNumber, nil)
+	idp.On("ListMembers", mock.Anything, group, "").Return([]models.Member{
+		{Email: "alice@example.com", Type: models.MemberTypeUser},
+	}, "", nil)
+
+	cfg := reconcileTestConfig(30, map[string]config.ProjectConfig{
+		projectID: {
+			{SubscriptionTier: models.SKUEnterprise, SubscriptionID: reconcileStrPtr(subID), Location: models.LocationGlobal, Groups: []string{group}},
+		},
+	})
+
+	svc := reconcileNewTestService(idp, geminiClient, rm)
+	_, err := svc.Run(ctx, cfg, dto.SyncReconcileRequest{DirectLaw: reconcileBoolPtr(true)})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "no licenseConfig found")
+	assert.Contains(t, err.Error(), `Subscription "sub-missing"`)
+	geminiClient.AssertNotCalled(t, "ListUserLicenses")
+	geminiClient.AssertNotCalled(t, "BatchUpdateUserLicenses")
+}
+
+func TestReconcileService_ExhaustedPoolSkippedForLaterChunks(t *testing.T) {
+	ctx := context.Background()
+	idp := new(MockIdpClient)
+	geminiClient := new(MockGeminiClient)
+	rm := new(MockResourceManagerClient)
+
+	const (
+		projectID = "proj-skip-exhausted"
+		group     = "large@example.com"
+		total     = 150
+	)
+
+	pool1 := reconcilePoolPath(reconcileTestProjectNumber, models.LocationGlobal, "ent-pool-1")
+	pool2 := reconcilePoolPath(reconcileTestProjectNumber, models.LocationGlobal, "ent-pool-2")
+	idx := models.LicenseConfigIndex{
+		{SKU: models.SKUEnterprise, ProjectNumber: reconcileTestProjectNumber, Location: models.LocationGlobal}: {
+			{Path: pool1, SKU: models.SKUEnterprise, AllocatedCount: 50},
+			{Path: pool2, SKU: models.SKUEnterprise, AllocatedCount: 200},
+		},
+	}
+
+	members := make([]models.Member, total)
+	for i := range members {
+		members[i] = models.Member{Email: fmt.Sprintf("u%03d@example.com", i), Type: models.MemberTypeUser}
+	}
+
+	geminiClient.On("FetchLicenseConfigIndex", mock.Anything, reconcileBillingAccount, false).Return(idx, nil)
+	rm.On("ResolveProjectNumber", mock.Anything, projectID).Return(reconcileTestProjectNumber, nil)
+	idp.On("ListMembers", mock.Anything, group, "").Return(members, "", nil)
+	geminiClient.On("ListUserLicenses", mock.Anything, projectID, models.LocationGlobal, "").Return([]models.UserLicense{}, "", nil)
+
+	// Chunk 1 (u000-u099) on pool1 returns ErrLicensesExhausted.
+	geminiClient.On("BatchUpdateUserLicenses", mock.Anything, projectID, models.LocationGlobal, mock.MatchedBy(func(u []models.LicenseUpdate) bool {
+		return len(u) == 100 && u[0].LicenseConfigPath == pool1 && u[0].UserEmail == "u000@example.com"
+	})).Return(models.ErrLicensesExhausted).Once()
+
+	// Usage stats fetched exactly once for pool1.
+	geminiClient.On("FetchLicenseUsageStats", mock.Anything, reconcileTestProjectNumber, models.LocationGlobal).
+		Return(map[string]int64{pool1: 0, pool2: 0}, nil).Once()
+
+	// 1-by-1 on pool1: u000-u049 succeed, u050 hits ErrLicensesExhausted.
+	for i := 0; i < 50; i++ {
+		email := fmt.Sprintf("u%03d@example.com", i)
+		geminiClient.On("BatchUpdateUserLicenses", mock.Anything, projectID, models.LocationGlobal, []models.LicenseUpdate{
+			{UserEmail: email, SKU: models.SKUEnterprise, Location: models.LocationGlobal, LicenseConfigPath: pool1, Action: models.LicenseActionGrant},
+		}).Return(nil).Once()
+	}
+	geminiClient.On("BatchUpdateUserLicenses", mock.Anything, projectID, models.LocationGlobal, []models.LicenseUpdate{
+		{UserEmail: "u050@example.com", SKU: models.SKUEnterprise, Location: models.LocationGlobal, LicenseConfigPath: pool1, Action: models.LicenseActionGrant},
+	}).Return(models.ErrLicensesExhausted).Once()
+
+	// Expect a single batch of 100 users (u050-u149) sent directly to pool2, and no pool1 writes for u100-u149.
+	var pool2Batches [][]models.LicenseUpdate
+	geminiClient.On("BatchUpdateUserLicenses", mock.Anything, projectID, models.LocationGlobal, mock.MatchedBy(func(u []models.LicenseUpdate) bool {
+		return len(u) > 0 && u[0].LicenseConfigPath == pool2
+	})).Run(func(args mock.Arguments) {
+		b := args.Get(3).([]models.LicenseUpdate)
+		cp := make([]models.LicenseUpdate, len(b))
+		copy(cp, b)
+		pool2Batches = append(pool2Batches, cp)
+	}).Return(nil).Once()
+
+	cfg := reconcileTestConfig(30, map[string]config.ProjectConfig{
+		projectID: {
+			{SubscriptionTier: models.SKUEnterprise, Location: models.LocationGlobal, Groups: []string{group}},
+		},
+	})
+
+	svc := reconcileNewTestService(idp, geminiClient, rm)
+	resp, err := svc.Run(ctx, cfg, dto.SyncReconcileRequest{})
+
+	require.NoError(t, err)
+	assert.Equal(t, 150, resp.LicensesGranted)
+	assert.Equal(t, 0, resp.LicensesSoftFailed)
+	geminiClient.AssertNumberOfCalls(t, "FetchLicenseUsageStats", 1)
+
+	require.Len(t, pool2Batches, 1)
+	require.Len(t, pool2Batches[0], 100)
+	assert.Equal(t, "u050@example.com", pool2Batches[0][0].UserEmail)
+	assert.Equal(t, "u149@example.com", pool2Batches[0][99].UserEmail)
+	geminiClient.AssertExpectations(t)
 }

@@ -1,7 +1,7 @@
 # Reconcile Job Specification
 
-- **Status:** Ready for implementation (rev 3)
-- **Date:** 2026-12-03
+- **Status:** Implemented (rev 4).
+- **Date:** 2026-12-04
 - **Scope:** A new `JOB_TYPE=reconcile` workflow, plus adapter-level exponential backoff and retry for transient API errors (`429` / `5xx`). The `joiner` and `garbage_collection` service logic does not change.
 - **Read first:** [TDD.md](TDD.md) and [PRD.md](PRD.md)
 - **Follow-up spec (out of scope here):** [RECONCILE_FALLBACK_SPEC.md](RECONCILE_FALLBACK_SPEC.md) — explicit `fallback_subscription_tier` configuration in `entitlements.json` (overlap protection when the native auto-assign default tier is also configured for groups).
@@ -209,6 +209,11 @@ Reconcile's `HasMember` fallback is strictly more capable than GC's baseline che
 
 **Invalid member key.** If any `HasMember` call returns `ErrInvalidMemberKey`, skip the user immediately: no revoke, no move, and emit one `WARN` with `problematic_username` (the sole permitted PII exception, matching GC).
 
+**Tier without a pool.** Either check above can land on a configured key that has no pool in `LicenseConfigIndex`. This is possible when no cached user targets that key, so the check in section 8.2 step 1 did not cover it. In that case:
+- leave the user's current license unchanged: no revoke, no move;
+- count it in `licenses_unchanged` and keep running;
+- log one `WARN` per key per location, with message `"configured tier has no license pool; leaving matching licenses unchanged"` and fields `project_id`, `location`, `subscription_tier`, `subscription_id` (empty in automatic mode). This `WARN` carries no user address.
+
 `HasMember` is always called with the principal stored on the license record.
 
 GC's own `HasMember` logic in `gc.go` MUST NOT change.
@@ -225,6 +230,7 @@ GC's own `HasMember` logic in `gc.go` MUST NOT change.
 | A license is removed by mistake from an active member | Grants it back on the next run. |
 | A new member who has never signed in | Grants. The user has `staleness_threshold_days` from record creation to sign in. After that the license is revoked as stale and held back until their first attempt. |
 | A non-member holds an unconfigured auto-assigned fallback license | Leaves it alone during membership checks; revokes it only if it goes stale. |
+| A cache-miss user is found through `HasMember` in a configured tier that has no pool | Leaves the license unchanged and logs one `WARN` for that tier and location. |
 
 ## 8. Algorithm
 
@@ -236,17 +242,20 @@ GC's own `HasMember` logic in `gc.go` MUST NOT change.
 
 Group member lists are fetched via `ListMembers` on first use and cached by normalized group email for the rest of the run.
 
-### 8.2 Per project and location
+### 8.2 Per project
 
-The steps run in this order for each distinct location L configured in the project. The order is mandatory so seats are freed before higher tiers or new joiners claim them.
+**Before any license is read or written for the project:**
 
-1. **Resolve targets.** Build L's entitlement map (`normalizedEmail → target`) from the group cache. Every target key that at least one cached user maps to MUST resolve to at least one pool in `LicenseConfigIndex`; otherwise fail the project before any write (matching Joiner).
+1. **Resolve and check targets for every location.** For each distinct location L configured in the project, build L's entitlement map (`normalizedEmail → target`) from the group cache. Every target key that at least one cached user maps to, in any of the project's locations, MUST resolve to at least one pool in `LicenseConfigIndex`. Otherwise fail the project with nothing read or written, using the same error Joiner returns. Earlier projects in the run keep their writes.
+
+**Then, for each location L in config order,** run the steps below in this order. The order is mandatory so seats are freed before higher tiers or new joiners claim them.
+
 2. **Scan and revoke.** Page through `ListUserLicenses` for L and classify each record with section 6.1:
    - Flush revocations (`LicenseActionRevoke`) in chunks of up to `MaxBatchSize` at the end of each page.
    - Queue cached downgrades (unconfirmed), Row-5 confirmed moves, and cached upgrades.
    - For each entitled user, record whether a `UserLicense` exists, its stored `UserPrincipal`, and whether it is stale.
 3. **Downgrades (confirm, then apply in batches).**
-   - First, run the tier-aware `HasMember` confirmation loop (section 6.3) across all unconfirmed downgrade candidates, producing the final list of confirmed (and retargeted) downgrades. Verify any retargeted key resolves to at least one pool in `LicenseConfigIndex`.
+   - First, run the tier-aware `HasMember` confirmation loop (section 6.3) across all unconfirmed downgrade candidates, producing the final list of confirmed (and retargeted) downgrades. If a retargeted key has no pool, leave that license unchanged (section 6.3, "Tier without a pool").
    - Combine with any already-confirmed downgrades from step 2 (Row 5), group by target key, and apply in **batches of up to `MaxBatchSize` (100)** via `BatchUpdateUserLicenses`.
 4. **Upgrades (batched).** Group all queued upgrades by target key and apply in **batches of up to `MaxBatchSize` (100)**.
 5. **New grants (batched).** Evaluate entitled users who had no `ASSIGNED` license in L (section 6.2), group eligible grants by target key, and apply in **batches of up to `MaxBatchSize` (100)**.
@@ -260,6 +269,7 @@ License pages are not accumulated across pages. Memory is bounded by one locatio
 - **Revokes** are `LicenseActionRevoke` updates with the stored principal, in chunks of at most `MaxBatchSize` (100). Grants and revokes are never mixed in one call (revokes omit `license_config` from the field mask).
 - **Moves and grants** are `LicenseActionGrant` updates carrying the target pool's path. Within each phase, updates are grouped by target key, sorted by normalized address within each key for determinism, and sent pool by pool in `LicenseConfigIndex` slice order.
 - **Exhaustion** uses the same multi-pool spill and 1-by-1 fallback logic as Joiner: on `ErrLicensesExhausted`, call `FetchLicenseUsageStats` for observability, retry remaining users in the chunk 1-by-1 until exhaustion, carry unseated users to the key's next pool, and soft-fail whoever remains after the last pool.
+- **Full pool skipped for the rest of the key:** once the 1-by-1 fallback confirms a pool is full, the rest of that key's users (the remainder of the current chunk and every later chunk) go straight to the key's next pool instead of retrying the full pool chunk by chunk, as Joiner does. This is safe because no user in a reconcile batch already holds a seat of that key (already-correct users are excluded), so no further write to the full pool could succeed.
 - A soft-failed move leaves the user on their current seat (assumption A1) and is retried on the next run.
 - **No-op rule:** reconcile MUST NOT send a write for a license that is already correct. A second run with no change in groups, licenses, or sign-ins issues zero write calls (apart from retrying users who were soft-failed).
 
@@ -281,6 +291,8 @@ When `DRY_RUN=true`, all read calls (`FetchLicenseConfigIndex`, `ResolveProjectN
 |---|---|---|
 | `ErrLicensesExhausted` on a grant or move | Soft | Section 8.3 (usage stats, 1-by-1 retry, spill across pools). Counted in `licenses_soft_failed`. Exit 0. |
 | `ErrInvalidMemberKey` from `HasMember` | Soft | Skip the user (no revoke, no move). `WARN` with `problematic_username`. |
+| `HasMember` lands on a configured tier with no pool | Soft | Leave the license unchanged, count it in `licenses_unchanged`, and `WARN` once per key per location (section 6.3). |
+| A target key with cached users has no pool, in any of the project's locations | Hard | Fail the project before any license read or write (section 8.2 step 1). |
 | Group listing reaches `MaxPagesPerGroup` | Soft | `WARN` and continue with partial list. `HasMember` checks protect revocations and downgrades. |
 | License listing reaches `MaxPagesPerGroup` | Soft | `WARN`. Revocations and moves from pages read stand. New grants are skipped for that location because "no record" cannot be distinguished from "not listed". |
 | `ErrAPIRateLimited` / `ErrAPIUnavailable` (after adapter retries exhausted) | Hard | Return error. Run stops and job exits 1. |
@@ -348,6 +360,7 @@ Message names mirror Joiner's conventions with `"reconcile"` in place of `"joine
 | Workflow start | `INFO` | `"reconcile workflow starting"` | `project_count`, `staleness_threshold_days`, `dry_run`, `direct_law_mode` |
 | Per-project summary | `INFO` | `"project processed"` | `project_id`, `licenses_granted`, `licenses_granted_<tier>` (for each tier with grants/moves, matching Joiner's `strings.ToLower(strings.TrimPrefix(sku, "SUBSCRIPTION_TIER_"))`), `licenses_soft_failed`, `groups_processed`, `licenses_revoked`, `licenses_revoked_stale`, `licenses_revoked_unentitled`, `licenses_regranted_while_stale`, `users_evaluated`, `licenses_downgraded`, `licenses_upgraded`, `licenses_held_back_stale`, `licenses_unchanged`, `dry_run`, `direct_law_mode` |
 | External modification detected | `WARN` | `"Another system or admin is editing license assignments; therefore, Reconcile's system behavior may deviate from documentation or expectations"` | `project_id`, `licenses_regranted_while_stale` (emitted once per project when `licenses_regranted_while_stale > 0`) |
+| Tier without a pool | `WARN` | `"configured tier has no license pool; leaving matching licenses unchanged"` | `project_id`, `location`, `subscription_tier`, `subscription_id` (once per key per location; section 6.3) |
 | Workflow failure | `ERROR` | `"reconcile workflow failed"` | `project_id`, `error`, `licenses_granted_before_failure`, `licenses_revoked_before_failure`, `groups_processed_before_failure`, `users_evaluated_before_failure` |
 | Workflow complete | `INFO` | `"reconcile workflow complete"` | `duration_ms`, `licenses_granted`, `licenses_soft_failed`, `groups_processed`, `licenses_revoked`, `licenses_revoked_stale`, `licenses_revoked_unentitled`, `licenses_regranted_while_stale`, `users_evaluated`, `licenses_downgraded`, `licenses_upgraded`, `licenses_held_back_stale`, `licenses_unchanged`, `dry_run`, `direct_law_mode` |
 | Batch & exhaustion logs | `DEBUG` / `WARN` | Same messages and fields as Joiner and GC (`"batch granted"`, `"batch revoked"`, `"license pool nearing exhaustion, initiating 1-by-1 fallback"`, `"1-by-1 fallback hit hard limit; pool is completely exhausted"`, `"1-by-1 fallback complete, soft-failing remaining users"`, `"batch granted 1-by-1 after pool exhaustion"`) | Preserved verbatim |
@@ -355,7 +368,8 @@ Message names mirror Joiner's conventions with `"reconcile"` in place of `"joine
 
 Notes on count definitions:
 - `licenses_revoked` = `licenses_revoked_stale` + `licenses_revoked_unentitled` (preserves GC's aggregate field).
-- `licenses_granted` counts new grants (step 5); `licenses_downgraded` and `licenses_upgraded` count tier moves (steps 3 and 4). Per-tier `licenses_granted_<tier>` counts all `LicenseActionGrant` successes (new grants + moves) targeting `<tier>`, matching Joiner's grant-by-tier tracking.
+- `licenses_granted` counts new grants (step 5); `licenses_downgraded` and `licenses_upgraded` count tier moves (steps 3 and 4). Per-tier `licenses_granted_<tier>` counts all `LicenseActionGrant` successes (new grants + moves) targeting `<tier>`, matching Joiner's grant-by-tier tracking. A project's `licenses_granted_<tier>` fields therefore add up to `licenses_granted` + `licenses_downgraded` + `licenses_upgraded`.
+- `licenses_unchanged` counts `ASSIGNED` licenses left as they are: already correct (row 2), cache-miss users confirmed on their held tier (row 5), non-members on unmanaged pools (row 6), cancelled downgrades, and users whose `HasMember` tier has no pool (section 6.3).
 - **External modification warning (`licenses_regranted_while_stale`):** During step 2 (scan and revoke), for each `ASSIGNED` license revoked as stale (6.1 row 1), if `lastSeen` is non-zero, `UpdateTime` is non-zero, and `UpdateTime.After(lastSeen.AddDate(0, 0, staleness_threshold_days))`, increment `licenses_regranted_while_stale`. Because reconcile never writes to a stale user's license, a write after the user became stale indicates an external actor (e.g., a forgotten legacy `joiner` job, an admin editing manually, or another cron script). When `licenses_regranted_while_stale > 0` for a project, emit the `WARN` above once per project. This is the sole use of `UpdateTime`; it is never used in any license decision.
 
 ## 12. Code changes
@@ -408,6 +422,8 @@ All tests are unit tests under the repo conventions:
 4. Non-retryable errors (`ErrInvalidMemberKey`, `ErrLicensesExhausted`, `ErrAPIUnauthorized`, `ErrAPINotFound`) fail on attempt 1 with zero retries (`fn` called once).
 5. Context cancelled during backoff wait aborts immediately without running remaining attempts.
 6. `computeDelay` verifies exponential doubling, `MaxDelay` capping, and `Jitter` bounds `[0.5*delay, 1.0*delay]`.
+7. `IsRetryable` returns `false` for `nil`, `context.Canceled`, and a wrapped `context.DeadlineExceeded`, and `true` for a wrapped `ErrAPIRateLimited` or `ErrAPIUnavailable`.
+8. `DefaultConfig` returns `MaxRetries: 4`, `BaseDelay: 1s`, `MaxDelay: 30s`, `Jitter: true`.
 
 ### 13.3 Additions to existing test files
 
@@ -473,7 +489,7 @@ Cases that assert on log output capture logs by replacing `slog.Default()` for t
 **Errors and limits** (section 9)
 
 24. A license listing reaching `MaxPagesPerGroup` logs a `WARN`, applies revocations/moves from pages read, and skips new grants for that location. A group listing reaching `MaxPagesPerGroup` logs a `WARN` and continues.
-25. A target key with no pool in `LicenseConfigIndex` fails the project before any write.
+25. A target key with no pool in `LicenseConfigIndex` fails the project before any license read or write, including when the key belongs to a later location of the project.
 26. Hard errors from each port (`FetchLicenseConfigIndex`, `ResolveProjectNumber`, `ListMembers`, `ListUserLicenses`, `HasMember`, `BatchUpdateUserLicenses`, `FetchLicenseUsageStats`) propagate and halt further writes.
 27. A cancelled context returns an error before any port call.
 
@@ -483,6 +499,15 @@ Cases that assert on log output capture logs by replacing `slog.Default()` for t
 29. A run exercising every action reports accurate counts in the response and logs, including Joiner-compatible `licenses_granted_<tier>` fields on `"project processed"`, `"reconcile workflow complete"`, and `licenses_revoked` = `licenses_revoked_stale + licenses_revoked_unentitled`.
 30. Log output at `INFO` and above contains no user email address except `problematic_username`.
 31. External modification warning: a stale `ASSIGNED` license whose `UpdateTime` is later than `lastSeen + staleness_threshold_days` increments `licenses_regranted_while_stale` and emits the exact `WARN` message (`"Another system or admin is editing license assignments; therefore, Reconcile's system behavior may deviate from documentation or expectations"`) once per project; a stale license with zero `UpdateTime`, zero `lastSeen`, or `UpdateTime <= lastSeen + staleness_threshold_days` does not increment the count or emit the warning.
+
+**Added in rev 4**
+
+32. A `HasMember` hit on a configured tier with no pool, from row 5 and from a retargeted downgrade, leaves the license unchanged: no write, counted in `licenses_unchanged`, and the run continues. Two users hitting the same tier in one location produce exactly one tier-without-pool `WARN`, and that `WARN` contains no user address.
+33. Two target keys written in the same phase are sent in a deterministic key order, the same on every run.
+34. Direct-law downgrade from an unmanaged pool: the check covers entries listed after the cached target whose SKU is not above the held SKU. A hit retargets to that entry; no hit confirms the cached target.
+35. A parseable license path that is not in `LicenseConfigIndex` is treated as unmanaged: a non-member is left alone, and an entitled member is moved to their target tier.
+36. In direct-law mode, a configured subscription with no pool fails with the direct-law error text, which includes the subscription ID.
+37. Once a pool is confirmed full, later chunks for that key go straight to the key's next pool: the full pool receives no further writes and `FetchLicenseUsageStats` is called once for it.
 
 ## 14. Behavior changes from the legacy jobs
 
@@ -522,6 +547,14 @@ Cases that assert on log output capture logs by replacing `slog.Default()` for t
 
 All open items from rev 1 and rev 2 (O1–O8) are settled and incorporated into this specification.
 
+### Rev 4 changes (from the implementation review)
+
+- **Section 8.2:** targets for all of a project's locations are resolved and checked before any license is read or written for the project. Rev 3 checked each location just before its own writes.
+- **Sections 6.3 and 9.1:** a `HasMember` hit on a configured tier with no pool leaves the license unchanged and logs a `WARN`. Rev 3 failed the run.
+- **Section 8.3:** documented that a pool confirmed full is skipped for the rest of the key's users. This is intended behavior, not a defect.
+- **Section 11:** defined `licenses_unchanged`, stated how the per-tier fields add up, and added the tier-without-pool `WARN`.
+- **Section 13:** added tests 13.2 #7–8 and 13.4 #32–37, and tightened 13.4 #25.
+
 ### Follow-up spec (deferred)
 
 - **[RECONCILE_FALLBACK_SPEC.md](RECONCILE_FALLBACK_SPEC.md):** Adding an optional `settings.fallback_subscription_tier` field to `entitlements.json` (leniently decoded so legacy jobs ignore it) to explicitly designate the native auto-assign fallback tier, exempting it from membership revocation even when overlapped with configured groups and logging overlap/missing-pool warnings.
@@ -532,3 +565,6 @@ All open items from rev 1 and rev 2 (O1–O8) are settled and incorporated into 
 - **`README.md`:** the job table, environment table, deploy example, and reconcile output example.
 - **`AGENTS.md`:** workflows, key files (including `internal/adapters/retry` and `internal/services/reconcile.go`), environment table, and known constraints (section 3 observed behavior, SDK doc discrepancy, no-op rule, and decoupling from legacy services).
 - **`docs/PRD.md` FR-05:** self-healing no longer applies to members whose record is stale.
+- **Rev 4:**
+  - `README.md` and `docs/TDD.md` explain the two reconcile `WARN` messages (external modification, tier without a pool), what an operator should check for each, and the count definitions in section 11.
+  - `docs/TDD.md` and `AGENTS.md` describe the up-front target check for all locations (section 8.2) and the tier-without-pool handling (section 6.3). `AGENTS.md`'s error-handling table gets a row for the tier-without-pool case.
