@@ -150,6 +150,7 @@ func TestSKU_HasHigherPrecedenceThan(t *testing.T) {
 func TestWorkflowType_Values(t *testing.T) {
 	assert.Equal(t, WorkflowType("joiner"), WorkflowJoiner)
 	assert.Equal(t, WorkflowType("garbage_collection"), WorkflowGarbageCollection)
+	assert.Equal(t, WorkflowType("reconcile"), WorkflowReconcile)
 }
 
 func TestLicenseState_Values(t *testing.T) {

@@ -179,6 +179,35 @@ func TestLoadJobSettings(t *testing.T) {
 			wantErr: models.ErrConfigInvalid,
 		},
 		{
+			name: "happy path: JOB_TYPE=reconcile with defaults",
+			env: map[string]string{
+				"JOB_TYPE": "reconcile",
+			},
+			want: &JobSettings{
+				JobType:   models.WorkflowReconcile,
+				DryRun:    false,
+				TaskIndex: 0,
+				TaskCount: 1,
+			},
+		},
+		{
+			name: "happy path: JOB_TYPE=reconcile accepts GC flags cleanly",
+			env: map[string]string{
+				"JOB_TYPE":              "reconcile",
+				"GC_SKIP_GROUP_EVAL":    "true",
+				"GC_GROUP_CACHING_MODE": "true",
+			},
+			want: &JobSettings{
+				JobType:            models.WorkflowReconcile,
+				DryRun:             false,
+				DirectLaw:          false,
+				GCSkipGroupEval:    true,
+				GCGroupCachingMode: true,
+				TaskIndex:          0,
+				TaskCount:          1,
+			},
+		},
+		{
 			name: "TaskIndex >= TaskCount",
 			env: map[string]string{
 				"JOB_TYPE":             "joiner",

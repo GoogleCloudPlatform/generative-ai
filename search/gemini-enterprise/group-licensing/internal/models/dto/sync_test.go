@@ -134,3 +134,68 @@ func TestSyncRemoveResponse_ZeroValue(t *testing.T) {
 	assert.Equal(t, 0, resp.LicensesRevoked)
 	assert.Equal(t, 0, resp.UsersEvaluated)
 }
+
+func TestSyncReconcileRequest_Validate(t *testing.T) {
+	tests := []struct {
+		name    string
+		req     SyncReconcileRequest
+		wantErr bool
+	}{
+		{
+			name:    "zero value is valid",
+			req:     SyncReconcileRequest{},
+			wantErr: false,
+		},
+		{
+			name:    "dry_run true is valid",
+			req:     SyncReconcileRequest{DryRun: boolPtr(true)},
+			wantErr: false,
+		},
+		{
+			name:    "dry_run false is valid",
+			req:     SyncReconcileRequest{DryRun: boolPtr(false)},
+			wantErr: false,
+		},
+		{
+			name:    "direct_law true is valid",
+			req:     SyncReconcileRequest{DirectLaw: boolPtr(true)},
+			wantErr: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := tt.req.Validate()
+			if tt.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
+}
+
+func TestSyncReconcileResponse_HasRequestID(t *testing.T) {
+	resp := SyncReconcileResponse{RequestID: "req-789"}
+	assert.Equal(t, "req-789", resp.RequestID)
+}
+
+// TestSyncReconcileResponse_ZeroValue ensures the zero value of
+// SyncReconcileResponse is a safe, usable default.
+func TestSyncReconcileResponse_ZeroValue(t *testing.T) {
+	var resp SyncReconcileResponse
+	assert.False(t, resp.DryRun)
+	assert.False(t, resp.DirectLaw)
+	assert.Equal(t, 0, resp.LicensesGranted)
+	assert.Equal(t, 0, resp.LicensesSoftFailed)
+	assert.Equal(t, 0, resp.GroupsProcessed)
+	assert.Equal(t, 0, resp.LicensesRevoked)
+	assert.Equal(t, 0, resp.LicensesRevokedStale)
+	assert.Equal(t, 0, resp.LicensesRevokedUnentitled)
+	assert.Equal(t, 0, resp.LicensesRegrantedWhileStale)
+	assert.Equal(t, 0, resp.UsersEvaluated)
+	assert.Equal(t, 0, resp.LicensesDowngraded)
+	assert.Equal(t, 0, resp.LicensesUpgraded)
+	assert.Equal(t, 0, resp.LicensesHeldBackStale)
+	assert.Equal(t, 0, resp.LicensesUnchanged)
+}

@@ -24,6 +24,7 @@ import (
 	admin "google.golang.org/api/admin/directory/v1"
 	"google.golang.org/api/googleapi"
 
+	"github.com/GoogleCloudPlatform/generative-ai/search/gemini-enterprise/group-licensing/internal/adapters/retry"
 	"github.com/GoogleCloudPlatform/generative-ai/search/gemini-enterprise/group-licensing/internal/models"
 	"github.com/GoogleCloudPlatform/generative-ai/search/gemini-enterprise/group-licensing/internal/ports"
 )
@@ -99,37 +100,51 @@ func (c *adminMemberHasMemberCall) Do() (*admin.MembersHasMember, error) {
 
 // Adapter implements ports.IdpClient using the Google Cloud Identity Admin API.
 type Adapter struct {
-	members MembersService
+	members  MembersService
+	retryCfg retry.Config
 }
 
 // New constructs an Adapter from an already-authenticated *admin.Service. The
 // caller is responsible for configuring Application Default Credentials before
 // calling New.
 func New(service *admin.Service) *Adapter {
-	return &Adapter{members: &adminMembersService{svc: service.Members}}
+	return &Adapter{
+		members:  &adminMembersService{svc: service.Members},
+		retryCfg: retry.DefaultConfig(),
+	}
 }
 
 // newWithMembers is used by tests to inject a mock MembersService.
 func newWithMembers(svc MembersService) *Adapter {
-	return &Adapter{members: svc}
+	return &Adapter{
+		members:  svc,
+		retryCfg: retry.TestConfig(),
+	}
 }
 
 // ListMembers returns one page of members for groupEmail. It includes derived
 // (nested) membership so that users inside sub-groups are enumerated. Pass an
 // empty pageToken to start from the beginning.
 func (a *Adapter) ListMembers(ctx context.Context, groupEmail, pageToken string) ([]models.Member, string, error) {
-	call := a.members.List(groupEmail).
-		IncludeDerivedMembership(true).
-		MaxResults(models.MembersListPageSize)
+	var resp *admin.Members
+	err := retry.Do(ctx, a.retryCfg, "cloudidentity.ListMembers", func() error {
+		call := a.members.List(groupEmail).
+			IncludeDerivedMembership(true).
+			MaxResults(models.MembersListPageSize)
 
-	if pageToken != "" {
-		call = call.PageToken(pageToken)
-	}
+		if pageToken != "" {
+			call = call.PageToken(pageToken)
+		}
 
-	resp, err := call.Do()
+		r, callErr := call.Do()
+		if callErr != nil {
+			return mapHTTPError(callErr)
+		}
+		resp = r
+		return nil
+	})
 	if err != nil {
-		transport := mapHTTPError(err)
-		return nil, "", fmt.Errorf("%w: %w", models.ErrMemberListFailed, transport)
+		return nil, "", fmt.Errorf("%w: %w", models.ErrMemberListFailed, err)
 	}
 
 	members := make([]models.Member, 0, len(resp.Members))
@@ -146,17 +161,26 @@ func (a *Adapter) ListMembers(ctx context.Context, groupEmail, pageToken string)
 // HasMember reports whether userEmail is a direct or indirect member of
 // groupEmail.
 func (a *Adapter) HasMember(ctx context.Context, groupEmail, userEmail string) (bool, error) {
-	resp, err := a.members.HasMember(groupEmail, userEmail).Do()
+	var resp *admin.MembersHasMember
+	err := retry.Do(ctx, a.retryCfg, "cloudidentity.HasMember", func() error {
+		r, callErr := a.members.HasMember(groupEmail, userEmail).Do()
+		if callErr != nil {
+			return mapHTTPError(callErr)
+		}
+		resp = r
+		return nil
+	})
 	if err != nil {
-		transport := mapHTTPError(err)
-		return false, fmt.Errorf("%w: %w", models.ErrMembershipCheckFailed, transport)
+		return false, fmt.Errorf("%w: %w", models.ErrMembershipCheckFailed, err)
 	}
 
 	return resp.IsMember, nil
 }
 
 // mapHTTPError converts a *googleapi.Error into a domain transport sentinel
-// error. Non-googleapi errors are returned unchanged.
+// error. Non-googleapi errors are returned unchanged. HTTP 403 responses caused
+// by rate-limit or quota exhaustion are mapped to ErrAPIRateLimited so the
+// retry layer can back off and retry them.
 func mapHTTPError(err error) error {
 	var apiErr *googleapi.Error
 	if !errors.As(err, &apiErr) {
@@ -170,11 +194,28 @@ func mapHTTPError(err error) error {
 		return fmt.Errorf("%w: %w", models.ErrAPIRateLimited, apiErr)
 	case apiErr.Code == 404:
 		return fmt.Errorf("%w: %w", models.ErrAPINotFound, apiErr)
-	case apiErr.Code == 401 || apiErr.Code == 403:
+	case apiErr.Code == 403:
+		if isRateLimitReason(apiErr.Errors) {
+			return fmt.Errorf("%w: %w", models.ErrAPIRateLimited, apiErr)
+		}
+		return fmt.Errorf("%w: %w", models.ErrAPIUnauthorized, apiErr)
+	case apiErr.Code == 401:
 		return fmt.Errorf("%w: %w", models.ErrAPIUnauthorized, apiErr)
 	case apiErr.Code >= 500:
 		return fmt.Errorf("%w: %w", models.ErrAPIUnavailable, apiErr)
 	default:
 		return apiErr
 	}
+}
+
+// isRateLimitReason reports whether any googleapi.ErrorItem carries a Cloud
+// Identity / Admin SDK rate-limit or quota reason.
+func isRateLimitReason(items []googleapi.ErrorItem) bool {
+	for _, item := range items {
+		switch item.Reason {
+		case "rateLimitExceeded", "userRateLimitExceeded", "quotaExceeded":
+			return true
+		}
+	}
+	return false
 }

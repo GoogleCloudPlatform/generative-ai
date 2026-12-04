@@ -67,7 +67,7 @@ Enterprise customers managing Gemini Enterprise licenses face significant fricti
 
 * **FR-05 (Self-Healing Logic):**
 
-  * If a user IS in a valid group but DOES NOT HAVE a license: **Grant License.**
+  * If a user IS in a valid group but DOES NOT HAVE a license: **Grant License**, unless an existing non-assigned license record for that user is stale (under the `reconcile` workflow, stale users are held back until they attempt to sign in again, preventing revoke/re-grant loops).
 
 * **FR-06 (Conflict Resolution):** If a user is in multiple groups mapped to different SKUs, the batch job MUST deterministically apply a precedence rule (e.g., "Enterprise" trumps "Frontline").
 
