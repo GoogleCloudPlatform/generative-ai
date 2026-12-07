@@ -228,6 +228,10 @@ fetch_three.py               Downloads three.js into frontend/vendor/
 prewarm_scenes.py            Optional: prepares scenes in advance for SCENE_LIBRARY=on
 ```
 
+## Acknowledgments
+
+Thanks to Fabian Schenker for the earlier collaboration that inspired this project.
+
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE).
