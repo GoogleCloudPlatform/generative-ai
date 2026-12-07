@@ -5,7 +5,7 @@ description = "Prism — a multi-agent system that answers a science question wi
 requires-python = ">=3.11,<3.14"
 
 dependencies = [
-    "google-adk>=2.0.0,<3.0.0",
+    "google-adk>=2.16.0,<3.0.0",
     "fastapi>=0.115.0",
     "uvicorn[standard]>=0.30.0",
     "sse-starlette>=2.1.0",
