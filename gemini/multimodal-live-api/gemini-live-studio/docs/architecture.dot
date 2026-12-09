@@ -12,42 +12,58 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Render: dot -Tpng -Gdpi=144 docs/architecture.dot -o docs/architecture.png
+// Architecture diagram for Gemini Live Studio and the livebridge switchboard.
 digraph Architecture {
-  graph [bgcolor="#ffffff", fontname="Helvetica", fontsize=12, pad=0.4, nodesep=0.45, ranksep=0.65, rankdir=TB];
-  node  [shape=box, style="rounded,filled", color="#c2c6d5", fillcolor="#ffffff", fontcolor="#191b22", fontname="Helvetica", fontsize=11, margin="0.18,0.10"];
-  edge  [color="#727785", fontcolor="#424753", fontname="Helvetica", fontsize=9, penwidth=1.3];
+  label = "Gemini Live Studio & LiveBridge · Voice, Avatar & Tool Switchboard";
+  rankdir = LR;
+  ranksep = 0.75;
+  nodesep = 0.42;
 
   subgraph cluster_browser {
-    label="Browser: Lit UI + src/lib/live/ headless TypeScript kit"; style="rounded,filled"; color="#c2c6d5"; fillcolor="#f2f3fd"; fontcolor="#424753";
-    Setup    [label="<avatar-setup> / <live-setup>\npreset, upload, webcam or prompt avatar;\nvoice, tools, grounding context"];
-    Settings [label="<app-settings>\nmodels, VAD, theme\n(localStorage)"];
-    Views    [label="<avatar-session> / <live-session>\nLit ReactiveControllers + 1 FPS vision"];
-    LiveKit  [label="src/lib/live/ (framework-agnostic)\nLiveSocketClient, TranscriptAssembler,\nPcmMic (16 kHz AudioWorklet), PcmPlayer (24 kHz),\nFmp4Player (MediaSource), ChimeSynth, WebmcpToolHost", color="#4285f4", penwidth=2];
-    Settings -> Setup [style=dashed, label="defaults"];
-    Setup -> Views [label="connect"];
-    Views -> LiveKit [label="delegates media & wire"];
+    label = "Browser · Lit UI + frontend/src/lib/live/ (framework-agnostic)";
+    class = "accent";
+
+    Webmcp [label="WebmcpToolHost\n(document.modelContext)", class="primary code"];
+    Media  [label="PcmMic (16 kHz AudioWorklet)\nPcmPlayer (24 kHz) · Fmp4Player (MSE)\nChimeSynth", class="code"];
+    Views  [label="App Views & ReactiveControllers\nLive Studio · Local Code Assistant", class="muted"];
+    Socket [label="LiveSocketClient &\nTranscriptAssembler", class="agent-teal"];
+
+    {rank=same; Webmcp; Media; Views;}
   }
 
   subgraph cluster_server {
-    label="Go server: HTTP routes + livebridge switchboard package"; style="rounded,filled"; color="#c2c6d5"; fillcolor="#f2f3fd"; fontcolor="#424753";
-    Guard  [label="livebridge.OriginPolicy & NewHTTPServer\nsize limits (16 MiB / 8 MiB), input validation"];
-    Bridge [label="livebridge.Bridge (/ws avatar, /ws/live audio)\nSafeConn, ClientPool, SniffMP4, TerminateGate,\nToolRunner (server + page relay), AlertBusOf[T],\nproactive greeting, 10-minute cap, single Shutdown()", color="#4285f4", penwidth=2];
-    Images [label="/api/generate-avatar (9:16, 2K)\n/api/describe-image"];
-    Config [label="/api/config\nmodel and location allowlists"];
-    Guard -> Bridge;
-    Guard -> Images;
+    label = "Go Server · HTTP Routes + livebridge Switchboard Package";
+
+    Guard  [label="OriginPolicy & SafeConn\n403 CORS · 16/8 MiB caps\nNewHTTPServer", class="code"];
+    Tools  [label="FuncRegistry & ToolRunner\nasync tools · barge-in cancel\nSeeVisualResults", class="code"];
+    Bridge [label="livebridge.Bridge (/ws, /ws/live)\nSniffMP4 · TerminateGate\n9m55s cap · single Shutdown()", class="emphasis code"];
+    Alerts [label="AlertBusOf[T]\npre-setup backlog &\nuntrusted framing", class="code muted"];
+    Images [label="/api/generate-avatar (9:16, 2K)\n/api/describe-image · /api/config", class="code"];
+
+    {rank=same; Guard; Images;}
+    {rank=same; Tools; Bridge; Alerts;}
   }
 
   subgraph cluster_cloud {
-    label="Google Cloud"; style="rounded,filled"; color="#c2c6d5"; fillcolor="#f2f3fd"; fontcolor="#424753";
-    LiveAPI  [label="Gemini Live API\n(gemini-3.8-live)"];
-    ImageAPI [label="Gemini image models\n(gemini-nano-banana-2.1)"];
+    label = "Google Cloud · ClientPool (ADC)";
+
+    LiveAPI  [label="Gemini Live API\n(gemini-3.8-live · fMP4 avatar,\n24 kHz voice, vision, tools)", class="external"];
+    ImageAPI [label="Gemini Image Models\n(gemini-nano-banana-3 · 2K)", class="external"];
+
+    {rank=same; LiveAPI; ImageAPI;}
   }
 
-  LiveKit -> Guard [label="WebSocket: JSON + base64 media up,\nbinary fMP4 / PCM down"];
-  Setup -> Guard [label="HTTPS"];
-  Settings -> Config [label="HTTPS"];
-  Bridge -> LiveAPI [label="Bidi WebSocket\n(ADC credentials, Google Gen AI SDK)"];
-  Images -> ImageAPI [label="GenerateContent"];
+  Webmcp -> Socket [label="page tools +\ncanvas frame", class="primary code", dir=both];
+  Media  -> Socket [label="PCM / JPEG up\nfMP4 / PCM down", dir=both];
+  Views  -> Socket [label="turns & state", class="muted"];
+
+  Socket -> Guard  [label="WS /ws & /ws/live\nJSON up · binary down", class="async", dir=both];
+  Guard  -> Bridge [label="validated\nsession"];
+  Tools  -> Bridge [label="FunctionCall &\ncancel", dir=both];
+  Alerts -> Bridge [label="proactive\nalerts", class="muted"];
+
+  Views  -> Images [label="HTTPS", class="async"];
+
+  Bridge -> LiveAPI  [label="BidiGenerateContent\n(ADC · VIDEO fMP4 or AUDIO)", class="async", dir=both];
+  Images -> ImageAPI [label="GenerateContent", class="async"];
 }

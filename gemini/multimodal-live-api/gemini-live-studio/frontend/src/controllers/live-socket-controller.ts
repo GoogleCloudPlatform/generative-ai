@@ -24,6 +24,7 @@ export interface LiveSocketConnectOptions {
   onBinaryFrame: (data: ArrayBuffer) => void;
   onMediaConfig: (msg: Record<string, unknown>) => void;
   onInterrupted: () => void;
+  onTurnComplete?: () => void;
   onBeforeTerminate?: () => void;
 }
 
@@ -74,6 +75,7 @@ export class LiveSocketController implements ReactiveController {
       onBinaryFrame: options.onBinaryFrame,
       onMediaConfig: options.onMediaConfig,
       onInterrupted: options.onInterrupted,
+      onTurnComplete: options.onTurnComplete,
       onBeforeTerminate: options.onBeforeTerminate,
       onStateChange: () => this.host.requestUpdate(),
       onWarning: (msg) => showToast(msg, 'danger'),

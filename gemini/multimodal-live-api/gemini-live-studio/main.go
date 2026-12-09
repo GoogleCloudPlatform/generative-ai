@@ -25,7 +25,7 @@ import (
 )
 
 const (
-	defaultImageModel    = "gemini-nano-banana-2.1"
+	defaultImageModel    = "gemini-nano-banana-3"
 	defaultImageLocation = "global"
 	defaultPort          = "8080"
 	frontendDistDir      = "frontend/dist"

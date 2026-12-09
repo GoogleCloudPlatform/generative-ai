@@ -78,6 +78,9 @@ export class AvatarSession extends LitElement {
       onInterrupted: () => {
         this.fmp4Player.flushAndAbort();
       },
+      onTurnComplete: () => {
+        this.fmp4Player.notifyTurnComplete();
+      },
       onBeforeTerminate: () => {
         this.visionCapture.stopAll();
         this.pcmMic.stop();

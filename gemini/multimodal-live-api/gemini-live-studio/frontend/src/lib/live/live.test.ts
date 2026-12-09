@@ -250,4 +250,198 @@ describe('WebmcpToolHost', () => {
     );
     expect(refused.error).toContain('not registered by this app');
   });
+
+  it('supports the Tool interface (prototype getters, source filtering, nullable inputSchema, registration IDs)', async () => {
+    const toolIds = new WeakMap<object, number>();
+    class FakeTool implements WebmcpRegisteredTool {
+      readonly #name: string;
+      readonly #description: string;
+      readonly #inputSchema: Record<string, unknown> | null;
+      readonly #source: Window | null;
+      readonly #origin: string;
+
+      constructor(
+        id: number,
+        name: string,
+        description: string,
+        inputSchema: Record<string, unknown> | null,
+        source: Window | null,
+        origin: string,
+      ) {
+        toolIds.set(this, id);
+        this.#name = name;
+        this.#description = description;
+        this.#inputSchema = inputSchema;
+        this.#source = source;
+        this.#origin = origin;
+      }
+
+      get name() {
+        return this.#name;
+      }
+      get title() {
+        return '';
+      }
+      get description() {
+        return this.#description;
+      }
+      get inputSchema() {
+        return this.#inputSchema;
+      }
+      get outputSchema() {
+        return null;
+      }
+      get source() {
+        return this.#source;
+      }
+      get origin() {
+        return this.#origin;
+      }
+      get annotations() {
+        return null;
+      }
+    }
+
+    let nextId = 1;
+    const stored = new Map<
+      number,
+      {
+        name: string;
+        description: string;
+        inputSchema: Record<string, unknown> | null;
+        source: Window | null;
+        exec: (input: Record<string, unknown> | string) => Promise<unknown>;
+      }
+    >();
+
+    // Simulate a same-origin child iframe tool and a detached-document tool
+    // sharing our tool name and description to verify source filtering.
+    let foreignRuns = 0;
+    const childWindow = {} as Window;
+    stored.set(nextId++, {
+      name: 'ping',
+      description: 'No-schema ping tool',
+      inputSchema: null,
+      source: childWindow,
+      exec: async () => {
+        foreignRuns++;
+        return { from: 'iframe' };
+      },
+    });
+    stored.set(nextId++, {
+      name: 'ping',
+      description: 'No-schema ping tool',
+      inputSchema: null,
+      source: null,
+      exec: async () => {
+        foreignRuns++;
+        return { from: 'detached' };
+      },
+    });
+
+    const fakeMc: ModelContextLike = Object.assign(new EventTarget(), {
+      async registerTool(
+        t: {
+          name: string;
+          description: string;
+          inputSchema?: Record<string, unknown>;
+          execute: (
+            input: Record<string, unknown> | string,
+          ) => Promise<unknown>;
+        },
+        options?: { signal?: AbortSignal },
+      ) {
+        const id = nextId++;
+        stored.set(id, {
+          name: t.name,
+          description: t.description,
+          inputSchema: t.inputSchema ?? null,
+          source: window,
+          exec: t.execute,
+        });
+        options?.signal?.addEventListener('abort', () => {
+          stored.delete(id);
+          fakeMc.dispatchEvent(new Event('toolchange'));
+        });
+      },
+      async getTools() {
+        return [...stored.entries()]
+          .map(
+            ([id, entry]) =>
+              new FakeTool(
+                id,
+                entry.name,
+                entry.description,
+                entry.inputSchema ? structuredClone(entry.inputSchema) : null,
+                entry.source,
+                location.origin,
+              ),
+          )
+          .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+      },
+      async executeTool(
+        tool: WebmcpRegisteredTool,
+        input: Record<string, unknown> | string,
+      ) {
+        const id = toolIds.get(tool);
+        if (id === undefined) {
+          throw new TypeError("parameter 1 is not of type 'Tool'");
+        }
+        const entry = stored.get(id);
+        if (!entry) {
+          throw new DOMException('Tool not found', 'NotFoundError');
+        }
+        const out = await entry.exec(input);
+        return JSON.stringify(out);
+      },
+    });
+
+    const host = new WebmcpToolHost((signal) => ({ signal }), fakeMc);
+    await host.register([
+      {
+        name: 'ping',
+        description: 'No-schema ping tool',
+        execute: async () => ({ result: { from: 'main', v: 1 } }),
+      },
+    ]);
+
+    // Verify prototype-getter behavior matches the spec interface.
+    const [rawFirst] = (await fakeMc.getTools()).filter(
+      (t) => t.source === window,
+    );
+    expect(JSON.stringify(rawFirst)).toBe('{}');
+    expect({ ...rawFirst }).toEqual({});
+    expect(rawFirst.inputSchema).toBeNull();
+
+    // Schema-less tool (inputSchema: null) must not be dropped, and foreign
+    // iframe / detached (source: null) tools must be excluded.
+    const listed = await host.list();
+    expect(listed).toEqual([
+      { name: 'ping', description: 'No-schema ping tool' },
+    ]);
+    expect(host.diagnostics.dropped).toEqual([]);
+    expect(host.diagnostics.schemaType).toBe('null');
+
+    const res = await host.call('ping', {}, new AbortController().signal);
+    expect(res).toEqual({ from: 'main', v: 1 });
+    expect(foreignRuns).toBe(0);
+
+    // Unregistering and re-registering invalidates old Tool handles, while
+    // WebmcpToolHost fetches a fresh Tool handle and succeeds.
+    host.unregister(['ping']);
+    await host.register([
+      {
+        name: 'ping',
+        description: 'No-schema ping tool',
+        execute: async () => ({ result: { from: 'main', v: 2 } }),
+      },
+    ]);
+    await expect(fakeMc.executeTool(rawFirst, {})).rejects.toThrow(
+      /not found/i,
+    );
+    expect(await host.call('ping', {}, new AbortController().signal)).toEqual({
+      from: 'main',
+      v: 2,
+    });
+  });
 });
