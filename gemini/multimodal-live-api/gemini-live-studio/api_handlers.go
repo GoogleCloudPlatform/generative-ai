@@ -161,13 +161,17 @@ func generateAvatarHandler(cm *clientManager, defaultImageModel, defaultImageLoc
 	}
 }
 
-// firstInlineImage returns the first non-empty inline blob in the first
-// candidate, or nil.
+// firstInlineImage returns the first non-thought, non-empty inline blob in the
+// first candidate, or nil. Thinking image models (e.g. Nano Banana 2.1 / 3) can
+// emit intermediate 1K draft images in thought parts before the final image.
 func firstInlineImage(response *genai.GenerateContentResponse) *genai.Blob {
 	if response == nil || len(response.Candidates) == 0 || response.Candidates[0].Content == nil {
 		return nil
 	}
 	for _, part := range response.Candidates[0].Content.Parts {
+		if part == nil || part.Thought {
+			continue
+		}
 		if part.InlineData != nil && len(part.InlineData.Data) > 0 {
 			return part.InlineData
 		}

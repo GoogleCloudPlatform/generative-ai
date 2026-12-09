@@ -24,6 +24,7 @@ var (
 		"gemini-3.8-live",
 	}
 	imageModelRegistry = []string{
+		"gemini-nano-banana-3",
 		"gemini-nano-banana-2.1",
 		"gemini-3.1-flash-image",
 		"gemini-3-pro-image",

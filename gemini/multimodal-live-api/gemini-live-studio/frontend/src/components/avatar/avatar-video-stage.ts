@@ -61,7 +61,6 @@ export class AvatarVideoStage extends LitElement {
         >
           <video
             id="video-player"
-            autoplay
             playsinline
             class="h-full w-auto max-w-full object-contain pointer-events-none"
           ></video>

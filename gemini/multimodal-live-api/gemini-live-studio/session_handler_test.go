@@ -192,6 +192,18 @@ func TestLiveSessionHandler_ToolCallRoundTrip(t *testing.T) {
 		t.Errorf("cancelEvent = %+v", cancelEvent)
 	}
 
+	// Simulate end of turn and verify turn_complete is forwarded to the browser.
+	mockSess.recvCh <- &genai.LiveServerMessage{
+		ServerContent: &genai.LiveServerContent{TurnComplete: true},
+	}
+	var turnCompleteEvent map[string]any
+	if err := conn.ReadJSON(&turnCompleteEvent); err != nil {
+		t.Fatalf("read turn_complete event: %v", err)
+	}
+	if turnCompleteEvent["type"] != "turn_complete" {
+		t.Errorf("turnCompleteEvent = %+v", turnCompleteEvent)
+	}
+
 	close(mockSess.recvCh)
 }
 

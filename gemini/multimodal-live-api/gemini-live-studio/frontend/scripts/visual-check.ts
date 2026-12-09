@@ -102,11 +102,12 @@ function startDistServer(
           JSON.stringify({
             liveModel: 'gemini-3.8-live',
             liveLocation: 'us-central1',
-            imageModel: 'gemini-nano-banana-2.1',
+            imageModel: 'gemini-nano-banana-3',
             imageLocation: 'global',
             availableLiveModels: ['gemini-3.8-live'],
             availableLocations: ['us-central1', 'global'],
             availableImageModels: [
+              'gemini-nano-banana-3',
               'gemini-nano-banana-2.1',
               'gemini-3.1-flash-image',
               'gemini-3-pro-image',

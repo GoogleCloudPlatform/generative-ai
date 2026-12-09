@@ -71,13 +71,13 @@ func TestRegistriesIncludeFallbacks(t *testing.T) {
 }
 
 func TestImageModelRegistry_DefaultAndAlternatives(t *testing.T) {
-	if defaultImageModel != "gemini-nano-banana-2.1" {
+	if defaultImageModel != "gemini-nano-banana-3" {
 		t.Errorf("defaultImageModel = %q", defaultImageModel)
 	}
 	if imageModelRegistry[0] != defaultImageModel {
 		t.Errorf("registry should list the default first, got %v", imageModelRegistry)
 	}
-	for _, m := range []string{"gemini-3.1-flash-image", "gemini-3-pro-image", "gemini-3.1-flash-lite-image"} {
+	for _, m := range []string{"gemini-nano-banana-2.1", "gemini-3.1-flash-image", "gemini-3-pro-image", "gemini-3.1-flash-lite-image"} {
 		if got := resolveAllowed("image model", m, defaultImageModel, imageModelRegistry); got != m {
 			t.Errorf("resolveAllowed(%q) = %q, want it selectable", m, got)
 		}
