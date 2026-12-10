@@ -336,8 +336,7 @@ export class AppSettingsEl extends LitElement {
     const gen = this.settings.generationSettings || {};
     const defaultLive = this.serverConfig?.liveModel || 'gemini-3.8-live';
     const defaultLoc = this.serverConfig?.liveLocation || 'us-central1';
-    const defaultImg =
-      this.serverConfig?.imageModel || 'gemini-nano-banana-2.1';
+    const defaultImg = this.serverConfig?.imageModel || 'gemini-nano-banana-3';
 
     const liveModels = this.serverConfig?.availableLiveModels || [
       'gemini-3.8-live',
@@ -347,6 +346,7 @@ export class AppSettingsEl extends LitElement {
       'global',
     ];
     const imageModels = this.serverConfig?.availableImageModels || [
+      'gemini-nano-banana-3',
       'gemini-nano-banana-2.1',
       'gemini-3.1-flash-image',
       'gemini-3-pro-image',

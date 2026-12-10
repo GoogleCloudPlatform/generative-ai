@@ -47,7 +47,7 @@ Options:
   -h, --help            Show this help
 
 Profiles:
-  default      Production endpoint, gemini-3.8-live, gemini-nano-banana-2.1 on
+  default      Production endpoint, gemini-3.8-live, gemini-nano-banana-3 on
                global, public service (no IAP).
   <name>       $PROFILE_DIR/<name>.env (default scripts/profiles): shell assignments
                that set defaults for any variable above, e.g. SERVICE_NAME=...,
@@ -155,7 +155,7 @@ fi
 : "${SERVICE_NAME:=gemini-live-studio}"
 : "${GEMINI_LIVE_MODEL:=gemini-3.8-live}"
 : "${ALLOWED_ORIGINS:=}"
-: "${GEMINI_IMAGE_MODEL:=gemini-nano-banana-2.1}"
+: "${GEMINI_IMAGE_MODEL:=gemini-nano-banana-3}"
 : "${GEMINI_IMAGE_LOCATION:=global}"
 [[ -n "${GEMINI_BASE_URL+x}" ]] || GEMINI_BASE_URL=""
 : "${IAP_GROUP:=}"

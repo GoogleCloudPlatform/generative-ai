@@ -382,6 +382,7 @@ IBANs
 ICDAR
 ICICI
 ICML
+IDR
 IEA
 IFI
 IHDR
@@ -493,6 +494,7 @@ Lumi
 MACD
 MCP
 MCQ
+MDCT
 MDD
 MEDIANCUT
 MEGA
@@ -2156,6 +2158,7 @@ rahhhrr
 rai
 ramen
 randint
+rankdir
 ranksep
 rapideval
 raquin
@@ -2172,6 +2175,7 @@ rcvd
 rdoc
 reallocations
 reauth
+rebuffer
 reconst
 recontext
 recrawl

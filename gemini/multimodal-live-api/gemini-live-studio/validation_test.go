@@ -234,6 +234,38 @@ func TestLiveSessionHandler_DropsUnsupportedMediaMIME(t *testing.T) {
 	}
 }
 
+func TestFirstInlineImage_SkipsThoughtParts(t *testing.T) {
+	resp := &genai.GenerateContentResponse{
+		Candidates: []*genai.Candidate{{
+			Content: &genai.Content{
+				Parts: []*genai.Part{
+					nil,
+					{Thought: true, Text: "planning composition"},
+					{Thought: true, InlineData: &genai.Blob{MIMEType: "image/png", Data: []byte("draft")}},
+					{InlineData: &genai.Blob{MIMEType: "image/jpeg", Data: []byte("final")}},
+				},
+			},
+		}},
+	}
+	got := firstInlineImage(resp)
+	if got == nil || got.MIMEType != "image/jpeg" || string(got.Data) != "final" {
+		t.Fatalf("firstInlineImage = %+v, want final image/jpeg", got)
+	}
+
+	thoughtOnly := &genai.GenerateContentResponse{
+		Candidates: []*genai.Candidate{{
+			Content: &genai.Content{
+				Parts: []*genai.Part{
+					{Thought: true, InlineData: &genai.Blob{MIMEType: "image/png", Data: []byte("draft")}},
+				},
+			},
+		}},
+	}
+	if got := firstInlineImage(thoughtOnly); got != nil {
+		t.Fatalf("thought-only response returned %+v, want nil", got)
+	}
+}
+
 func waitForText(t *testing.T, s *mockLiveSession, text string) {
 	t.Helper()
 	for i := 0; i < 400; i++ {

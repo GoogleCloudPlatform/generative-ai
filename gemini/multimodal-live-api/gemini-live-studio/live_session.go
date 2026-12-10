@@ -142,12 +142,13 @@ func liveSessionHandlerForMode(mode liveMode, connector liveConnector, defaultLi
 		}
 
 		bridge := livebridge.NewBridge(ctx, ws, upstream, livebridge.BridgeConfig{
-			Mode:            mode,
-			Model:           model,
-			Location:        location,
-			GreetingPrompt:  greetingPrompt(liveGreetingForMode(initialConfig, mode)),
-			GoodbyePrompt:   goodbyePrompt,
-			EmitSessionInfo: true,
+			Mode:             mode,
+			Model:            model,
+			Location:         location,
+			GreetingPrompt:   greetingPrompt(liveGreetingForMode(initialConfig, mode)),
+			GoodbyePrompt:    goodbyePrompt,
+			EmitSessionInfo:  true,
+			EmitTurnComplete: true,
 			Timings: livebridge.Timings{
 				SessionCap:      sessionCapDuration,
 				SessionCapGrace: sessionCapGrace,

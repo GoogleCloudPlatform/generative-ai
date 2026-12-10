@@ -14,11 +14,20 @@
 
 export interface WebmcpRegisteredTool {
   name: string;
+  title?: string;
   description: string;
-  inputSchema?: Record<string, unknown> | string;
+  inputSchema?: Record<string, unknown> | string | null;
+  outputSchema?: Record<string, unknown> | string | null;
+  /** Legacy RegisteredTool owner window (Chrome 154). */
   window?: Window;
+  /** Tool owner window (WebMCP Tool interface), or null if no longer active. */
+  source?: Window | null;
   origin?: string;
+  annotations?: WebmcpAnnotations | null;
 }
+
+/** Alias matching the WebMCP Tool interface. */
+export type WebmcpTool = WebmcpRegisteredTool;
 
 export interface WebmcpAnnotations {
   readOnlyHint?: boolean;
@@ -185,11 +194,25 @@ export function asObject(value: unknown): Record<string, unknown> | null {
 
 const PARSE_ERROR = /parse input arguments|not of type 'object'/i;
 
+function isFromWindow(
+  tool: WebmcpRegisteredTool,
+  currentWindow: Window | undefined,
+): boolean {
+  if (!currentWindow) return true;
+  if ('source' in tool && tool.source !== undefined) {
+    return tool.source === currentWindow;
+  }
+  if ('window' in tool && tool.window !== undefined) {
+    return tool.window === currentWindow;
+  }
+  return true;
+}
+
 /**
  * Framework-agnostic WebMCP (`document.modelContext`) and fallback tool host:
- * - Verifies tool ownership (name, description, canonical schema, and window)
- *   before advertising or executing tools so third-party injected scripts
- *   cannot hijack model tool calls.
+ * - Verifies tool ownership (name, description, canonical schema, and source
+ *   window) before advertising or executing tools so third-party injected
+ *   scripts cannot hijack model tool calls.
  * - Negotiates both Chrome 154 JSON-string arguments and CG spec object
  *   arguments automatically.
  * - Optionally coalesces concurrent identical calls (`coalesceInFlight: true`)
@@ -294,11 +317,15 @@ export class WebmcpToolHost<
   async list(): Promise<WebmcpToolInfo[]> {
     if (this.mc) {
       const currentWindow = typeof window !== 'undefined' ? window : undefined;
-      const tools = (await this.mc.getTools()).filter(
-        (t) => !t.window || t.window === currentWindow,
+      const tools = (await this.mc.getTools()).filter((t) =>
+        isFromWindow(t, currentWindow),
       );
       if (tools.length) {
-        this.diagnostics.schemaType = typeof tools[0].inputSchema;
+        const sample =
+          tools.find(
+            (t) => t.inputSchema !== null && t.inputSchema !== undefined,
+          )?.inputSchema ?? tools[0].inputSchema;
+        this.diagnostics.schemaType = sample === null ? 'null' : typeof sample;
       }
       const out: WebmcpToolInfo[] = [];
       this.diagnostics.dropped = [];
@@ -307,7 +334,11 @@ export class WebmcpToolHost<
           name: t.name,
           description: t.description,
         };
-        if (t.inputSchema !== undefined && t.inputSchema !== '') {
+        if (
+          t.inputSchema !== undefined &&
+          t.inputSchema !== null &&
+          t.inputSchema !== ''
+        ) {
           const schema = asObject(t.inputSchema);
           if (!schema) {
             this.diagnostics.dropped.push(`${t.name}: unparseable inputSchema`);
@@ -356,7 +387,7 @@ export class WebmcpToolHost<
         const currentWindow =
           typeof window !== 'undefined' ? window : undefined;
         const tool = (await this.mc.getTools()).find(
-          (t) => t.name === name && (!t.window || t.window === currentWindow),
+          (t) => t.name === name && isFromWindow(t, currentWindow),
         );
         if (!tool) {
           return {
@@ -364,7 +395,9 @@ export class WebmcpToolHost<
           };
         }
         const schema =
-          tool.inputSchema === undefined || tool.inputSchema === ''
+          tool.inputSchema === undefined ||
+          tool.inputSchema === null ||
+          tool.inputSchema === ''
             ? undefined
             : (asObject(tool.inputSchema) ?? undefined);
         if (!this.isOurs(tool, schema)) {

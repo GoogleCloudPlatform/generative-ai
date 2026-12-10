@@ -126,7 +126,7 @@ cp .env.example .env
 GOOGLE_CLOUD_PROJECT=your-project-id
 GOOGLE_CLOUD_LOCATION=us-central1
 GEMINI_LIVE_MODEL=gemini-3.8-live
-GEMINI_IMAGE_MODEL=gemini-nano-banana-2.1
+GEMINI_IMAGE_MODEL=gemini-nano-banana-3
 GEMINI_IMAGE_LOCATION=global
 ```
 
@@ -166,7 +166,7 @@ startup (the `.env` file takes precedence over the shell).
 | `GOOGLE_CLOUD_PROJECT`  | (none)                   | **Required.** Project ID.                                                                                                                                                                          |
 | `GOOGLE_CLOUD_LOCATION` | `us-central1`            | Region for Live sessions.                                                                                                                                                                          |
 | `GEMINI_LIVE_MODEL`     | `gemini-3.8-live`        | Live model. Avatar mode needs a model that streams fMP4 video with `AvatarConfig`.                                                                                                                 |
-| `GEMINI_IMAGE_MODEL`    | `gemini-nano-banana-2.1` | Avatar image generation model.                                                                                                                                                                     |
+| `GEMINI_IMAGE_MODEL`    | `gemini-nano-banana-3`   | Avatar image generation model (`gemini-nano-banana-2.1` and Gemini 3.x image models stay selectable in Settings).                                                                                  |
 | `GEMINI_IMAGE_LOCATION` | `global`                 | Location for image generation (image models are served from `global`).                                                                                                                             |
 | `GEMINI_TEXT_MODEL`     | `gemini-3-flash-preview` | Model that describes uploaded reference images.                                                                                                                                                    |
 | `GEMINI_BASE_URL`       | unset                    | Override the API endpoint.                                                                                                                                                                         |

@@ -13,7 +13,11 @@
 // limitations under the License.
 
 import type { ReactiveController, ReactiveControllerHost } from 'lit';
-import { Fmp4Player } from '../lib/live/fmp4-player';
+import {
+  Fmp4Player,
+  type Fmp4PlaybackTelemetry,
+  type Fmp4PlayerCallbacks,
+} from '../lib/live/fmp4-player';
 
 /**
  * ReactiveController adapter around headless `Fmp4Player` (`lib/live/fmp4-player.ts`).
@@ -22,9 +26,13 @@ export class Fmp4PlayerController implements ReactiveController {
   private readonly host: ReactiveControllerHost;
   private readonly player: Fmp4Player;
 
-  constructor(host: ReactiveControllerHost) {
+  constructor(
+    host: ReactiveControllerHost,
+    options: Omit<Fmp4PlayerCallbacks, 'onFirstChunk'> = {},
+  ) {
     this.host = host;
     this.player = new Fmp4Player({
+      ...options,
       onFirstChunk: () => this.host.requestUpdate(),
     });
     host.addController(this);
@@ -56,8 +64,16 @@ export class Fmp4PlayerController implements ReactiveController {
     this.player.appendChunk(chunk);
   }
 
+  notifyTurnComplete(): void {
+    this.player.notifyTurnComplete();
+  }
+
   flushAndAbort(): void {
     this.player.flushAndAbort();
+  }
+
+  getTelemetry(): Fmp4PlaybackTelemetry {
+    return this.player.getTelemetry();
   }
 
   destroy(): void {

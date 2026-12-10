@@ -4533,7 +4533,7 @@
               },
               "privacy": "private",
               "readonly": true,
-              "default": "new Fmp4Player({ onFirstChunk: () => this.host.requestUpdate(), })"
+              "default": "new Fmp4Player({ ...options, onFirstChunk: () => this.host.requestUpdate(), })"
             },
             {
               "kind": "field",
@@ -4622,10 +4622,28 @@
             },
             {
               "kind": "method",
+              "name": "notifyTurnComplete",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              }
+            },
+            {
+              "kind": "method",
               "name": "flushAndAbort",
               "return": {
                 "type": {
                   "text": "void"
+                }
+              }
+            },
+            {
+              "kind": "method",
+              "name": "getTelemetry",
+              "return": {
+                "type": {
+                  "text": "Fmp4PlaybackTelemetry"
                 }
               }
             },
@@ -6033,7 +6051,7 @@
       "declarations": [
         {
           "kind": "class",
-          "description": "Framework-agnostic MSE (`MediaSource` / `SourceBuffer`) fMP4 player for\nGemini Live avatar video streams. Handles codec negotiation, barge-in buffer\ntrimming (`flushAndAbort`), `QuotaExceededError` range eviction, and\ninter-turn PTS gap jumping so the avatar never stalls between speech turns.",
+          "description": "Framework-agnostic MSE (`MediaSource` / `SourceBuffer`) fMP4 player for\nGemini Live avatar video streams. Handles codec negotiation, turn-start\njitter pre-roll cushioning, barge-in buffer trimming (`flushAndAbort`),\n`QuotaExceededError` range eviction, range-aware inter-turn PTS gap jumping,\nand opt-in playback telemetry.",
           "name": "Fmp4Player",
           "members": [
             {
@@ -6061,6 +6079,24 @@
               "privacy": "private",
               "readonly": true,
               "default": "callbacks"
+            },
+            {
+              "kind": "field",
+              "name": "preRollMs",
+              "type": {
+                "text": "number"
+              },
+              "privacy": "private",
+              "readonly": true
+            },
+            {
+              "kind": "field",
+              "name": "maxPreRollWaitMs",
+              "type": {
+                "text": "number"
+              },
+              "privacy": "private",
+              "readonly": true
             },
             {
               "kind": "field",
@@ -6118,6 +6154,150 @@
             },
             {
               "kind": "field",
+              "name": "preRollTimer",
+              "type": {
+                "text": "ReturnType<typeof setTimeout> | null"
+              },
+              "privacy": "private",
+              "default": "null"
+            },
+            {
+              "kind": "field",
+              "name": "preRollHoldActive",
+              "type": {
+                "text": "boolean"
+              },
+              "privacy": "private",
+              "default": "false"
+            },
+            {
+              "kind": "field",
+              "name": "preRollBypassed",
+              "type": {
+                "text": "boolean"
+              },
+              "privacy": "private",
+              "default": "false"
+            },
+            {
+              "kind": "field",
+              "name": "turnEnded",
+              "type": {
+                "text": "boolean"
+              },
+              "privacy": "private",
+              "default": "false"
+            },
+            {
+              "kind": "field",
+              "name": "isWaitingForData",
+              "type": {
+                "text": "boolean"
+              },
+              "privacy": "private",
+              "default": "false"
+            },
+            {
+              "kind": "field",
+              "name": "playInFlight",
+              "type": {
+                "text": "boolean"
+              },
+              "privacy": "private",
+              "default": "false"
+            },
+            {
+              "kind": "field",
+              "name": "chunksAppended",
+              "type": {
+                "text": "number"
+              },
+              "privacy": "private",
+              "default": "0"
+            },
+            {
+              "kind": "field",
+              "name": "waitingCount",
+              "type": {
+                "text": "number"
+              },
+              "privacy": "private",
+              "default": "0"
+            },
+            {
+              "kind": "field",
+              "name": "stalledCount",
+              "type": {
+                "text": "number"
+              },
+              "privacy": "private",
+              "default": "0"
+            },
+            {
+              "kind": "field",
+              "name": "seekingCount",
+              "type": {
+                "text": "number"
+              },
+              "privacy": "private",
+              "default": "0"
+            },
+            {
+              "kind": "field",
+              "name": "gapJumpCount",
+              "type": {
+                "text": "number"
+              },
+              "privacy": "private",
+              "default": "0"
+            },
+            {
+              "kind": "field",
+              "name": "preRollHoldCount",
+              "type": {
+                "text": "number"
+              },
+              "privacy": "private",
+              "default": "0"
+            },
+            {
+              "kind": "field",
+              "name": "lastChunkAtMs",
+              "type": {
+                "text": "number | null"
+              },
+              "privacy": "private",
+              "default": "null"
+            },
+            {
+              "kind": "field",
+              "name": "lastInterArrivalMs",
+              "type": {
+                "text": "number"
+              },
+              "privacy": "private",
+              "default": "0"
+            },
+            {
+              "kind": "field",
+              "name": "maxInterArrivalMs",
+              "type": {
+                "text": "number"
+              },
+              "privacy": "private",
+              "default": "0"
+            },
+            {
+              "kind": "field",
+              "name": "maxQueueDepth",
+              "type": {
+                "text": "number"
+              },
+              "privacy": "private",
+              "default": "0"
+            },
+            {
+              "kind": "field",
               "name": "handleSourceOpen",
               "privacy": "private",
               "readonly": true
@@ -6143,6 +6323,42 @@
             {
               "kind": "field",
               "name": "handleVideoError",
+              "privacy": "private",
+              "readonly": true
+            },
+            {
+              "kind": "field",
+              "name": "handleVideoWaiting",
+              "privacy": "private",
+              "readonly": true
+            },
+            {
+              "kind": "field",
+              "name": "handleVideoStalled",
+              "privacy": "private",
+              "readonly": true
+            },
+            {
+              "kind": "field",
+              "name": "handleVideoSeeking",
+              "privacy": "private",
+              "readonly": true
+            },
+            {
+              "kind": "field",
+              "name": "handleVideoSeeked",
+              "privacy": "private",
+              "readonly": true
+            },
+            {
+              "kind": "field",
+              "name": "handleVideoPlaying",
+              "privacy": "private",
+              "readonly": true
+            },
+            {
+              "kind": "field",
+              "name": "handleVideoTimeUpdate",
               "privacy": "private",
               "readonly": true
             },
@@ -6199,7 +6415,35 @@
             },
             {
               "kind": "method",
+              "name": "notifyTurnComplete",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              },
+              "description": "Signals that the model finished emitting chunks for the current turn so any\nshort turn still held in pre-roll starts playing immediately."
+            },
+            {
+              "kind": "method",
               "name": "flushAndAbort",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              }
+            },
+            {
+              "kind": "method",
+              "name": "getTelemetry",
+              "return": {
+                "type": {
+                  "text": "Fmp4PlaybackTelemetry"
+                }
+              }
+            },
+            {
+              "kind": "method",
+              "name": "resetTelemetry",
               "return": {
                 "type": {
                   "text": "void"
@@ -6214,6 +6458,118 @@
                   "text": "void"
                 }
               }
+            },
+            {
+              "kind": "method",
+              "name": "clearPreRollTimer",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              }
+            },
+            {
+              "kind": "method",
+              "name": "armPreRollTimer",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              }
+            },
+            {
+              "kind": "method",
+              "name": "safePlay",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              }
+            },
+            {
+              "kind": "method",
+              "name": "isDebugTelemetryEnabled",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "boolean"
+                }
+              }
+            },
+            {
+              "kind": "method",
+              "name": "emitTelemetry",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "event",
+                  "type": {
+                    "text": "Fmp4TelemetryEventKind"
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "method",
+              "name": "computeContiguousAheadFromRange",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "number"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "buffered",
+                  "type": {
+                    "text": "TimeRanges"
+                  }
+                },
+                {
+                  "name": "rangeIndex",
+                  "type": {
+                    "text": "number"
+                  }
+                },
+                {
+                  "name": "anchorSec",
+                  "type": {
+                    "text": "number"
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "method",
+              "name": "computeBufferedAheadAt",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "number"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "buffered",
+                  "type": {
+                    "text": "TimeRanges"
+                  }
+                },
+                {
+                  "name": "cur",
+                  "type": {
+                    "text": "number"
+                  }
+                }
+              ]
             },
             {
               "kind": "method",
@@ -6254,6 +6610,17 @@
                   "text": "void"
                 }
               }
+            },
+            {
+              "kind": "method",
+              "name": "syncPlayheadAndPlayback",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              },
+              "description": "Coordinates turn-start pre-roll cushioning and inter-turn PTS gap jumping:\n- Never seeks while `videoEl.currentTime` still has playable media inside\n  its current buffered range (eliminating intra-turn micro-seeks when\n  `buffered.length > 1`).\n- When stranded in an unbuffered gap or stalled at the end of an exhausted\n  range with a subsequent range queued, waits until the next range holds at\n  least `preRollMs` (or `maxPreRollWaitMs` / `notifyTurnComplete` fires)\n  before advancing `currentTime` to that immediately following range."
             },
             {
               "kind": "method",
@@ -7505,7 +7872,7 @@
         },
         {
           "kind": "class",
-          "description": "Framework-agnostic WebMCP (`document.modelContext`) and fallback tool host:\n- Verifies tool ownership (name, description, canonical schema, and window)\n  before advertising or executing tools so third-party injected scripts\n  cannot hijack model tool calls.\n- Negotiates both Chrome 154 JSON-string arguments and CG spec object\n  arguments automatically.\n- Optionally coalesces concurrent identical calls (`coalesceInFlight: true`)\n  to prevent duplicate interactive modals or file pickers.",
+          "description": "Framework-agnostic WebMCP (`document.modelContext`) and fallback tool host:\n- Verifies tool ownership (name, description, canonical schema, and source\n  window) before advertising or executing tools so third-party injected\n  scripts cannot hijack model tool calls.\n- Negotiates both Chrome 154 JSON-string arguments and CG spec object\n  arguments automatically.\n- Optionally coalesces concurrent identical calls (`coalesceInFlight: true`)\n  to prevent duplicate interactive modals or file pickers.",
           "name": "WebmcpToolHost",
           "members": [
             {
