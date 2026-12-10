@@ -34,6 +34,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
+	"github.com/GoogleCloudPlatform/generative-ai/search/gemini-enterprise/group-licensing/internal/adapters/retry"
 	"github.com/GoogleCloudPlatform/generative-ai/search/gemini-enterprise/group-licensing/internal/models"
 	"github.com/GoogleCloudPlatform/generative-ai/search/gemini-enterprise/group-licensing/internal/ports"
 )
@@ -118,9 +119,10 @@ func restEndpointForLocation(loc models.Location) string {
 // Adapter implements ports.GeminiClient using the Discovery Engine API.
 // It lazily creates and caches one gRPC client per location.
 type Adapter struct {
-	factory func(ctx context.Context, loc models.Location) (userLicenseClient, error)
-	mu      sync.Mutex
-	clients map[models.Location]userLicenseClient
+	factory  func(ctx context.Context, loc models.Location) (userLicenseClient, error)
+	mu       sync.Mutex
+	clients  map[models.Location]userLicenseClient
+	retryCfg retry.Config
 }
 
 // New constructs an Adapter whose gRPC clients are created on demand, one per
@@ -128,7 +130,8 @@ type Adapter struct {
 // correct location-prefixed endpoint is selected automatically.
 func New() *Adapter {
 	a := &Adapter{
-		clients: make(map[models.Location]userLicenseClient),
+		clients:  make(map[models.Location]userLicenseClient),
+		retryCfg: retry.DefaultConfig(),
 	}
 	a.factory = func(ctx context.Context, loc models.Location) (userLicenseClient, error) {
 		opts := []option.ClientOption{}
@@ -148,7 +151,8 @@ func New() *Adapter {
 // is returned for every location.
 func newWithClient(c userLicenseClient) *Adapter {
 	a := &Adapter{
-		clients: make(map[models.Location]userLicenseClient),
+		clients:  make(map[models.Location]userLicenseClient),
+		retryCfg: retry.TestConfig(),
 	}
 	a.factory = func(_ context.Context, _ models.Location) (userLicenseClient, error) {
 		return c, nil
@@ -160,8 +164,9 @@ func newWithClient(c userLicenseClient) *Adapter {
 // verification of per-location client creation and caching behaviour.
 func newWithFactory(factory func(ctx context.Context, loc models.Location) (userLicenseClient, error)) *Adapter {
 	return &Adapter{
-		factory: factory,
-		clients: make(map[models.Location]userLicenseClient),
+		factory:  factory,
+		clients:  make(map[models.Location]userLicenseClient),
+		retryCfg: retry.TestConfig(),
 	}
 }
 
@@ -257,6 +262,7 @@ func accumulateLicenseConfigs(index models.LicenseConfigIndex, configs []*discov
 			}
 			index[key] = append(index[key], models.LicenseConfigEntry{
 				Path:           licenseConfigPath,
+				SKU:            models.SKU(c.SubscriptionTier),
 				AllocatedCount: allocated,
 			})
 		}
@@ -280,17 +286,33 @@ func (a *Adapter) ListUserLicenses(ctx context.Context, projectID string, locati
 		PageToken: pageToken,
 	}
 
-	it := client.ListUserLicenses(ctx, req)
-
-	pager := iterator.NewPager(it, licenseListPageSize, pageToken)
-
 	var protos []*discoveryenginepb.UserLicense
-	nextPageToken, err := pager.NextPage(&protos)
-	if err != nil {
-		if errors.Is(err, iterator.Done) {
-			return nil, "", nil
+	var nextPageToken string
+	var done bool
+	err = retry.Do(ctx, a.retryCfg, "discoveryengine.ListUserLicenses", func() error {
+		protos = nil
+		nextPageToken = ""
+		done = false
+
+		it := client.ListUserLicenses(ctx, req)
+		pager := iterator.NewPager(it, licenseListPageSize, pageToken)
+
+		tok, pageErr := pager.NextPage(&protos)
+		if pageErr != nil {
+			if errors.Is(pageErr, iterator.Done) {
+				done = true
+				return nil
+			}
+			return mapGRPCError(pageErr)
 		}
-		return nil, "", fmt.Errorf("%w: %w", models.ErrLicenseListFailed, mapGRPCError(err))
+		nextPageToken = tok
+		return nil
+	})
+	if err != nil {
+		return nil, "", fmt.Errorf("%w: %w", models.ErrLicenseListFailed, err)
+	}
+	if done {
+		return nil, "", nil
 	}
 
 	licenses := make([]models.UserLicense, 0, len(protos))
@@ -347,8 +369,14 @@ func (a *Adapter) BatchUpdateUserLicenses(ctx context.Context, projectID string,
 		},
 	}
 
-	if err := client.BatchUpdateUserLicenses(ctx, req); err != nil {
-		return fmt.Errorf("%w: %w", models.ErrBatchUpdateFailed, mapGRPCError(err))
+	err = retry.Do(ctx, a.retryCfg, "discoveryengine.BatchUpdateUserLicenses", func() error {
+		if callErr := client.BatchUpdateUserLicenses(ctx, req); callErr != nil {
+			return mapGRPCError(callErr)
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("%w: %w", models.ErrBatchUpdateFailed, err)
 	}
 
 	return nil
@@ -373,12 +401,18 @@ func protoToUserLicense(p *discoveryenginepb.UserLicense) (models.UserLicense, e
 		assignmentTime = p.CreateTime.AsTime()
 	}
 
+	var updateTime time.Time
+	if p.UpdateTime != nil {
+		updateTime = p.UpdateTime.AsTime()
+	}
+
 	return models.UserLicense{
 		UserEmail:         p.UserPrincipal,
 		LicenseConfigPath: p.LicenseConfig,
 		State:             state,
 		LastLoginTime:     lastLogin,
 		AssignmentTime:    assignmentTime,
+		UpdateTime:        updateTime,
 	}, nil
 }
 

@@ -40,7 +40,7 @@ service-account*.json
 /run/
 secrets/
 
-# GCP CLI artifacts
+# Google Cloud CLI artifacts
 .gcloudignore
 gcloud-service-key.json
 

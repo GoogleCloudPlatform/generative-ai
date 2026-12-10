@@ -6,22 +6,23 @@ A Cloud Run Job that automates Gemini Enterprise license lifecycle management th
 
 ## How it works
 
-Two Cloud Run Job definitions are deployed from a single container image, each triggered by Cloud Scheduler on its own schedule:
+A single container image supports a unified `reconcile` Cloud Run Job (recommended) as well as the legacy `joiner` and `garbage_collection` job pair, each triggered by Cloud Scheduler:
 
 | Job | `JOB_TYPE` | Schedule | Description |
 |---|---|---|---|
-| `gemini-box-office-joiner` | `joiner` | Daily (24hr) | Pages through all configured group members and grants missing licenses. If a user belongs to multiple SKU-mapped groups, the highest-precedence SKU wins. |
-| `gemini-box-office-gc` | `garbage_collection` | Every 6 hours | Pages through all licensed users and revokes licenses from users who are stale (no login within the configured threshold) or no longer a member of any entitled group. |
+| `gemini-box-office-reconcile` | `reconcile` | Every 6 hours | Unified reconciliation per project and location: revokes stale/unentitled licenses, applies tier downgrades and upgrades, and grants missing licenses to active members without rewriting already-correct licenses or re-granting stale users. |
+| `gemini-box-office-joiner` | `joiner` | Daily (24hr) | Legacy workflow: pages through all configured group members and grants missing licenses. If a user belongs to multiple SKU-mapped groups, the highest-precedence SKU wins. |
+| `gemini-box-office-gc` | `garbage_collection` | Every 6 hours | Legacy workflow: pages through all licensed users and revokes licenses from users who are stale (no login within the configured threshold) or no longer a member of any entitled group. |
 
 ## Environment variables
 
 | Variable | Description | Default |
 |---|---|---|
-| `JOB_TYPE` | Selects the workflow to run (`joiner` or `garbage_collection`). Required. | — |
+| `JOB_TYPE` | Selects the workflow to run (`reconcile`, `joiner`, or `garbage_collection`). Required. | — |
 | `DRY_RUN` | When `true`, the full evaluation runs but no write API calls are made. Can be overridden per execution via the Cloud Scheduler request body. | `false` |
-| `DIRECT_LAW` | When `true`, enables direct_law mode for matching licenses. | `false` |
-| `GC_SKIP_GROUP_EVAL` | When `true`, the Garbage Collection job will skip group membership evaluation for currently licensed users. Users will be revoked solely based on license staleness. Only applicable to the garbage collection job. | `false` |
-| `GC_GROUP_CACHING_MODE` | When `true`, the Garbage Collection job pre-fetches and caches group members in memory, optimizing membership checks at scale. Only applicable to the garbage collection job. | `false` |
+| `DIRECT_LAW` | When `true`, enables direct_law mode for matching licenses by admin-specified `subscription_id`. | `false` |
+| `GC_SKIP_GROUP_EVAL` | When `true`, the Garbage Collection job will skip group membership evaluation for currently licensed users. Users will be revoked solely based on license staleness. Only applicable to `garbage_collection` (ignored by `reconcile`). | `false` |
+| `GC_GROUP_CACHING_MODE` | When `true`, the Garbage Collection job pre-fetches and caches group members in memory, optimizing membership checks at scale. Only applicable to `garbage_collection` (ignored by `reconcile`, which always caches groups). | `false` |
 | `CLOUD_RUN_TASK_INDEX` | Injected by Cloud Run. 0-based index of this task instance. | `0` |
 | `CLOUD_RUN_TASK_COUNT` | Injected by Cloud Run. Total number of concurrent task instances. | `1` |
 
@@ -129,11 +130,13 @@ internal/
   adapters/
     cloudidentity/   # Cloud Identity Admin API adapter
     discoveryengine/ # Discovery Engine API adapter
+    resourcemanager/ # Cloud Resource Manager API adapter
+    retry/           # Stdlib exponential backoff + jitter helper for transient 429/5xx errors
   config/            # Config loading and validation (entitlement config + job settings)
   middleware/        # Structured logging middleware
   models/            # Domain types, DTOs, errors, constants, enums
-  ports/             # Interface definitions (IdpClient, GeminiClient)
-  services/          # Business logic (JoinerService, GCService)
+  ports/             # Interface definitions (IdpClient, GeminiClient, ResourceManagerClient)
+  services/          # Business logic (ReconcileService, JoinerService, GCService)
 docs/
   PRD.md             # Product requirements
   TDD.md             # Technical design document
@@ -162,7 +165,7 @@ gcloud run jobs deploy [name_of_job] \
   --source . \
   --region [desired_cloud_run_region] \
   --update-secrets=/run/secrets/entitlements.json=[name_of_secret_in_secret_manager]:latest \
-  --set-env-vars JOB_TYPE=[joiner_or_garbage_collection],DRY_RUN=false,GC_SKIP_GROUP_EVAL=false \
+  --set-env-vars JOB_TYPE=[reconcile_joiner_or_garbage_collection],DRY_RUN=false \
   --service-account [desired_service_account_email_address]
 ```
 
@@ -184,13 +187,46 @@ gcloud run jobs deploy [name_of_job] \
   --image [desired_gcp_region]-docker.pkg.dev/[gcp_project_id]/[artifact_registry_repository]/[artifact_registry_package_name]:latest \
   --region [desired_cloud_run_region] \
   --update-secrets=/run/secrets/entitlements.json=[name_of_secret_in_secret_manager]:latest \
-  --set-env-vars JOB_TYPE=[joiner_or_garbage_collection],DRY_RUN=false,GC_SKIP_GROUP_EVAL=false \
+  --set-env-vars JOB_TYPE=[reconcile_joiner_or_garbage_collection],DRY_RUN=false \
   --service-account [desired_service_account_email_address]
 ```
 
 ## Job output
 
 On completion the job exits `0` (success) or `1` (failure). Results are emitted as structured JSON log entries to stdout and ingested automatically by Cloud Logging:
+
+```json
+{"time":"...","severity":"INFO","workflow":"reconcile","task_index":0,"msg":"reconcile workflow complete","duration_ms":12450,"licenses_granted":18,"licenses_soft_failed":0,"groups_processed":5,"licenses_revoked":12,"licenses_revoked_stale":9,"licenses_revoked_unentitled":3,"licenses_regranted_while_stale":0,"users_evaluated":500,"licenses_downgraded":4,"licenses_upgraded":7,"licenses_held_back_stale":6,"licenses_unchanged":477,"dry_run":false,"direct_law_mode":false}
+```
+
+### Reconcile counts and warnings
+
+**Count definitions (`reconcile`):**
+
+- `licenses_granted`: new licenses granted to entitled users without an assigned license (step 5).
+- `licenses_downgraded`: assigned licenses moved to a lower-priority tier (step 3).
+- `licenses_upgraded`: assigned licenses moved to a higher-priority tier or from an unmanaged pool (step 4).
+- `licenses_granted_<tier>` (emitted per project on `"project processed"`): all successful `GRANT` updates targeting `<tier>`, including tier moves. A project's `licenses_granted_<tier>` fields add up to `licenses_granted` + `licenses_downgraded` + `licenses_upgraded`.
+- `licenses_revoked`: total revocations (`licenses_revoked_stale` + `licenses_revoked_unentitled`).
+- `licenses_held_back_stale`: entitled users without an assigned license whose existing record is stale, held back until they attempt to sign in again.
+- `licenses_unchanged`: `ASSIGNED` licenses left untouched (already correct, cache-miss users confirmed on their held tier, non-members on unmanaged pools, cancelled downgrades, and users whose `HasMember` match landed on a configured tier with no active pool).
+- `licenses_soft_failed`: grants or moves that could not be seated after all pools for the target key were exhausted.
+
+**Operational warnings (`reconcile`):**
+
+- **External modification detected (`WARN`, once per project when `licenses_regranted_while_stale > 0`):**
+  ```json
+  {"time":"...","severity":"WARN","workflow":"reconcile","task_index":0,"msg":"Another system or admin is editing license assignments; therefore, Reconcile's system behavior may deviate from documentation or expectations","project_id":"customer-project-alpha","licenses_regranted_while_stale":3}
+  ```
+  - **What it means:** At least one stale license had an `updateTime` later than when the user became stale, indicating something other than `reconcile` is assigning or editing licenses.
+  - **What to check:** Legacy `joiner` or `garbage_collection` Cloud Run Jobs still scheduled for the same projects, manual edits in the Google Cloud Console, and any other automation scripts.
+
+- **Tier without a pool (`WARN`, once per key per location):**
+  ```json
+  {"time":"...","severity":"WARN","workflow":"reconcile","task_index":0,"msg":"configured tier has no license pool; leaving matching licenses unchanged","project_id":"customer-project-alpha","location":"global","subscription_tier":"SUBSCRIPTION_TIER_FRONTLINE_WORKER","subscription_id":""}
+  ```
+  - **What it means:** A `HasMember` fallback check matched a configured tier that has no active license pool in the billing account index for that project and location, so matching licenses were left unchanged (`licenses_unchanged`).
+  - **What to fix:** Verify the `entitlements.json` entry (subscription tier, subscription ID, and location) or check the billing account subscription's license distribution to that project.
 
 ```json
 {"time":"...","level":"INFO","workflow":"joiner","task_index":0,"msg":"joiner workflow complete","duration_ms":4821,"licenses_granted":42,"licenses_soft_failed":0,"groups_processed":5,"dry_run":false}

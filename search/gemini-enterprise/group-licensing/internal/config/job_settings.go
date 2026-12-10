@@ -24,7 +24,7 @@ type JobSettings struct {
 // and returns a validated JobSettings. It returns a sentinel-wrapped error on
 // every validation failure so callers can use errors.Is.
 //
-//   - JOB_TYPE (required): must be "joiner" or "garbage_collection".
+//   - JOB_TYPE (required): must be "joiner", "garbage_collection", or "reconcile".
 //   - DRY_RUN (optional, default false): parsed via strconv.ParseBool.
 //   - CLOUD_RUN_TASK_INDEX (optional, default 0): non-negative integer.
 //   - CLOUD_RUN_TASK_COUNT (optional, default 1): integer >= 1.
@@ -33,7 +33,7 @@ func LoadJobSettings() (*JobSettings, error) {
 	// JOB_TYPE — required.
 	rawJobType := os.Getenv("JOB_TYPE")
 	jobType := models.WorkflowType(rawJobType)
-	if jobType != models.WorkflowJoiner && jobType != models.WorkflowGarbageCollection {
+	if jobType != models.WorkflowJoiner && jobType != models.WorkflowGarbageCollection && jobType != models.WorkflowReconcile {
 		return nil, fmt.Errorf("JOB_TYPE %q is not a recognised workflow type: %w", rawJobType, models.ErrConfigInvalid)
 	}
 

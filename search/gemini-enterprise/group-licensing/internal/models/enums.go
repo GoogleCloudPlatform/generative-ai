@@ -80,6 +80,7 @@ type WorkflowType string
 const (
 	WorkflowJoiner            WorkflowType = "joiner"
 	WorkflowGarbageCollection WorkflowType = "garbage_collection"
+	WorkflowReconcile         WorkflowType = "reconcile"
 )
 
 // LicenseState represents the current state of a user license as returned

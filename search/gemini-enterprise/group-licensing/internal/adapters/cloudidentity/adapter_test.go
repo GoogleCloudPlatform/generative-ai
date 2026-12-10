@@ -377,3 +377,119 @@ func TestHasMember_InvalidMemberKey(t *testing.T) {
 	mockSvc.AssertExpectations(t)
 	hasMemberCall.AssertExpectations(t)
 }
+
+func TestListMembers_Transient503_RecoversOnRetry(t *testing.T) {
+	listCall := new(MockMembersListCall)
+	listCall.On("IncludeDerivedMembership", true).Return(listCall)
+	listCall.On("MaxResults", int64(models.MembersListPageSize)).Return(listCall)
+	listCall.On("Do").Return((*admin.Members)(nil), makeAPIError(503)).Once()
+	listCall.On("Do").Return(&admin.Members{
+		Members: []*admin.Member{
+			{Email: "alice@example.com", Type: "USER"},
+		},
+		NextPageToken: "",
+	}, nil).Once()
+
+	mockSvc := new(MockMembersService)
+	mockSvc.On("List", "group@example.com").Return(listCall)
+
+	adapter := newWithMembers(mockSvc)
+	got, tok, err := adapter.ListMembers(context.Background(), "group@example.com", "")
+
+	require.NoError(t, err)
+	assert.Equal(t, "", tok)
+	require.Len(t, got, 1)
+	assert.Equal(t, "alice@example.com", got[0].Email)
+
+	listCall.AssertNumberOfCalls(t, "Do", 2)
+	mockSvc.AssertExpectations(t)
+	listCall.AssertExpectations(t)
+}
+
+func TestHasMember_Transient503_RecoversOnRetry(t *testing.T) {
+	hasMemberCall := new(MockMemberHasMemberCall)
+	hasMemberCall.On("Do").Return((*admin.MembersHasMember)(nil), makeAPIError(503)).Once()
+	hasMemberCall.On("Do").Return(&admin.MembersHasMember{IsMember: true}, nil).Once()
+
+	mockSvc := new(MockMembersService)
+	mockSvc.On("HasMember", "group@example.com", "alice@example.com").Return(hasMemberCall)
+
+	adapter := newWithMembers(mockSvc)
+	got, err := adapter.HasMember(context.Background(), "group@example.com", "alice@example.com")
+
+	require.NoError(t, err)
+	assert.True(t, got)
+
+	hasMemberCall.AssertNumberOfCalls(t, "Do", 2)
+	mockSvc.AssertExpectations(t)
+	hasMemberCall.AssertExpectations(t)
+}
+
+func TestHasMember_403RateLimitExceeded_MappedAndRetried(t *testing.T) {
+	reasons := []string{"rateLimitExceeded", "userRateLimitExceeded", "quotaExceeded"}
+
+	for _, reason := range reasons {
+		t.Run("recovers on retry for "+reason, func(t *testing.T) {
+			rateLimitErr := &googleapi.Error{
+				Code:    403,
+				Message: "Rate Limit Exceeded",
+				Errors:  []googleapi.ErrorItem{{Reason: reason, Message: "Rate Limit Exceeded"}},
+			}
+
+			hasMemberCall := new(MockMemberHasMemberCall)
+			hasMemberCall.On("Do").Return((*admin.MembersHasMember)(nil), rateLimitErr).Once()
+			hasMemberCall.On("Do").Return(&admin.MembersHasMember{IsMember: true}, nil).Once()
+
+			mockSvc := new(MockMembersService)
+			mockSvc.On("HasMember", "group@example.com", "alice@example.com").Return(hasMemberCall)
+
+			adapter := newWithMembers(mockSvc)
+			got, err := adapter.HasMember(context.Background(), "group@example.com", "alice@example.com")
+
+			require.NoError(t, err)
+			assert.True(t, got)
+			hasMemberCall.AssertNumberOfCalls(t, "Do", 2)
+			mockSvc.AssertExpectations(t)
+			hasMemberCall.AssertExpectations(t)
+		})
+
+		t.Run("exhausted retries maps to ErrAPIRateLimited for "+reason, func(t *testing.T) {
+			rateLimitErr := &googleapi.Error{
+				Code:    403,
+				Message: "Rate Limit Exceeded",
+				Errors:  []googleapi.ErrorItem{{Reason: reason, Message: "Rate Limit Exceeded"}},
+			}
+
+			hasMemberCall := new(MockMemberHasMemberCall)
+			hasMemberCall.On("Do").Return((*admin.MembersHasMember)(nil), rateLimitErr)
+
+			mockSvc := new(MockMembersService)
+			mockSvc.On("HasMember", "group@example.com", "alice@example.com").Return(hasMemberCall)
+
+			adapter := newWithMembers(mockSvc)
+			_, err := adapter.HasMember(context.Background(), "group@example.com", "alice@example.com")
+
+			require.Error(t, err)
+			assert.ErrorIs(t, err, models.ErrAPIRateLimited)
+			assert.ErrorIs(t, err, models.ErrMembershipCheckFailed)
+			assert.NotErrorIs(t, err, models.ErrAPIUnauthorized)
+			hasMemberCall.AssertNumberOfCalls(t, "Do", 5)
+		})
+	}
+}
+
+func TestHasMember_InvalidMemberKey400_NotRetried(t *testing.T) {
+	hasMemberCall := new(MockMemberHasMemberCall)
+	hasMemberCall.On("Do").Return((*admin.MembersHasMember)(nil), makeAPIError(400))
+
+	mockSvc := new(MockMembersService)
+	mockSvc.On("HasMember", "group@example.com", "bad@@example.com").Return(hasMemberCall)
+
+	adapter := newWithMembers(mockSvc)
+	_, err := adapter.HasMember(context.Background(), "group@example.com", "bad@@example.com")
+
+	require.Error(t, err)
+	assert.ErrorIs(t, err, models.ErrInvalidMemberKey)
+	assert.ErrorIs(t, err, models.ErrMembershipCheckFailed)
+	hasMemberCall.AssertNumberOfCalls(t, "Do", 1)
+}
