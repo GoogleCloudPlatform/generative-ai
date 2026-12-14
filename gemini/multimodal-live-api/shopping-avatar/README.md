@@ -53,7 +53,7 @@ This project showcases a next-generation conversational shopping experience:
 
 ## Architecture
 
-For a detailed walkthrough, refer to [architecture_walkthrough.md](file:///usr/local/google/home/ankurwahi/generative-ai/gemini/multimodal-live-api/shopping-avatar/ecommerce/doc/architecture_walkthrough.md).
+For a detailed walkthrough, refer to [architecture_walkthrough.md](ecommerce/doc/architecture_walkthrough.md).
 
 ### Architecture Flow Diagram
 
@@ -246,10 +246,10 @@ SPANNER_INSTANCE=ecommerce-instance
 SPANNER_DATABASE=catalog-db
 GCS_BUCKET_NAME=<YOUR_GCS_IMAGE_BUCKET>
 IMAGE_GENERATION_MODEL=gemini-2.5-flash-image
-VQA_MODEL=gemini-2.5-flash
+VQA_MODEL=gemini-3.8-flash
 MULTIMODAL_EMBEDDING_MODEL=gemini-embedding-2
 MULTIMODAL_EMBEDDING_LOCATION=global
-GEMINI_LIVE_MODEL=gemini-3.5-live-preview
+GEMINI_LIVE_MODEL=gemini-3.8-live
 RETAILER="Retail"
 ```
 
@@ -339,7 +339,7 @@ Navigate to `http://localhost:8080` to access the full application.
 
 ## Deploying to Google Cloud Run
 
-The application is fully containerized using a multi-stage [Dockerfile](file:///usr/local/google/home/ankurwahi/generative-ai/gemini/multimodal-live-api/shopping-avatar/Dockerfile) that compiles the React frontend and packages it together with the FastAPI backend into a single image.
+The application is fully containerized using a multi-stage [Dockerfile](Dockerfile) that compiles the React frontend and packages it together with the FastAPI backend into a single image.
 
 ### Automated Deployment via deploy.sh
 
