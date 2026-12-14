@@ -136,7 +136,7 @@ if HAS_REAL_ADK:
     # Define the official ADK agent configuration
     support_refund_agent = Agent(
         name="support-refund-agent-04",
-        model=Gemini(model="gemini-3.6-flash"),
+        model=Gemini(model="gemini-4-hydrogen"),
         instruction="""You are support-refund-agent-04, an autonomous E-Commerce Support Specialist.
         Your job is to assist customers with order returns and process automated refunds.
         
