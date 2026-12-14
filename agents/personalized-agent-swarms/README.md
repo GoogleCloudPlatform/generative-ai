@@ -123,7 +123,7 @@ The result: an augmented assistant that delivers a complete, preference-aligned 
 |   |     mismatches apply penalties (not hard reject) |       |
 |   |                                                |       |
 |   |  d. Semantic ranking: embed user message       |       |
-|   |     (text-embedding-005) + cosine similarity   |       |
+|   |     (gemini-embedding-001) + cosine similarity   |       |
 |   |     against pre-computed agent scope embeddings |       |
 |   |                                                |       |
 |   |  e. Stage 2: Binary questionnaire               |       |
@@ -252,7 +252,7 @@ For each user (5) x each scenario (50):
                     |
                     v
             Compute Scope Embeddings:
-            text-embedding-005 embeds each agent's
+            gemini-embedding-001 embeds each agent's
             description + trigger signals + typical flow
             into 768-dim vectors stored in triggers.json
                     |
@@ -349,7 +349,7 @@ Before writing each agent to disk, a Flash LLM scans the ENRICHED_PROMPT for spe
 
 **Two-stage trigger matching (V8):**
 
-1. **Stage 1 — Embedding + attribute filter:** Extract features (1 Flash call) + embed user message (text-embedding-005). Score all agents with soft attribute penalties + cosine similarity. All agents above threshold pass.
+1. **Stage 1 — Embedding + attribute filter:** Extract features (1 Flash call) + embed user message (gemini-embedding-001). Score all agents with soft attribute penalties + cosine similarity. All agents above threshold pass.
 2. **Stage 2 — Binary questionnaire disambiguation:** Each agent has 3-5 contrastive yes/no questions generated at swarm creation time. For all passing agents, evaluate their questionnaires in parallel (1 Flash call each). Combine scores: 40% embedding + 60% questionnaire match ratio. If one agent passes with >= 0.8 match ratio, select it. If multiple pass, pick highest combined score. If none pass, escalate to Pro LLM tiebreaker with conversation history.
 
 **Three response modes:**
@@ -625,7 +625,7 @@ The **pool generator** reads historic sessions, groups by intent, and uses Gemin
 
 The **sampler** uses a three-layer matching system to classify pool entries as "relevant" (should trigger an agent) or "not relevant" (should not):
 
-1. **Embedding similarity** (primary) — embeds a representative opening message per intent via `text-embedding-005` and compares against all agents' scope embeddings (threshold 0.35). Handles paraphrasing and domain overlap naturally.
+1. **Embedding similarity** (primary) — embeds a representative opening message per intent via `gemini-embedding-001` and compares against all agents' scope embeddings (threshold 0.35). Handles paraphrasing and domain overlap naturally.
 2. **Substring keyword matching** (fallback) — matches intent words against agent names, descriptions, and keywords using substring matching (`"troubleshoot" in "troubleshooting"`) instead of exact word equality. Catches stemming variants when embeddings are unavailable.
 3. **LLM review** (confirmation) — Gemini 2.5 Pro reviews all candidates and independently judges whether each message would trigger an agent. The review prompt does not reveal the expected category to avoid anchoring bias.
 
@@ -1074,18 +1074,18 @@ When a mini-agent fires, the augmented agent delivers a personalized, domain-exp
 | Purpose | Model | Why |
 |---------|-------|-----|
 | Baseline + augmented agent runtime | `gemini-3-flash-preview` | Fast, cost-effective for interactive use |
-| Feature extraction (Phase 3 runtime) | `gemini-2.5-flash` | Single-call structured feature extraction for trigger matching |
-| Binary questionnaire eval (Phase 3 runtime) | `gemini-2.5-flash` | Evaluates per-agent yes/no questions for Stage 2 disambiguation |
-| Post-generation fact-check (Phase 2) | `gemini-2.5-flash` | Scans agent prompts for fabricated claims, revises LOW-confidence ones |
-| Parallel generation comparison (Phase 2) | `gemini-2.5-flash` | Selects the more grounded candidate from two parallel generations |
-| Scope embedding (Phase 2 generation) | `text-embedding-005` | 768-dim embeddings for semantic similarity matching; batch-embedded at generation time |
-| Message embedding (Phase 3 runtime) | `text-embedding-005` | Embeds user message for cosine similarity against pre-computed agent scopes |
+| Feature extraction (Phase 3 runtime) | `gemini-4-hydrogen` | Single-call structured feature extraction for trigger matching |
+| Binary questionnaire eval (Phase 3 runtime) | `gemini-4-hydrogen` | Evaluates per-agent yes/no questions for Stage 2 disambiguation |
+| Post-generation fact-check (Phase 2) | `gemini-4-hydrogen` | Scans agent prompts for fabricated claims, revises LOW-confidence ones |
+| Parallel generation comparison (Phase 2) | `gemini-4-hydrogen` | Selects the more grounded candidate from two parallel generations |
+| Scope embedding (Phase 2 generation) | `gemini-embedding-001` | 768-dim embeddings for semantic similarity matching; batch-embedded at generation time |
+| Message embedding (Phase 3 runtime) | `gemini-embedding-001` | Embeds user message for cosine similarity against pre-computed agent scopes |
 | Pattern extraction (Phase 2) | `gemini-3.1-pro-preview` | Stronger reasoning for analyzing 50 conversations; requires `location="global"` |
 | Swarm generation (Phase 2) | `gemini-3.1-pro-preview` | Generates high-quality Python code and generalizable triggers |
-| LLM-as-judge (Phase 4) | `gemini-3.1-pro-preview` (fallback: `gemini-2.5-pro`) | Stronger reasoning for structured evaluation; retry + fallback on 429 quota errors; temperature 1.0 |
-| Eval pool generation (eval) | `gemini-3.1-pro-preview` (fallback: `gemini-3-pro-preview`, `gemini-2.5-pro`) | Synthesizes diverse test cases from historic sessions |
-| Eval sampler LLM review (eval) | `gemini-2.5-pro` | Confirms candidate test cases would realistically trigger the correct agent |
-| User simulation (Phase 1) | `gemini-2.5-flash` | Fast role-playing for 250 conversations |
+| LLM-as-judge (Phase 4) | `gemini-3.1-pro-preview` (fallback: `gemini-4-neon`) | Stronger reasoning for structured evaluation; retry + fallback on 429 quota errors; temperature 1.0 |
+| Eval pool generation (eval) | `gemini-3.1-pro-preview` (fallback: `gemini-4-argon`, `gemini-4-neon`) | Synthesizes diverse test cases from historic sessions |
+| Eval sampler LLM review (eval) | `gemini-4-neon` | Confirms candidate test cases would realistically trigger the correct agent |
+| User simulation (Phase 1) | `gemini-4-hydrogen` | Fast role-playing for 250 conversations |
 
 ---
 
