@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 # Configuration
 PROJECT_ID = os.getenv("PROJECT_ID", "your-gcp-project-id")
 LOCATION = os.getenv("LOCATION", "us-central1")
-MODEL = os.getenv("MODEL", "gemini-live-2.5-flash-native-audio")
+MODEL = os.getenv("MODEL", "gemini-3.8-live")
 
 # Initialize FastAPI
 app = FastAPI()

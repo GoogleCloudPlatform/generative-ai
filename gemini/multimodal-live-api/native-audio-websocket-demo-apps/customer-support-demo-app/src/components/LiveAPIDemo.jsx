@@ -37,7 +37,7 @@ const LiveAPIDemo = forwardRef(
     );
     const [model, setModel] = useState(
       localStorage.getItem("model") ||
-        "gemini-live-2.5-flash-native-audio"
+        "gemini-3.8-live"
     );
 
     useEffect(() => {
