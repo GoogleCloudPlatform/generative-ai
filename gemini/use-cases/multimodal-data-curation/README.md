@@ -2,8 +2,8 @@
 
 ## Authors
 
-- Noa Ben-Efraim (`noabe`)
-- John Semerdjian (`jsemer`)
+- Noa Ben-Efraim
+- John Semerdjian
 
 
 In the rapidly evolving landscape of AI, Text-to-Video (T2V) models are capturing imaginations, promising to revolutionize content creation from film to marketing. But for all their dazzling potential, the real magic isn't just in the model architecture; it's in the data that feeds them. High-quality, diverse, and well-curated multimodal data is the secret sauce for building truly exceptional T2V models.
@@ -66,11 +66,11 @@ Our goal is to evangelize the power of Google Cloud's managed service offerings 
 
 **Who it's not for:** Advanced research organizations that have already settled on alternative orchestration frameworks (like Ray or Spark) for their existing, highly specialized pipelines.
 
-## Unlocking Business Value and Driving Innovation
+## Notebooks
 
-By providing this pipeline and accompanying guidance, we aim to achieve several key business outcomes:
-
-* **Increased Thought Leadership:** Establish Google Cloud as a leading voice in the nascent but rapidly growing field of multimodal data curation for generative AI.
-* **Increased Revenue Across Cloud SKUs:** Drive adoption across multiple Google Cloud services by showcasing the seamless integration and power of Dataflow, BigQuery, Vector Search, and Gemini.
+- [Video Splitting and Transcoding](splitting_and_transcoding.ipynb)
+- [Quality Filtering](quality-filtering.ipynb)
+- [Video Captioning](captioning.ipynb)
+- [Semantic Deduplication](semantic-deduplication.ipynb)
 
 The quality of your models will be directly proportional to the quality of your data. Our multimodal data curation pipeline provides the robust foundation you need to build the next generation of creative AI applications.
