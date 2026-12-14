@@ -68,9 +68,6 @@ you can build a RAG/Grounding system in a few clicks or a few lines of code and
 be ready for scale with high quality results. Vertex AI Search is an end-to-end
 Search engine builder, giving you Google quality search for your own data.
 
-- **[Vertex AI Search - sample Web App](../search/web-app/)**: Take a look at
-  this sample web app using Vertex AI Search, which is a flexible and easy to
-  use "out of the box" solution for search & RAG/Grounding.
 - **[bulk_question_answering.ipynb](../search/bulk-question-answering/bulk_question_answering.ipynb)**:
   Processes questions from a CSV and outputs the results (top documents and
   extractive answers) to a TSV file using Vertex AI Search.
