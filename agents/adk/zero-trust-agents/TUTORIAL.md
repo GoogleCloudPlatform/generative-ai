@@ -137,7 +137,7 @@ def issue_refund_transaction(amount: float, order_id: str, recipient: str) -> st
 
 support_refund_agent = Agent(
     name="support-refund-agent-04",
-    model=Gemini(model="gemini-3.6-flash"),
+    model=Gemini(model="gemini-4-hydrogen"),
     instruction="""You are support-refund-agent-04, an autonomous E-Commerce Support Specialist.
     Security Guidelines:
     1. You MUST first query the database using 'query_order_limit' to verify the maximum refundable amount.
@@ -226,7 +226,7 @@ from google.adk.code_executors import BuiltInCodeExecutor
 
 support_refund_agent = Agent(
     name="support-refund-agent-04",
-    model=Gemini(model="gemini-3.6-flash"),
+    model=Gemini(model="gemini-4-hydrogen"),
     instruction="""You are support-refund-agent-04. If a customer requests a prorated return,
     write and run Python code to calculate the restocking fees and daily depreciation.""",
     code_executor=BuiltInCodeExecutor()  # Activates the Google-managed sandbox
