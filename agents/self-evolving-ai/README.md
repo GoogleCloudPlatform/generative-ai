@@ -38,7 +38,7 @@ Project Chrysalis is a reference implementation of a **governed, self-evolving A
 | **APEX Layer 1 hotpatch** | Gemini code synthesis | **Real**: Gemini writes the `TokenBucketRateLimiter` from the live diagnosis; sandbox gates verify it before it is mounted |
 | **Code signing / Binary Authorization** | Cloud KMS asymmetric signing | **Real Cloud KMS** (RSA-PSS, verified against the key's public key) once provisioned via `scripts/setup_gcp.sh`; HMAC fallback otherwise |
 | **Offline Replay (Dream-RSI)** | BigQuery | **Real BigQuery** load job + SQL counterfactual sweep once provisioned; identical local engine otherwise (output is labelled) |
-| **Principle Store** | Vector Search | Agent Platform **text-embedding-004** embeddings (real) in an in-memory vector index |
+| **Principle Store** | Vector Search | Agent Platform **gemini-embedding-001** embeddings (real) in an in-memory vector index |
 | **Telemetry & Audit** | Cloud Logging & Monitoring | **Real Cloud Logging** writes (batched, non-blocking) |
 | **Cache Tier** | Cloud Memorystore (Redis) | Local in-memory LRU simulation |
 | **Database Tier** | Cloud SQL | Local SQLite + 2-slot connection-pool semaphore simulation |
