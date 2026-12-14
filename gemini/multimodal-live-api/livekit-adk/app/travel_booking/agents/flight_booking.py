@@ -15,7 +15,7 @@ def load_prompt(filename: str) -> str:
     with open(PROMPTS_DIR / filename, "r", encoding="utf-8") as f:
         return f.read()
 
-MODEL_NAME = os.getenv("DEMO_AGENT_MODEL", "gemini-2.5-flash-native-audio")
+MODEL_NAME = os.getenv("DEMO_AGENT_MODEL", "gemini-3.8-live")
 
 is_audio = "audio" in MODEL_NAME.lower() or "live" in MODEL_NAME.lower()
 prompt_file = "flight_booking_audio.txt" if is_audio else "flight_booking.txt"

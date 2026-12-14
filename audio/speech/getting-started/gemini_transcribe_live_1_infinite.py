@@ -16,7 +16,7 @@ Usage:
     export GOOGLE_CLOUD_PROJECT="your-project-id"   # or edit PROJECT_ID below
     export AUDIO_PATH="your-audio-file.wav" # must be a wav file or a raw
     LINEAR16 without a header
-    python gemini_transcribe_1_live_infinite.py
+    python gemini_transcribe_live_1_infinite.py
 """
 
 import asyncio

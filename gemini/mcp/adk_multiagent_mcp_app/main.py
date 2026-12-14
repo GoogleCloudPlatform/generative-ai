@@ -18,7 +18,7 @@ from starlette.websockets import WebSocketDisconnect
 load_dotenv()
 
 APP_NAME = "ADK MCP App"
-MODEL_ID = "gemini-2.5-flash"
+MODEL_ID = "gemini-4-hydrogen"
 STATIC_DIR = "static"
 
 # Initialize services (globally or via dependency injection)

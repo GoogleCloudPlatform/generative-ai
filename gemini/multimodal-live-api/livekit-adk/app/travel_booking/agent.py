@@ -19,7 +19,7 @@ def load_prompt(filename: str) -> str:
         return f.read()
 
 # Use DEMO_AGENT_MODEL for root agent to support Live API (audio)
-MODEL_NAME = os.getenv("DEMO_AGENT_MODEL", "gemini-2.5-flash-native-audio")
+MODEL_NAME = os.getenv("DEMO_AGENT_MODEL", "gemini-3.8-live")
 
 is_audio = "audio" in MODEL_NAME.lower() or "live" in MODEL_NAME.lower()
 prompt_file = "orchestrator_v1_audio.txt" if is_audio else "orchestrator_v1.txt"

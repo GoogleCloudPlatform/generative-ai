@@ -53,7 +53,7 @@ class _RateLimiter:
 class GeminiRunner:
     def __init__(
         self,
-        model: str = "gemini-2.5-flash",
+        model: str = "gemini-3.8-flash",
         *,
         temperature: float = 0.0,
         thinking_budget: int = 0,
@@ -118,7 +118,7 @@ class GeminiRunner:
 class AsyncGeminiRunner:
     def __init__(
         self,
-        model: str = "gemini-2.5-flash",
+        model: str = "gemini-3.8-flash",
         *,
         temperature: float = 0.0,
         thinking_budget: int = 0,

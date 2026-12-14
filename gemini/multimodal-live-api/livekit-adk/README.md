@@ -49,7 +49,7 @@ The system coordinates high-performance WebRTC audio streams, translates them in
                                         ▼
                     ┌───────────────────────────────────────┐
                     │          Gemini Live API              │
-                    │     (gemini-live-2.5-flash)           │
+                    │     (gemini-3.8-live)           │
                     └───────────────────────────────────────┘
 ```
 
@@ -143,7 +143,7 @@ Create a file named `app/.env` inside the project. Configure the variables:
 ```bash
 
 # Model selection
-DEMO_AGENT_MODEL="gemini-live-2.5-flash-native-audio"
+DEMO_AGENT_MODEL="gemini-3.8-live"
 
 # LiveKit Settings (Local development values)
 USE_LIVEKIT=true

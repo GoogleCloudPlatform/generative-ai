@@ -42,7 +42,7 @@ IMAGE_PREFIX = os.environ.get("IMAGE_PREFIX", "")
 EVAL_DEST = os.environ.get("EVAL_DEST")
 
 # Other default constants.
-EVAL_MODEL = "gemini-2.5-flash"
+EVAL_MODEL = "gemini-3.8-flash"
 SAMPLE_SIZE = 10
 
 

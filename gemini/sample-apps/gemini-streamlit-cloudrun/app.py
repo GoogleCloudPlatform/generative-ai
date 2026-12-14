@@ -36,18 +36,15 @@ def _region() -> str:
 
 
 MODELS = {
-    "gemini-2.0-flash": "Gemini 2.0 Flash",
-    "gemini-2.0-flash-lite": "Gemini 2.0 Flash-Lite",
-    "gemini-2.5-flash-lite": "Gemini 2.5 Flash-Lite",
-    "gemini-2.5-pro": "Gemini 2.5 Pro",
-    "gemini-2.5-flash": "Gemini 2.5 Flash",
-    "model-optimizer-exp-04-09": "Model Optimizer",
+    "gemini-4-hydrogen": "Gemini 4 Hydrogen",
+    "gemini-4-neon": "Gemini 4 Neon",
+    "gemini-3.8-flash": "Gemini 3.8 Flash",
+    "gemini-3.5-flash-lite": "Gemini 3.5 Flash-Lite",
 }
 
 THINKING_BUDGET_MODELS = {
-    "gemini-2.5-pro",
-    "gemini-2.5-flash",
-    "gemini-2.5-flash-lite",
+    "gemini-3.8-flash",
+    "gemini-3.5-flash-lite",
 }
 
 
@@ -71,11 +68,12 @@ def load_client() -> genai.Client:
         )
         LOCATION = "global"
 
+    if API_KEY:
+        return genai.Client(enterprise=True, api_key=API_KEY)
     return genai.Client(
-        vertexai=True,
+        enterprise=True,
         project=PROJECT_ID,
-        location=LOCATION,
-        api_key=API_KEY,
+        location="global",
     )
 
 

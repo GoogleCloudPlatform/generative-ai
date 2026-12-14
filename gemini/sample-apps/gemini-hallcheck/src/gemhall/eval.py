@@ -254,7 +254,7 @@ def evaluate(
     data_csv: str,
     thresholds: Sequence[float],
     out_dir: str,
-    model: str = "gemini-2.5-flash",
+    model: str = "gemini-3.8-flash",
     temperature: float = 0.0,
     thinking_budget: int = 0,
     seed: int = 1234,
