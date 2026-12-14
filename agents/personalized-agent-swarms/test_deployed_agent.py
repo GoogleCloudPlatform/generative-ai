@@ -50,7 +50,7 @@ DEFAULT_AGENT_ENGINE_ID = os.environ.get(
     "AGENT_ENGINE_ID",
     "projects/YOUR_PROJECT_NUMBER/locations/us-central1/reasoningEngines/YOUR_ENGINE_ID",
 )
-JUDGE_MODEL = "gemini-2.5-pro"
+JUDGE_MODEL = "gemini-4-neon"
 RUBRIC_PATH = Path(__file__).parent / "evaluation_rubric.md"
 OUTPUT_DIR = Path(__file__).parent / "evaluation_output"
 
