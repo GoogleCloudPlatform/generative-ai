@@ -42,23 +42,11 @@ search engine and RAG application, and the evaluations needed to hill climb
 
 Grounded generation is crucial for enhancing the accuracy, factuality, and relevance of large language models (LLMs). By connecting LLMs to real-time data sources, including private enterprise data, grounding minimizes hallucinations and enables access to the latest information.
 
-The [Vertex AI Search Grounded Generation Playground](../search/grounded-generation-playground/README.md) showcases this by offering a Next.js-based interface for experimenting with the Vertex AI Search Grounded Generation API. It differentiates itself through features like a chat interface with multi-turn grounding, side-by-side comparison of grounded and ungrounded responses, dynamic retrieval with an adjustable threshold for cost optimization, and support for various grounding sources, including Google Search, Vertex AI Search, and custom integrations. Explore the playground to experience the power of grounded generation and learn how to integrate it into your own applications. For detailed instructions and setup, refer to the [grounded-generation-playground setup instructions](../search/grounded-generation-playground/README.md).
-
 ## Measuring RAG/Grounding Quality
 
 See
 [this blog post: How to evaluate generated answers from RAG at scale on Vertex AI](https://medium.com/google-cloud/vqa-3-how-to-evaluate-generated-answers-from-rag-at-scale-on-vertex-ai-70bc397cb33d)
 for a more in-depth walkthrough.
-
-- **[evaluate_rag_gen_ai_evaluation_service_sdk.ipynb](../gemini/evaluation/evaluate_rag_gen_ai_evaluation_service_sdk.ipynb)**:
-  Evaluates RAG systems using the Gen AI Evaluation Service SDK, offering both
-  reference-free and reference-based evaluation methods with visualization.
-- **[ragas_with_gemini.ipynb](../gemini/use-cases/retrieval-augmented-generation/rag-evaluation/ragas_with_gemini.ipynb)**:
-  Evaluates RAG pipelines using the RAGAS framework and the Gemini model
-  for Q&A tasks.
-- **[deepeval_with_gemini.ipynb](../gemini/use-cases/retrieval-augmented-generation/rag-evaluation/deepeval_with_gemini.ipynb)**:
-  Evaluates Gemini's performance on a question-answering task using
-  DeepEval and the Gemini API in Vertex AI, including Pytest integration.
 
 ## Out of the Box RAG/Grounding
 
@@ -68,30 +56,6 @@ you can build a RAG/Grounding system in a few clicks or a few lines of code and
 be ready for scale with high quality results. Vertex AI Search is an end-to-end
 Search engine builder, giving you Google quality search for your own data.
 
-- **[Vertex AI Search - sample Web App](../search/web-app/)**: Take a look at
-  this sample web app using Vertex AI Search, which is a flexible and easy to
-  use "out of the box" solution for search & RAG/Grounding.
-- **[bulk_question_answering.ipynb](../search/bulk-question-answering/bulk_question_answering.ipynb)**:
-  Processes questions from a CSV and outputs the results (top documents and
-  extractive answers) to a TSV file using Vertex AI Search.
-- **[contract_analysis.ipynb](../search/retrieval-augmented-generation/examples/contract_analysis.ipynb)**:
-  Demonstrates RAG for contract analysis using Palm2, LangChain, and a vector
-  store, with a Gradio interface for querying contracts and retrieving answers
-  with source references.
-- **[question_answering.ipynb](../search/retrieval-augmented-generation/examples/question_answering.ipynb)**:
-  Builds a question-answering system using Vertex AI Search and LangChain to
-  retrieve information from unstructured documents and leverage LLMs for
-  answering with citations.
-- **[rag_google_documentation.ipynb](../search/retrieval-augmented-generation/examples/rag_google_documentation.ipynb)**:
-  Builds a question-answering system from Google Cloud documentation using RAG
-  and evaluates the impact of different parameter settings on model
-  performance.
-- **[rag_google_documentation.ipynb](../search/retrieval-augmented-generation/examples/rag_google_documentation.ipynb)**:
-  Showcase specific RAG use cases
-- **[search_data_blending_with_gemini_summarization.ipynb](../search/search_data_blending_with_gemini_summarization.ipynb)**:
-  Demonstrates calling a search app that blends information from multiple
-  stores (GCS, BQ, site) and summarizes search snippets and responses using
-  the Gemini model.
 - **[vertexai_search_options.ipynb](../search/vertexai-search-options/vertexai_search_options.ipynb)**:
   Demonstrates three approaches for using Vertex AI Search: direct API usage,
   grounding with Gemini, and integration with LangChain.
@@ -170,7 +134,6 @@ database and not purpose built for embeddings like Vector Search is.
 Note that you can use a Vector Database for RAG/Grounding and for many other use
 cases, like recommendation systems, clustering, and anomaly detection.
 
-**[Document_QnA_using_gemini_and_vector_search.ipynb](../gemini/use-cases/retrieval-augmented-generation/Document_QnA_using_gemini_and_vector_search.ipynb)**
 Demonstrates building a multimodal question-answering system using Gemini and
 Vertex AI Vector Search for PDFs containing text and images, employing retrieval
 augmented generation (RAG).
@@ -189,10 +152,6 @@ The best explanation of embeddings I've seen
   Provides a quickstart tutorial for Vertex AI Vector Search, guiding users
   through setting up, building, deploying, and querying a vector search index
   using sample product data.
-- **[bq-vector-search-log-outlier-detection.ipynb](../embeddings/use-cases/outlier-detection/bq-vector-search-log-outlier-detection.ipynb)**:
-  Demonstrates log anomaly detection and investigation using Vertex AI,
-  BigQuery, and text embeddings to identify semantically similar past actions
-  for outlier analysis.
 
 ### Gemini
 
@@ -216,12 +175,6 @@ The best explanation of embeddings I've seen
 - **[tutorial_vertex_ai_search_rag_agent.ipynb](../gemini/agent-engine/tutorial_vertex_ai_search_rag_agent.ipynb)**:
   Demonstrates building and deploying a conversational search agent on Vertex AI using LangChain, a reasoning engine, and RAG with Vertex AI Search to
   query a movie dataset.
-- **[tutorial_alloydb_rag_agent.ipynb](../gemini/agent-engine/tutorial_alloydb_rag_agent.ipynb)**:
-  Demonstrates deploying a RAG application using LangChain, AlloyDB for
-  PostgreSQL, and Vertex AI, covering setup, deployment, and cleanup.
-- **[tutorial_cloud_sql_pg_rag_agent.ipynb](../gemini/agent-engine/tutorial_cloud_sql_pg_rag_agent.ipynb)**:
-  Demonstrates deploying a RAG application using LangChain, Vertex AI, and
-  Cloud SQL for PostgreSQL, enabling semantic search and LLM-based responses.
 
 ## Use Cases
 
@@ -231,15 +184,6 @@ notebooks that pique your interest and start building your own RAG-powered
 solutions.
 
 - Examples of RAG in different domains
-
-  - **[NLP2SQL_using_dynamic_RAG.ipynb](../gemini/use-cases/retrieval-augmented-generation/NLP2SQL_using_dynamic_RAG.ipynb)**
-  - **[RAG_Based_on_Sensitive_Data_Protection_using_Faker.ipynb](../gemini/use-cases/retrieval-augmented-generation/RAG_Based_on_Sensitive_Data_Protection_using_Faker.ipynb)**
-  - **[code_rag.ipynb](../gemini/use-cases/retrieval-augmented-generation/code_rag.ipynb)**
-  - **[intra_knowledge_qna.ipynb](../gemini/use-cases/retrieval-augmented-generation/intra_knowledge_qna.ipynb)**
-  - **[intro_multimodal_rag.ipynb](../gemini/use-cases/retrieval-augmented-generation/intro_multimodal_rag.ipynb)**
-  - **[llamaindex_rag.ipynb](../gemini/use-cases/retrieval-augmented-generation/llamaindex_rag.ipynb)**
-  - **[multimodal_rag_langchain.ipynb](../gemini/use-cases/retrieval-augmented-generation/multimodal_rag_langchain.ipynb)**
-  - **[small_to_big_rag.ipynb](../gemini/use-cases/retrieval-augmented-generation/small_to_big_rag/small_to_big_rag.ipynb)**
 
 - Build RAG systems using BigQuery
   - **[rag_qna_with_bq_and_featurestore.ipynb](../gemini/use-cases/retrieval-augmented-generation/rag_qna_with_bq_and_featurestore.ipynb)**
