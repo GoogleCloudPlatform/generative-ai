@@ -1,19 +1,19 @@
 import os
 import pathlib
+
 from google.adk.agents import LlmAgent
 from google.adk.tools import FunctionTool
-from ..tools import (
-    search_flights,
-    book_flight,
-    cancel_flight
-)
+
+from ..tools import book_flight, cancel_flight, search_flights
 from .hotel_booking import hotel_booking_agent
 
 PROMPTS_DIR = pathlib.Path(__file__).parent.parent / "prompts"
 
+
 def load_prompt(filename: str) -> str:
-    with open(PROMPTS_DIR / filename, "r", encoding="utf-8") as f:
+    with open(PROMPTS_DIR / filename, encoding="utf-8") as f:
         return f.read()
+
 
 MODEL_NAME = os.getenv("DEMO_AGENT_MODEL", "gemini-3.8-live")
 
@@ -39,7 +39,7 @@ flight_booking_agent = LlmAgent(
     tools=[
         FunctionTool(func=search_flights),
         FunctionTool(func=book_flight),
-        FunctionTool(func=cancel_flight)
+        FunctionTool(func=cancel_flight),
     ],
-    sub_agents=[hotel_booking_agent]
+    sub_agents=[hotel_booking_agent],
 )

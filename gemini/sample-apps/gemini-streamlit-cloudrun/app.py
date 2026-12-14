@@ -1,15 +1,13 @@
 # pylint: disable=broad-exception-caught,broad-exception-raised,invalid-name
-"""
-This module demonstrates the usage of the Gemini API in Vertex AI within a Streamlit application.
-"""
+"""This module demonstrates the usage of the Gemini API in Vertex AI within a Streamlit application."""
 
 import os
 
-from google import genai
 import google.auth
-from google.genai.types import GenerateContentConfig, Part, ThinkingConfig
 import httpx
 import streamlit as st
+from google import genai
+from google.genai.types import GenerateContentConfig, Part, ThinkingConfig
 
 
 def _project_id() -> str:
