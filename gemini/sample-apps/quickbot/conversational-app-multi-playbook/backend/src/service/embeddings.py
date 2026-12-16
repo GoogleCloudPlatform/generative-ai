@@ -21,7 +21,6 @@ with the BigQuery repository.
 
 from src.model.embedding import Embedding
 from src.repository.big_query import BigQueryRepository
-from typing import List
 
 EMBEDDINGS_TABLE = "embeddings"
 INTENTS_TABLE_ID_COLUMN = "id"
@@ -60,10 +59,10 @@ class EmbeddingService:
 
         return embedding
 
-    def create_all(self, embeddings: List[Embedding]):
+    def create_all(self, embeddings: list[Embedding]):
         """Creates multiple embedding records in the database.
 
-        Iterates through the list and calls the `create` method 
+        Iterates through the list and calls the `create` method
         for each embedding.
 
         Args:

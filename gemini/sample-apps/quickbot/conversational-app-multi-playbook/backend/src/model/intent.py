@@ -12,9 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from google.cloud.bigquery import SchemaField, Row
+
+from google.cloud.bigquery import Row, SchemaField
 from pydantic import BaseModel
-from typing import List
 
 
 class Intent(BaseModel):
@@ -23,12 +23,12 @@ class Intent(BaseModel):
     ai_temperature: float
     description: str
     prompt: str
-    questions: List[str]
+    questions: list[str]
     status: str
     gcp_bucket: str = ""
 
     @classmethod
-    def __schema__(cls) -> List[SchemaField]:
+    def __schema__(cls) -> list[SchemaField]:
         return [
             SchemaField("name", "STRING", mode="REQUIRED"),
             SchemaField("ai_model", "STRING", mode="REQUIRED"),
@@ -45,10 +45,14 @@ class Intent(BaseModel):
         return cls(
             name=row["name"],
             ai_model=row["ai_model"],
-            ai_temperature=float(row["ai_temperature"]) if row["ai_temperature"] is not None else 0.0, # Ensure conversion from Decimal/Numeric
+            ai_temperature=float(row["ai_temperature"])
+            if row["ai_temperature"] is not None
+            else 0.0,  # Ensure conversion from Decimal/Numeric
             description=row["description"],
             prompt=row["prompt"],
-            questions=list(row["questions"]) if row["questions"] is not None else [], # Ensure it's a list
+            questions=list(row["questions"])
+            if row["questions"] is not None
+            else [],  # Ensure it's a list
             status=row["status"],
             gcp_bucket=row["gcp_bucket"],
         )
@@ -65,7 +69,7 @@ class Intent(BaseModel):
         }
 
     def to_insert_string(self):
-        return f'"{self.name}", "{self.ai_model}", {self.ai_temperature},"{self.description}","""{self.prompt}""", {str(self.questions)}, "{self.status}", "{self.gcp_bucket}"'
+        return f'"{self.name}", "{self.ai_model}", {self.ai_temperature},"{self.description}","""{self.prompt}""", {self.questions!s}, "{self.status}", "{self.gcp_bucket}"'
 
     def is_active(self) -> bool:
         return self.status == "5"
@@ -81,7 +85,7 @@ class CreateIntentRequest(BaseModel):
     ai_temperature: float
     description: str
     prompt: str
-    questions: List[str]
+    questions: list[str]
 
     def to_dict(self):
         return {

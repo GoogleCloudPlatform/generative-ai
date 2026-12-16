@@ -24,11 +24,12 @@ Requires the following environment variables to be set:
                     that the task will invoke.
 """
 
-from google.cloud.tasks_v2 import CloudTasksClient, HttpMethod
-import google.auth
-from src.model.event import IntentCreateEvent
 from json import dumps
 from os import getenv
+
+import google.auth
+from google.cloud.tasks_v2 import CloudTasksClient, HttpMethod
+from src.model.event import IntentCreateEvent
 
 LOCATION = "us-central1"
 INTENT_CREATION_QUEUE = getenv("TASK_QUEUE_NAME")
@@ -36,7 +37,7 @@ URL = getenv("FUNCTION_URL")
 
 
 def get_project_id():
-    """Retrieves the default Google Cloud project ID using 
+    """Retrieves the default Google Cloud project ID using
     application default credentials.
 
     Returns:
@@ -98,9 +99,7 @@ class TaskRepository:
         """
         # Construct the fully qualified queue name.
         project_id = get_project_id()
-        parent = self.client.queue_path(
-            project_id, LOCATION, INTENT_CREATION_QUEUE
-        )
+        parent = self.client.queue_path(project_id, LOCATION, INTENT_CREATION_QUEUE)
 
         task = {
             "http_request": {
@@ -112,9 +111,7 @@ class TaskRepository:
 
         converted_payload = dumps(event.to_dict()).encode()
         task["http_request"]["body"] = converted_payload
-        response = self.client.create_task(
-            request={"parent": parent, "task": task}
-        )
+        response = self.client.create_task(request={"parent": parent, "task": task})
 
         print(f"Created task {response.name}")
         return response
