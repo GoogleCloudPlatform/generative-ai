@@ -31,7 +31,7 @@ import (
 // fallback is tried once if the preferred model fails.
 const (
 	defaultDescribeModel  = "gemini-3-flash-preview"
-	fallbackDescribeModel = "gemini-2.5-flash"
+	fallbackDescribeModel = "gemini-3.8-flash"
 	describeImagePrompt   = "Provide a detailed, clear, and factual textual summary/description of the contents, key text, and visual details of this image. Focus on details that would be helpful as reference background context for a conversational AI assistant."
 )
 
