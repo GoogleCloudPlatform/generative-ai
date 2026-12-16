@@ -73,7 +73,7 @@ import { GeminiLiveAPI } from "./utils/gemini-api";
 const client = new GeminiLiveAPI(
   "ws://localhost:8080",
   "your-project-id",
-  "gemini-2.0-flash-exp"
+  "gemini-3.8-live"
 );
 
 client.connect();
@@ -89,6 +89,6 @@ The app uses AudioWorklets for low-latency audio processing:
 
 ## Configuration
 
-- **Model**: Defaults to `gemini-live-2.5-flash-native-audio`
+- **Model**: Defaults to `gemini-3.8-live`
 - **Voice**: Configurable in `LiveAPIDemo.jsx` (Puck, Charon, etc.)
 - **Proxy Port**: Default `8080` (set in `server.py`)
