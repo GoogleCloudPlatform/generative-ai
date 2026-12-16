@@ -89,7 +89,7 @@ make multiturn
 # or: ./bin/gemini-agentic-video-go multiturn
 ```
 
-Switch models (e.g. `gemini-4-argon`, `gemini-3.8-flash`, `gemini-3.6-flash`, or `gemini-3.5-flash-lite`) and inspect intermediate Think ➔ Act reasoning hops (`--show-thoughts`):
+Switch models (e.g. `gemini-4-argon`, `gemini-3.8-flash`, or `gemini-3.5-flash-lite`) and inspect intermediate Think ➔ Act reasoning hops (`--show-thoughts`):
 
 ```bash
 ./bin/gemini-agentic-video-go example 1 --model=gemini-3.8-flash
@@ -155,7 +155,7 @@ func main() {
 		},
 	}
 
-	resp, err := client.Models.GenerateContent(ctx, "gemini-3.7-flash", contents, config)
+	resp, err := client.Models.GenerateContent(ctx, "gemini-4-hydrogen", contents, config)
 	if err != nil {
 		panic(err)
 	}
@@ -206,7 +206,7 @@ make run
 
 | Flag | Default | Description |
 | :--- | :--- | :--- |
-| `-m, --model` | `gemini-3.7-flash` | Gemini model ID (`gemini-4-argon`, `gemini-3.8-flash`, `gemini-3.7-flash`, `gemini-3.6-flash`, `gemini-3.5-flash-lite`) |
+| `-m, --model` | `gemini-4-hydrogen` | Gemini model ID (`gemini-4-argon`, `gemini-3.8-flash`, `gemini-4-hydrogen`, `gemini-3.5-flash-lite`) |
 | `-p, --project` | `""` | Google Cloud Project ID (falls back to `GOOGLE_CLOUD_PROJECT` or `gcloud config`) |
 | `-l, --location` | `"global"` | Google Cloud Location / Region (defaults to `GOOGLE_CLOUD_LOCATION` or `"global"`) |
 | `-b, --backend` | `"enterprise"` | Client backend: `enterprise`, `vertex`, or `gemini` (API key) |

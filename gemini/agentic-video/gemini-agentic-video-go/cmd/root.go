@@ -79,7 +79,7 @@ func init() {
 		&cobra.Group{ID: groupBenchmarking, Title: "Benchmarking & Shootout Commands:"},
 	)
 
-	RootCmd.PersistentFlags().StringVarP(&modelFlag, "model", "m", "gemini-3.7-flash", "Gemini model ID (e.g. gemini-4-argon, gemini-3.8-flash, gemini-3.7-flash, gemini-3.6-flash, gemini-3.5-flash-lite)")
+	RootCmd.PersistentFlags().StringVarP(&modelFlag, "model", "m", "gemini-4-hydrogen", "Gemini model ID (e.g. gemini-4-argon, gemini-3.8-flash, gemini-4-hydrogen, gemini-3.5-flash-lite)")
 	RootCmd.PersistentFlags().StringVarP(&projectFlag, "project", "p", "", "Google Cloud project ID (defaults to GOOGLE_CLOUD_PROJECT or active gcloud config)")
 	RootCmd.PersistentFlags().StringVarP(&locationFlag, "location", "l", "global", "Google Cloud location / region (defaults to GOOGLE_CLOUD_LOCATION or 'global')")
 	RootCmd.PersistentFlags().StringVarP(&backendFlag, "backend", "b", "enterprise", "Client backend: 'enterprise', 'vertex', or 'gemini'")

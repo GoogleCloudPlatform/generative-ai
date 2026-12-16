@@ -228,7 +228,7 @@ func CompareVideos(ctx context.Context, client *genai.Client, video1URI, video2U
 		},
 	}
 
-	return client.Models.GenerateContent(ctx, "gemini-3.7-flash", contents, config)
+	return client.Models.GenerateContent(ctx, "gemini-4-hydrogen", contents, config)
 }
 ```
 
@@ -266,7 +266,7 @@ func RunVideoChat(ctx context.Context, client *genai.Client, videoURI string, qu
 		}
 		history = append(history, userTurn)
 
-		resp, err := client.Models.GenerateContent(ctx, "gemini-3.7-flash", history, config)
+		resp, err := client.Models.GenerateContent(ctx, "gemini-4-hydrogen", history, config)
 		if err != nil {
 			return fmt.Errorf("turn %d: %w", i+1, err)
 		}
@@ -305,7 +305,7 @@ func StreamVideoResponse(ctx context.Context, client *genai.Client, videoURI, pr
 		},
 	}
 
-	for chunk, err := range client.Models.GenerateContentStream(ctx, "gemini-3.7-flash", contents, config) {
+	for chunk, err := range client.Models.GenerateContentStream(ctx, "gemini-4-hydrogen", contents, config) {
 		if err != nil {
 			return fmt.Errorf("stream chunk: %w", err)
 		}
