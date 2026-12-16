@@ -117,7 +117,7 @@ A step-by-step process to create the Gemini Live Telephony application, a real-t
   - `fastapi`: For the web server.
   - `uvicorn`: As the ASGI server.
   - `python-dotenv`: To manage environment variables.
-  - `google-generativeai`: The Google Gemini SDK.
+  - `google-genai`: The Google Gen AI SDK.
   - `numpy`: For numerical operations on audio data.
   - `samplerate`: For high-quality audio resampling.
   - `audioop`: For µ-law and linear PCM audio conversions.
