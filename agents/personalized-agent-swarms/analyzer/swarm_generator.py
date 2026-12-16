@@ -1707,7 +1707,7 @@ async def _compute_agent_embeddings(
     patterns_by_name: dict,
     client: genai.Client,
 ) -> dict:
-    """Compute scope embeddings for all agents using text-embedding-005.
+    """Compute scope embeddings for all agents using gemini-embedding-001.
 
     For each agent, builds a scope text from description + trigger_signals +
     typical_flow, then batch-embeds all agents in one API call.

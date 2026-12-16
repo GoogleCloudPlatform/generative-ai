@@ -48,15 +48,12 @@ from typing import Any, ClassVar
 # Third-party imports
 try:
     from dotenv import load_dotenv
-    from google.cloud import aiplatform
+    from google import genai
+    from google.genai import types
     from pydantic import BaseModel, Field
-    from vertexai.preview.generative_models import (
-        GenerationConfig,
-        GenerativeModel,
-    )
 except ImportError:
     print("Error: Missing required package. Install with:")
-    print("pip install google-cloud-aiplatform pydantic python-dotenv")
+    print("pip install google-genai pydantic python-dotenv")
     sys.exit(1)
 
 SCRIPT_DIR = Path(__file__).parent  # shared_libraries/investigation/ folder
@@ -122,9 +119,10 @@ INVESTIGATION_OUTPUT_DIR = AGENT_PKG_DIR / "data" / "investigation_output"
 # Stored in a mutable dict so helpers can update without `global` statements.
 _gcp_config: dict[str, Any] = {
     "PROJECT_ID": None,
-    "LOCATION": os.getenv("GOOGLE_CLOUD_LOCATION", "us-central1"),
-    "GEMINI_PRO_MODEL": os.getenv("GEMINI_PRO_MODEL", "gemini-3.5-pro"),
+    "LOCATION": os.getenv("GOOGLE_CLOUD_LOCATION", "global"),
+    "GEMINI_PRO_MODEL": os.getenv("GEMINI_PRO_MODEL", "gemini-4-neon"),
     "initialized": False,
+    "client": None,
 }
 
 # Module-level aliases kept for backward compatibility (read-only convenience).
@@ -141,15 +139,25 @@ def _ensure_gcp_initialized():
     if _gcp_config["initialized"]:
         return
     _gcp_config["PROJECT_ID"] = os.getenv("GOOGLE_CLOUD_PROJECT")
-    _gcp_config["LOCATION"] = os.getenv("GOOGLE_CLOUD_LOCATION", "us-central1")
-    _gcp_config["GEMINI_PRO_MODEL"] = os.getenv("GEMINI_PRO_MODEL", "gemini-3.5-pro")
+    _gcp_config["LOCATION"] = os.getenv("GOOGLE_CLOUD_LOCATION", "global")
+    _gcp_config["GEMINI_PRO_MODEL"] = os.getenv("GEMINI_PRO_MODEL", "gemini-4-neon")
     if not _gcp_config["PROJECT_ID"]:
         raise RuntimeError(
             "PROJECT_ID not found in environment. "
             "Set it in .env file or export PROJECT_ID=your-gcp-project-id"
         )
-    aiplatform.init(project=_gcp_config["PROJECT_ID"], location=_gcp_config["LOCATION"])
+    _gcp_config["client"] = genai.Client(
+        vertexai=True,
+        project=_gcp_config["PROJECT_ID"],
+        location=_gcp_config["LOCATION"],
+    )
     _gcp_config["initialized"] = True
+
+
+def _get_genai_client() -> genai.Client:
+    """Return the lazy-initialized Google GenAI client."""
+    _ensure_gcp_initialized()
+    return _gcp_config["client"]
 
 
 # ============================================================================
@@ -770,11 +778,8 @@ class RuleDiscoveryEngine:
             AGENT_PKG_DIR / "data" / "rule_discovery_cache.json"
         )
         self.discovered_rules = {}
-        self.model = GenerativeModel(
-            self.model_name,
-            generation_config=GenerationConfig(
-                temperature=0, response_mime_type="application/json"
-            ),
+        self.generation_config = types.GenerateContentConfig(
+            temperature=0, response_mime_type="application/json"
         )
 
     def discover_rules(self, force_refresh: bool = False) -> dict:
@@ -917,8 +922,12 @@ Do NOT invent values. Preserve exact spelling and capitalization from the docume
 """
 
         try:
-            response = self.model.generate_content(prompt)
-            json_str = clean_json_response(response.text)
+            response = _get_genai_client().models.generate_content(
+                model=self.model_name,
+                contents=prompt,
+                config=self.generation_config,
+            )
+            json_str = clean_json_response(response.text or "")
             result = json.loads(json_str)
             if "rule_groups" not in result:
                 result = {"rule_groups": []}
@@ -972,11 +981,8 @@ class PerGroupValidator:
     ):
         self.model_name = model_name or _gcp_config["GEMINI_PRO_MODEL"]
         self.config = config or INVESTIGATION_CONFIG
-        self.model = GenerativeModel(
-            self.model_name,
-            generation_config=GenerationConfig(
-                temperature=0, response_mime_type="application/json"
-            ),
+        self.generation_config = types.GenerateContentConfig(
+            temperature=0, response_mime_type="application/json"
         )
 
     def validate_all_groups(
@@ -1466,8 +1472,12 @@ An empty violations list is the EXPECTED and PREFERRED outcome.
     def _call_group_llm(self, prompt: str, group_id: str) -> dict:
         """Call LLM for group validation."""
         try:
-            response = self.model.generate_content(prompt)
-            json_str = clean_json_response(response.text)
+            response = _get_genai_client().models.generate_content(
+                model=self.model_name,
+                contents=prompt,
+                config=self.generation_config,
+            )
+            json_str = clean_json_response(response.text or "")
             result = json.loads(json_str)
             result["group_id"] = group_id
             return result
@@ -2343,11 +2353,8 @@ is HIGHER than the cost of FALSE NEGATIVES (missing a minor violation). Therefor
         self.rules_extractor = rules_extractor
         self.model_name = model_name or _gcp_config["GEMINI_PRO_MODEL"]
         self.config = config or INVESTIGATION_CONFIG
-        self.model = GenerativeModel(
-            self.model_name,
-            generation_config=GenerationConfig(
-                temperature=0, response_mime_type="application/json"
-            ),
+        self.generation_config = types.GenerateContentConfig(
+            temperature=0, response_mime_type="application/json"
         )
 
     def _build_prompt(self, specific_prompt: str) -> str:
@@ -2375,8 +2382,12 @@ is HIGHER than the cost of FALSE NEGATIVES (missing a minor violation). Therefor
 
         for attempt in range(max_retries):
             try:
-                response = self.model.generate_content(prompt)
-                response_text = response.text.strip()
+                response = _get_genai_client().models.generate_content(
+                    model=self.model_name,
+                    contents=prompt,
+                    config=self.generation_config,
+                )
+                response_text = (response.text or "").strip()
 
                 # Try to parse JSON response
                 if response_text.startswith("```"):
@@ -2508,8 +2519,12 @@ is HIGHER than the cost of FALSE NEGATIVES (missing a minor violation). Therefor
 }}
 """
         try:
-            response = self.model.generate_content(self._build_prompt(prompt))
-            json_str = clean_json_response(response.text)
+            response = _get_genai_client().models.generate_content(
+                model=self.model_name,
+                contents=self._build_prompt(prompt),
+                config=self.generation_config,
+            )
+            json_str = clean_json_response(response.text or "")
             return json.loads(json_str)
         except Exception as e:
             print(f"    LLM work type validation failed: {str(e)[:100]}")
@@ -2582,8 +2597,12 @@ abbreviations). If the entity name could PLAUSIBLY be a valid customer entity, A
 }}
 """
         try:
-            response = self.model.generate_content(self._build_prompt(prompt))
-            json_str = clean_json_response(response.text)
+            response = _get_genai_client().models.generate_content(
+                model=self.model_name,
+                contents=self._build_prompt(prompt),
+                config=self.generation_config,
+            )
+            json_str = clean_json_response(response.text or "")
             return json.loads(json_str)
         except Exception as e:
             print(f"    LLM WAF validation failed: {str(e)[:100]}")
@@ -2645,8 +2664,12 @@ abbreviations). If the entity name could PLAUSIBLY be a valid customer entity, A
 }}
 """
         try:
-            response = self.model.generate_content(self._build_prompt(prompt))
-            json_str = clean_json_response(response.text)
+            response = _get_genai_client().models.generate_content(
+                model=self.model_name,
+                contents=self._build_prompt(prompt),
+                config=self.generation_config,
+            )
+            json_str = clean_json_response(response.text or "")
             return json.loads(json_str)
         except Exception as e:
             print(f"    LLM duplicate detection validation failed: {str(e)[:100]}")
@@ -2747,8 +2770,12 @@ You are ONLY checking if the ABN validation logic was correct, NOT the final Pha
 }}
 """
         try:
-            response = self.model.generate_content(self._build_prompt(prompt))
-            json_str = clean_json_response(response.text)
+            response = _get_genai_client().models.generate_content(
+                model=self.model_name,
+                contents=self._build_prompt(prompt),
+                config=self.generation_config,
+            )
+            json_str = clean_json_response(response.text or "")
             return json.loads(json_str)
         except Exception as e:
             print(f"    LLM ABN validation failed: {str(e)[:100]}")
@@ -2894,8 +2921,12 @@ In the Australian business environment, it is EXTREMELY common for:
 }}
 """
         try:
-            response = self.model.generate_content(self._build_prompt(prompt))
-            json_str = clean_json_response(response.text)
+            response = _get_genai_client().models.generate_content(
+                model=self.model_name,
+                contents=self._build_prompt(prompt),
+                config=self.generation_config,
+            )
+            json_str = clean_json_response(response.text or "")
             return json.loads(json_str)
         except Exception as e:
             print(f"    LLM vendor name validation failed: {str(e)[:100]}")
@@ -3023,8 +3054,12 @@ Step 3: Compare Agent Decision to Expected
 }}
 """
         try:
-            response = self.model.generate_content(self._build_prompt(prompt))
-            json_str = clean_json_response(response.text)
+            response = _get_genai_client().models.generate_content(
+                model=self.model_name,
+                contents=self._build_prompt(prompt),
+                config=self.generation_config,
+            )
+            json_str = clean_json_response(response.text or "")
             return json.loads(json_str)
         except Exception as e:
             print(f"    LLM WAF hours validation failed: {str(e)[:100]}")
@@ -3099,8 +3134,12 @@ Step 3: Compare Agent Decision to Expected
 }}
 """
         try:
-            response = self.model.generate_content(self._build_prompt(prompt))
-            json_str = clean_json_response(response.text)
+            response = _get_genai_client().models.generate_content(
+                model=self.model_name,
+                contents=self._build_prompt(prompt),
+                config=self.generation_config,
+            )
+            json_str = clean_json_response(response.text or "")
             return json.loads(json_str)
         except Exception as e:
             print(f"    LLM invoice type validation failed: {str(e)[:100]}")
@@ -3186,8 +3225,12 @@ against the rules book using the extraction data and agent intermediate outputs.
 }}
 """
         try:
-            response = self.model.generate_content(self._build_prompt(prompt))
-            json_str = clean_json_response(response.text)
+            response = _get_genai_client().models.generate_content(
+                model=self.model_name,
+                contents=self._build_prompt(prompt),
+                config=self.generation_config,
+            )
+            json_str = clean_json_response(response.text or "")
             return json.loads(json_str)
         except Exception as e:
             print(f"    {phase_name} validation error: {str(e)[:100]}")
