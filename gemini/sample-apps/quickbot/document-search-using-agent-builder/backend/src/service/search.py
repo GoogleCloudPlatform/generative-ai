@@ -22,9 +22,7 @@ from src.model.search import (
 )
 
 CONTENT_SEARCH_SPEC = SearchRequest.ContentSearchSpec(
-    snippet_spec=SearchRequest.ContentSearchSpec.SnippetSpec(
-        return_snippet=True
-    ),
+    snippet_spec=SearchRequest.ContentSearchSpec.SnippetSpec(return_snippet=True),
     extractive_content_spec=SearchRequest.ContentSearchSpec.ExtractiveContentSpec(
         max_extractive_answer_count=1
     ),
@@ -47,8 +45,7 @@ SPELL_CORRECTION_SPEC = SearchRequest.SpellCorrectionSpec(
 
 
 class SearchService:
-    """
-    Handles search operations using a configured
+    """Handles search operations using a configured
     Discovery Engine Search Application.
 
     Initializes with a specific SearchApplication configuration and provides
@@ -56,8 +53,7 @@ class SearchService:
     """
 
     def __init__(self, search_application: SearchApplication):
-        """
-        Initializes the SearchService.
+        """Initializes the SearchService.
 
         Args:
             search_application: The configuration object defining the target
@@ -69,8 +65,7 @@ class SearchService:
         self.serving_config = search_application.get_serving_config()
 
     def search(self, term: str) -> SearchResultsWithSummary:
-        """
-        Performs a search against the configured Discovery Engine.
+        """Performs a search against the configured Discovery Engine.
 
         Constructs a search request with predefined content specifications,
         query expansion, and spell correction settings. Parses the response
