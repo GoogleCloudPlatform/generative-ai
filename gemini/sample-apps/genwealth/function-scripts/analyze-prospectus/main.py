@@ -4,11 +4,11 @@ import base64
 import os
 
 import functions_framework
+import sqlalchemy
 from google import genai
 from google.cloud.alloydb.connector import Connector
 from google.genai import types
 from langchain_core.prompts import PromptTemplate
-import sqlalchemy
 
 
 # Triggered from a message on a Cloud Pub/Sub topic.

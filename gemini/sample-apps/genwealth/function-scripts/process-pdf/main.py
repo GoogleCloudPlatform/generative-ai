@@ -1,15 +1,18 @@
 """Cloud Function code to process a pdf dropped in GCS"""
 
 import os
-from pathlib import Path
 import re
 import uuid
+from pathlib import Path
 
 import functions_framework
 from google.api_core.client_options import ClientOptions
 from google.api_core.exceptions import InternalServerError, RetryError
-from google.cloud import documentai  # type: ignore
-from google.cloud import pubsub_v1, storage
+from google.cloud import (
+    documentai,  # type: ignore
+    pubsub_v1,
+    storage,
+)
 from langchain.docstore.document import Document
 from langchain.text_splitter import RecursiveCharacterTextSplitter
 from langchain_google_alloydb_pg import AlloyDBEngine, AlloyDBVectorStore, Column
