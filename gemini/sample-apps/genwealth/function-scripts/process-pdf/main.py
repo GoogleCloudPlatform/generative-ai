@@ -225,7 +225,9 @@ def process_pdf(cloud_event):
     lc_doc_chunks = split_document(lc_doc)
 
     # Setup embeddings
-    embedding = VertexAIEmbeddings(model_name="text-embedding-005", project=project_id)
+    embedding = VertexAIEmbeddings(
+        model_name="gemini-embedding-001", project=project_id, location=region
+    )
 
     # AlloyDB Vars
     cluster = "alloydb-cluster"
@@ -252,7 +254,7 @@ def process_pdf(cloud_event):
     if initialize_vector_store:
         engine.init_vectorstore_table(
             table_name=table_name,
-            vector_size=768,  # Vector size for VertexAI model(text-embedding-005)
+            vector_size=768,  # gemini-embedding-001 defaults to 3072 dims; use output_dimensionality=768 or migrate to 3072
             metadata_columns=[
                 Column("source", "VARCHAR", nullable=True),
                 Column("page", "INTEGER", nullable=True),
