@@ -407,7 +407,7 @@ The only requirement is maintaining this JSON structure:
 
 ### Note
 
-While RAG-Crusher employs an intelligent, LLM-infused methodology to automatically generate high-quality benchmarks, the
+While Auto RAG Eval employs an intelligent, LLM-infused methodology to automatically generate high-quality benchmarks, the
 generated Q&A pairs should be treated with caution. Despite the multi-stage quality control and multi-agent review process,
 the ultimate validity and accuracy of the generated benchmarks should be verified by human domain experts who are familiar with
 the subject matter.
