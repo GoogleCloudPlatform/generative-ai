@@ -19,8 +19,7 @@ and includes the CloudStorageRepository class, which encapsulates operations
 for interacting with GCS objects, such as listing files within a specific path.
 """
 
-from typing import List
-from google.cloud.storage import Client, Blob
+from google.cloud.storage import Blob, Client
 
 BUCKET = "quick-bot"
 
@@ -45,7 +44,7 @@ class CloudStorageRepository:
         """Initializes the CloudStorageRepository with a GCS client."""
         self.client = Client()
 
-    def list(self, full_path: str) -> List[Blob]:
+    def list(self, full_path: str) -> list[Blob]:
         """Lists all blobs (files) within a specified GCS path.
 
         Parses the bucket name and prefix from the full GCS path

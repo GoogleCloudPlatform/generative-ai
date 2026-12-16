@@ -12,30 +12,27 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from typing import List, Literal, Optional, Union
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
-
 # Create a Literal type from the list of valid models
-GenerationModelOptionalLiteral = Union[
-    Literal["imagen-3.0-capability-001"], Literal["imagegeneration@006"]
+GenerationModelOptionalLiteral = Literal[
+    "imagen-3.0-capability-001", "imagegeneration@006"
 ]
 
 
 class CreateSearchRequest(BaseModel):
     term: str = Field(description="Prompt term to be passed to the model")
-    generation_model: Optional[GenerationModelOptionalLiteral] = Field(
+    generation_model: GenerationModelOptionalLiteral | None = Field(
         default="imagen-3.0-capability-001",
         description="Model used for image edition",
     )
-    number_of_images: Optional[int] = Field(
-        4, description="Number of images to generate"
-    )
+    number_of_images: int | None = Field(4, description="Number of images to generate")
     user_image: bytes
     user_image_mime_type: str
-    mask_distilation: Optional[float] = Field(
+    mask_distilation: float | None = Field(
         0.005,
         description="Dilation percentage of the mask provided. Float between 0 and 1.",
     )
@@ -50,18 +47,18 @@ class BaseSchema(BaseModel):
 
 
 class CustomImageResult(BaseSchema):
-    gcs_uri: Optional[str]
+    gcs_uri: str | None
     mime_type: str
     encoded_image: str
 
 
 class ImageGenerationResult(BaseSchema):
-    enhanced_prompt: Optional[str]
-    rai_filtered_reason: Optional[str]
+    enhanced_prompt: str | None
+    rai_filtered_reason: str | None
     image: CustomImageResult
 
 
 class SearchResponse(BaseSchema):
-    gemini_results: List[ImageGenerationResult]
-    imagen_entire_img_results: List[ImageGenerationResult]
-    imagen_background_img_results: List[ImageGenerationResult]
+    gemini_results: list[ImageGenerationResult]
+    imagen_entire_img_results: list[ImageGenerationResult]
+    imagen_background_img_results: list[ImageGenerationResult]

@@ -20,15 +20,14 @@ from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
+from PIL import Image as PIL_Image
 from fastapi.testclient import TestClient
 from google.genai import types
-from PIL import Image as PIL_Image
-
 from src.controller.search import router
 from src.model.search import (
     CreateSearchRequest,
-    ImageGenerationResult,
     CustomImageResult,
+    ImageGenerationResult,
 )
 from src.service.search import ImagenSearchService
 
@@ -127,10 +126,7 @@ class TestSearchController:
 
         for image_data in data:
             assert image_data["enhancedPrompt"] == "Mock enhanced prompt"
-            assert (
-                image_data["image"]["gcsUri"]
-                == "gs://mock_bucket/mock_image.png"
-            )
+            assert image_data["image"]["gcsUri"] == "gs://mock_bucket/mock_image.png"
             assert image_data["image"]["mimeType"] == "image/png"
             assert image_data["image"]["encodedImage"] == base64.b64encode(
                 b"mock_image_bytes"
@@ -185,9 +181,7 @@ class TestImagenSearchService:
 
         assert isinstance(results, list)
         assert len(results) == 8
-        assert all(
-            isinstance(result, ImageGenerationResult) for result in results
-        )
+        assert all(isinstance(result, ImageGenerationResult) for result in results)
         mock_client_class.assert_called_once()
 
         for result in results:

@@ -14,13 +14,11 @@
 
 """Service for interacting with Google Cloud Discovery Engine Engines."""
 
-from typing import List
+from google.api_core.client_options import ClientOptions
 from google.cloud.discoveryengine_v1 import (
     EngineServiceClient,
     ListEnginesRequest,
 )
-from google.api_core.client_options import ClientOptions
-
 from src.model.search import PROJECT_ID, Engine
 
 LOCATIONS = [
@@ -32,9 +30,8 @@ LOCATIONS = [
 class EngineService:
     """Provides methods to list Discovery Engine Engines."""
 
-    def get_all(self) -> List[Engine]:
-        """
-        Retrieves all available Discovery Engines for the configured project
+    def get_all(self) -> list[Engine]:
+        """Retrieves all available Discovery Engines for the configured project
         across specified locations.
 
         Fetches engines from predefined locations ('global', 'us') within the
@@ -51,9 +48,7 @@ class EngineService:
         engines = []
         for location in LOCATIONS:
             client_options = (
-                ClientOptions(
-                    api_endpoint=f"{location}-discoveryengine.googleapis.com"
-                )
+                ClientOptions(api_endpoint=f"{location}-discoveryengine.googleapis.com")
                 if location != "global"
                 else None
             )

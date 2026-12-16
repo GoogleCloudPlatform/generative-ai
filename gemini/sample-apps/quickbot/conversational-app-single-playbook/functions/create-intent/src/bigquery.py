@@ -15,7 +15,6 @@
 import logging
 import os
 import re
-from typing import List, Optional
 
 from google.cloud.bigquery import (
     Client,
@@ -57,7 +56,7 @@ class BigQueryRepository:
         if dataset and not DATASET_PATTERN.fullmatch(dataset):
             raise ValueError(f"Invalid BigQuery dataset: {dataset!r}")
 
-    def run_query(self, query: str, job_config: Optional[QueryJobConfig] = None):
+    def run_query(self, query: str, job_config: QueryJobConfig | None = None):
         logging.info(query)
         return self.client.query(query, job_config=job_config).result()
 
@@ -76,7 +75,7 @@ class BigQueryRepository:
         )
         return self.run_query(query, job_config=job_config)
 
-    def insert_rows(self, table_id: str, embeddings: List[Embedding]):
+    def insert_rows(self, table_id: str, embeddings: list[Embedding]):
         self._validate_dataset(BIG_QUERY_DATASET)
         self._validate_identifier(table_id)
         values = [embedding.to_dict() for embedding in embeddings]

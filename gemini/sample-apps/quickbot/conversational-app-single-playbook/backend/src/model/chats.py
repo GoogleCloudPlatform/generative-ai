@@ -12,9 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+
 from google.cloud.bigquery import SchemaField
 from pydantic import BaseModel
-from typing import List, Optional
 
 
 class Chat(BaseModel):
@@ -22,11 +22,11 @@ class Chat(BaseModel):
     question: str
     answer: str
     intent: str
-    suggested_questions: List[str]
-    timestamp: Optional[str] = None
+    suggested_questions: list[str]
+    timestamp: str | None = None
 
     @classmethod
-    def __schema__(cls) -> List[SchemaField]:
+    def __schema__(cls) -> list[SchemaField]:
         return [
             SchemaField("id", "STRING", mode="REQUIRED"),
             SchemaField("question", "STRING", mode="REQUIRED"),
@@ -47,7 +47,7 @@ class Chat(BaseModel):
         }
 
     def to_insert_string(self):
-        return f'"{self.id}", """{self.question}""", """{self.answer}""", "{self.intent}", {str(self.suggested_questions)}, CURRENT_TIMESTAMP()'
+        return f'"{self.id}", """{self.question}""", """{self.answer}""", "{self.intent}", {self.suggested_questions!s}, CURRENT_TIMESTAMP()'
 
 
 class CreateChatRequest(BaseModel):
