@@ -12,24 +12,24 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from langchain_google_vertexai import VertexAIEmbeddings
-from vertexai.preview.generative_models import GenerativeModel
+from collections.abc import MutableSequence
+
 from google.cloud import bigquery
 from google.cloud.aiplatform import (
-    MatchingEngineIndexEndpoint,
     MatchingEngineIndex,
+    MatchingEngineIndexEndpoint,
 )
-from typing import List, MutableSequence
-from src.model.intent import Intent
-from src.repository.big_query import BIG_QUERY_DATASET, EMBEDDINGS_TABLE
 from google.cloud.aiplatform_v1 import (
     FindNeighborsRequest,
+    FindNeighborsResponse,
     IndexDatapoint,
     MatchServiceClient,
-    FindNeighborsResponse,
 )
-
+from langchain_google_vertexai import VertexAIEmbeddings
+from src.model.intent import Intent
+from src.repository.big_query import BIG_QUERY_DATASET, EMBEDDINGS_TABLE
 from src.utils.utils import generate_hash, intents_to_json
+from vertexai.preview.generative_models import GenerativeModel
 
 MATCHING_ENGINE_INDEX_NEIGHBORS = 5
 
@@ -43,14 +43,13 @@ INDEX_ENDPOINTS_CLIENTS = {}
 
 
 class VertexAIService:
-
-    def __init__(self, intents: List[Intent]):
+    def __init__(self, intents: list[Intent]):
         global INTENTS_HASH
         self.client = bigquery.Client()
 
         new_hash = generate_hash(intents_to_json(intents))
 
-        if INTENTS_HASH != new_hash:
+        if new_hash != INTENTS_HASH:
             for intent in intents:
                 if not intent.gcp_bucket:
                     continue
@@ -86,9 +85,7 @@ class VertexAIService:
             feature_vector=EMBEDDINGS_MODEL.embed_query(question)
         )
 
-        query = FindNeighborsRequest.Query(
-            datapoint=datapoint, neighbor_count=3
-        )
+        query = FindNeighborsRequest.Query(datapoint=datapoint, neighbor_count=3)
 
         return (
             match_service_client.find_neighbors(
@@ -104,16 +101,12 @@ class VertexAIService:
             .neighbors
         )
 
-    def get_index_name(
-        self, index_endpoint: MatchingEngineIndexEndpoint
-    ) -> str:
+    def get_index_name(self, index_endpoint: MatchingEngineIndexEndpoint) -> str:
         return MatchingEngineIndex(
             index_endpoint.deployed_indexes[0].index
         ).display_name
 
-    def get_text_results_from_bigquery(
-        self, chunk_ids: List[str], index_name: str
-    ):
+    def get_text_results_from_bigquery(self, chunk_ids: list[str], index_name: str):
         if not chunk_ids:
             return []
         query = f"""
@@ -194,8 +187,7 @@ class VertexAIService:
         query: str,
         intent: Intent,
     ) -> str:
-        """
-        Given a user query, and an inferred intent
+        """Given a user query, and an inferred intent
         we make a similarity search to VectorSearch,
         retrieve the chunked text from bigquery and
         finaly generate an LLM response out of it
@@ -206,9 +198,7 @@ class VertexAIService:
         model = GenerativeModel(intent.ai_model)
         if intent.gcp_bucket:
             index_endpoint = INDEX_ENDPOINTS[intent.get_standard_name()]
-            match_engine_client = INDEX_ENDPOINTS_CLIENTS[
-                intent.get_standard_name()
-            ]
+            match_engine_client = INDEX_ENDPOINTS_CLIENTS[intent.get_standard_name()]
             similarity_results = self.vector_search_query(
                 index_endpoint,
                 match_engine_client,
@@ -226,13 +216,11 @@ class VertexAIService:
                     query,
                     intent.ai_temperature,
                 )
-            else:
-                return self.generate_out_of_context_response(model, query)
-        else:
-            return self.generate_llm_response(
-                model,
-                intent.prompt,
-                [],
-                query,
-                1,
-            )
+            return self.generate_out_of_context_response(model, query)
+        return self.generate_llm_response(
+            model,
+            intent.prompt,
+            [],
+            query,
+            1,
+        )

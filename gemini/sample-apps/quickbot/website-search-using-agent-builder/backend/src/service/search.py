@@ -12,22 +12,18 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""
-Service layer for interacting with the Google Cloud Discovery Engine Search API.
+"""Service layer for interacting with the Google Cloud Discovery Engine Search API.
 
 This module provides the SearchService class, which encapsulates the logic for
-constructing search requests, executing them against a configured 
+constructing search requests, executing them against a configured
 Discovery Engine, and processing the results into a standardized format.
 """
 
-from typing import List
 from google.cloud.discoveryengine_v1 import SearchRequest, SearchServiceClient
 from src.model.search import SearchApplication, SearchResult
 
 CONTENT_SEARCH_SPEC = SearchRequest.ContentSearchSpec(
-    snippet_spec=SearchRequest.ContentSearchSpec.SnippetSpec(
-        return_snippet=True
-    ),
+    snippet_spec=SearchRequest.ContentSearchSpec.SnippetSpec(return_snippet=True),
     extractive_content_spec=SearchRequest.ContentSearchSpec.ExtractiveContentSpec(
         max_extractive_answer_count=1
     ),
@@ -41,8 +37,7 @@ SPELL_CORRECTION_SPEC = SearchRequest.SpellCorrectionSpec(
 
 
 class SearchService:
-    """
-    Handles search operations using Google Cloud Discovery Engine.
+    """Handles search operations using Google Cloud Discovery Engine.
 
     This service takes a SearchApplication configuration, initializes the
     necessary Discovery Engine client, and provides a method to perform
@@ -50,8 +45,7 @@ class SearchService:
     """
 
     def __init__(self, search_application: SearchApplication):
-        """
-        Initializes the SearchService.
+        """Initializes the SearchService.
 
         Sets up the Discovery Engine SearchServiceClient with appropriate
         client options based on the region specified in the search_application.
@@ -68,9 +62,8 @@ class SearchService:
         )
         self.serving_config = search_application.get_serving_config()
 
-    def search(self, term: str) -> List[SearchResult]:
-        """
-        Performs a search query against the configured Discovery Engine.
+    def search(self, term: str) -> list[SearchResult]:
+        """Performs a search query against the configured Discovery Engine.
 
         Constructs a SearchRequest with the provided search term and predefined
         configs for content search, query expansion and spell correction.
@@ -104,10 +97,7 @@ class SearchService:
         for r in data.results:
             document = r.document
             derived_data = document.derived_struct_data
-            if (
-                derived_data.get("pagemap").get("metatags")[0].get("og:locale")
-                != "en"
-            ):
+            if derived_data.get("pagemap").get("metatags")[0].get("og:locale") != "en":
                 continue
 
             # Extract snippet safely
@@ -125,9 +115,7 @@ class SearchService:
                 snippet=snippet_text,
                 link=derived_data.get("link"),
                 formatted_url=derived_data.get("formattedUrl"),
-                img=derived_data.get("pagemap")
-                .get("cse_thumbnail")[0]
-                .get("src"),
+                img=derived_data.get("pagemap").get("cse_thumbnail")[0].get("src"),
                 displayLink=derived_data.get("displayLink"),
             )
             results.append(mapped_result)

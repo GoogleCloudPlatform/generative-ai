@@ -13,11 +13,12 @@
 # limitations under the License.
 
 from uuid import uuid4
+
 from fastapi import APIRouter, BackgroundTasks, Response
-from src.model.chats import CreateChatRequest, Chat
+from src.model.chats import Chat, CreateChatRequest
+from src.service.chats import ChatsService
 from src.service.intent import IntentService
 from src.service.intent_matching import IntentMatchingService
-from src.service.chats import ChatsService
 from src.service.vertex_ai import VertexAIService
 
 router = APIRouter(

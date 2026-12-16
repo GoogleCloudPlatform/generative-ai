@@ -14,12 +14,10 @@
 
 import asyncio
 import base64
-from typing import List
 
 import google.auth
 from google import genai
 from google.genai import types
-
 from src.model.search import (
     CustomImageResult,
     ImageGenerationResult,
@@ -36,7 +34,7 @@ class ImagenSearchService:
         aspect_ratio: str,
         number_of_images: int,
         image_style: str,
-    ) -> List[ImageGenerationResult]:
+    ) -> list[ImageGenerationResult]:
         try:
             prompt_imagen = f"Make the image with a style '{image_style}'. The user prompt is: {term}"
             print(
@@ -85,17 +83,13 @@ class ImagenSearchService:
         term: str,
         number_of_images: int,
         image_style: str,
-    ) -> List[ImageGenerationResult]:
-        response_gemini: List[ImageGenerationResult] = []
+    ) -> list[ImageGenerationResult]:
+        response_gemini: list[ImageGenerationResult] = []
         try:
             gemini_prompt_text = f"Create an image with a style '{image_style}' based on this user prompt: {term}"
-            print(
-                f"Calling Gemini model for '{term}' with style '{image_style}'"
-            )
+            print(f"Calling Gemini model for '{term}' with style '{image_style}'")
 
-            for i in range(
-                number_of_images
-            ):  # Loop as many times as images wanted
+            for i in range(number_of_images):  # Loop as many times as images wanted
                 # Run the synchronous SDK call in a separate thread
                 gemini_api_response = await asyncio.to_thread(
                     client.models.generate_content,
@@ -118,9 +112,7 @@ class ImagenSearchService:
                             generated_text_for_prompt = ""
                             for p_text in candidate.content.parts:
                                 if p_text.text is not None:
-                                    generated_text_for_prompt += (
-                                        p_text.text + " "
-                                    )
+                                    generated_text_for_prompt += p_text.text + " "
 
                             finish_reason_str = (
                                 candidate.finish_reason.name
@@ -134,13 +126,9 @@ class ImagenSearchService:
                                 block_reason = (
                                     gemini_api_response.prompt_feedback.block_reason
                                 )
-                                block_reason_message = (
-                                    gemini_api_response.prompt_feedback.block_reason_message
-                                )
+                                block_reason_message = gemini_api_response.prompt_feedback.block_reason_message
                                 finish_reason_str = block_reason_message or (
-                                    block_reason.name
-                                    if block_reason
-                                    else "Blocked"
+                                    block_reason.name if block_reason else "Blocked"
                                 )
 
                             response_gemini.append(
@@ -177,9 +165,7 @@ class ImagenSearchService:
         _, PROJECT_ID = google.auth.default()
         LOCATION = "us-central1"
 
-        client = genai.Client(
-            vertexai=True, project=PROJECT_ID, location=LOCATION
-        )
+        client = genai.Client(vertexai=True, project=PROJECT_ID, location=LOCATION)
         print("Async generate_images method called! Init parallel generation.")
 
         # Create a list of coroutines for Imagen generation
@@ -217,12 +203,10 @@ class ImagenSearchService:
         # Run tasks concurrently and gather results
         # return_exceptions=True allows us to get results even if one task fails
         all_tasks_to_gather = [*imagen_coroutines, gemini_coroutine]
-        results = await asyncio.gather(
-            *all_tasks_to_gather, return_exceptions=True
-        )
+        results = await asyncio.gather(*all_tasks_to_gather, return_exceptions=True)
 
-        response_imagen: List[ImageGenerationResult] = []
-        response_gemini: List[ImageGenerationResult] = []
+        response_imagen: list[ImageGenerationResult] = []
+        response_gemini: list[ImageGenerationResult] = []
 
         num_imagen_tasks = len(imagen_coroutines)
 
@@ -239,9 +223,7 @@ class ImagenSearchService:
         if gemini_result_index < len(results):
             gemini_task_result = results[gemini_result_index]
             if isinstance(gemini_task_result, Exception):
-                print(
-                    f"Exception in Gemini generation task: {gemini_task_result}"
-                )
+                print(f"Exception in Gemini generation task: {gemini_task_result}")
             elif gemini_task_result is not None:
                 response_gemini = gemini_task_result
         else:

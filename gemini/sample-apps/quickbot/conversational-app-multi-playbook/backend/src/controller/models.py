@@ -13,7 +13,6 @@
 # limitations under the License.
 
 from fastapi import APIRouter
-
 from src.service.models import ModelService
 
 router = APIRouter(

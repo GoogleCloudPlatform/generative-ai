@@ -21,28 +21,31 @@ Project ID.
 """
 
 from dataclasses import dataclass
-from typing import List, Optional
-from pydantic import BaseModel
-from google.cloud.bigquery import SchemaField, Row
-from google.api_core.client_options import ClientOptions
+
 import google.auth
+from google.api_core.client_options import ClientOptions
+from google.cloud.bigquery import Row, SchemaField
+from pydantic import BaseModel
 
 _, PROJECT_ID = google.auth.default()
 
 
 class CreateSearchRequest(BaseModel):
     """Request model for initiating a search."""
+
     term: str
 
 
 class SearchApplication(BaseModel):
     """Represents the configuration for a Discovery Engine
-    Search Application."""
+    Search Application.
+    """
+
     engine_id: str
     region: str
 
     @classmethod
-    def __schema__(cls) -> List[SchemaField]:
+    def __schema__(cls) -> list[SchemaField]:
         """Defines the BigQuery schema for storing SearchApplication data."""
         return [
             SchemaField("engine_id", "STRING", mode="REQUIRED"),
@@ -50,7 +53,7 @@ class SearchApplication(BaseModel):
         ]
 
     @classmethod
-    def from_row(cls, row: Row) -> 'SearchApplication':
+    def from_row(cls, row: Row) -> "SearchApplication":
         """Creates a SearchApplication instance from a BigQuery Row object.
 
         Args:
@@ -69,7 +72,7 @@ class SearchApplication(BaseModel):
             "region": self.region,
         }
 
-    def get_client_options(self) -> Optional[ClientOptions]:
+    def get_client_options(self) -> ClientOptions | None:
         """Generates API client options based on the application's region.
 
         Returns:
@@ -77,9 +80,7 @@ class SearchApplication(BaseModel):
             the region is 'global'.
         """
         return (
-            ClientOptions(
-                api_endpoint=f"{self.region}-discoveryengine.googleapis.com"
-            )
+            ClientOptions(api_endpoint=f"{self.region}-discoveryengine.googleapis.com")
             if self.region != "global"
             else None
         )
@@ -95,8 +96,10 @@ class SearchApplication(BaseModel):
         serving_config += "/servingConfigs/default_config"
         return serving_config
 
+
 class Engine(BaseModel):
     """Represents a discovered Discovery Engine instance."""
+
     name: str
     engine_id: str
     region: str
@@ -105,15 +108,17 @@ class Engine(BaseModel):
 @dataclass
 class SearchResult:
     """Represents a single document result from a search query."""
+
     document_id: str
     title: str
     snippet: str
-    link: Optional[str] = None
-    content: Optional[str] = None
+    link: str | None = None
+    content: str | None = None
 
 
 @dataclass
 class SearchResultsWithSummary:
     """Represents the complete results of a search, including a summary."""
-    results: List[SearchResult]
-    summary: Optional[str] = None
+
+    results: list[SearchResult]
+    summary: str | None = None
