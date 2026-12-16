@@ -30,8 +30,6 @@ Once connected to Cloud Shell, you should see that you are already authenticated
 
 Run the following command in Cloud Shell to confirm that you are authenticated:
 
-Once connected to Cloud Shell, you should see that you are already authenticated and that the project is already set to your `PROJECT_ID``.
-
 ```bash
 gcloud auth list
 ```
