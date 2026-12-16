@@ -25,7 +25,7 @@ import (
 )
 
 func TestRenderBanner(t *testing.T) {
-	model, backend, project, location := "gemini-3.7-flash", "enterprise", "test-project", "global"
+	model, backend, project, location := "gemini-4-hydrogen", "enterprise", "test-project", "global"
 	out := RenderBanner(model, backend, project, location)
 	if !strings.Contains(out, model) {
 		t.Errorf("RenderBanner(%q, %q, %q, %q) output missing model ID %q; output:\n%s", model, backend, project, location, model, out)
@@ -152,7 +152,7 @@ func TestRenderBadges(t *testing.T) {
 func TestRenderMultiModelTable(t *testing.T) {
 	results := []runner.ModelBenchmarkResult{
 		{
-			ModelID:  "gemini-3.6-flash",
+			ModelID:  "gemini-3.5-flash",
 			Duration: 25 * time.Second,
 			Result: &runner.Result{
 				Usage: &genai.GenerateContentResponseUsageMetadata{
@@ -164,7 +164,7 @@ func TestRenderMultiModelTable(t *testing.T) {
 			},
 		},
 		{
-			ModelID:  "gemini-3.7-flash",
+			ModelID:  "gemini-4-hydrogen",
 			Duration: 22 * time.Second,
 			Result: &runner.Result{
 				Usage: &genai.GenerateContentResponseUsageMetadata{
@@ -190,7 +190,7 @@ func TestRenderMultiModelTable(t *testing.T) {
 	}
 
 	out := RenderMultiModelTable(results)
-	if !strings.Contains(out, "gemini-3.6-flash") || !strings.Contains(out, "gemini-3.8-flash") {
+	if !strings.Contains(out, "gemini-3.5-flash") || !strings.Contains(out, "gemini-3.8-flash") {
 		t.Errorf("RenderMultiModelTable(results) output missing model headers; output:\n%s", out)
 	}
 	if !strings.Contains(out, "7800") {

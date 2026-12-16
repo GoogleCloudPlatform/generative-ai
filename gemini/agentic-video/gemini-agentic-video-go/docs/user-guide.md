@@ -306,7 +306,7 @@ gemini-agentic-video-go [command] [flags]
 ```
 
 ### Global Flags
-- `-m, --model string`: Model ID (default `"gemini-3.7-flash"`; supports `"gemini-4-argon"`, `"gemini-3.8-flash"`, `"gemini-3.7-flash"`, `"gemini-3.6-flash"`, `"gemini-3.5-flash-lite"`).
+- `-m, --model string`: Model ID (default `"gemini-4-hydrogen"`; supports `"gemini-4-argon"`, `"gemini-3.8-flash"`, `"gemini-4-hydrogen"`, `"gemini-3.5-flash-lite"`).
 - `-p, --project string`: Google Cloud project ID (defaults to `GOOGLE_CLOUD_PROJECT` or active `gcloud` config).
 - `-l, --location string`: Location / region (defaults to `GOOGLE_CLOUD_LOCATION` or `"global"`).
 - `-b, --backend string`: Backend: `"enterprise"` (default), `"vertex"`, or `"gemini"` (API key).
@@ -413,7 +413,7 @@ func main() {
 	}
 
 	// 5. Generate content
-	resp, err := client.Models.GenerateContent(ctx, "gemini-3.7-flash", contents, genConfig)
+	resp, err := client.Models.GenerateContent(ctx, "gemini-4-hydrogen", contents, genConfig)
 	if err != nil {
 		panic(err)
 	}
