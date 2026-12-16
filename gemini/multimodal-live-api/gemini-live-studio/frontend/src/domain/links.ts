@@ -17,4 +17,4 @@
  * the gemini-live-studio directory is merged there.
  */
 export const SOURCE_REPO_URL =
-  'https://github.com/GoogleCloudPlatform/generative-ai/tree/main/gemini/multimodal-live-api';
+  'https://github.com/GoogleCloudPlatform/generative-ai/tree/main/gemini/multimodal-live-api/gemini-live-studio';
