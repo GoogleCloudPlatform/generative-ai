@@ -13,9 +13,9 @@
 # limitations under the License.
 
 from fastapi import APIRouter, HTTPException
+from src.model.event import IntentCreateEvent
 from src.model.http_status import BadRequest
 from src.model.intent import CreateIntentRequest, Intent
-from src.model.event import IntentCreateEvent
 from src.repository.task import TaskRepository
 from src.service.index_endpoint import IndexEndpointService
 from src.service.intent import IntentService
@@ -82,12 +82,9 @@ async def delete_intent(intent_name: str):
     intent = service.get(intent_name)
     if intent.gcp_bucket:
         index_endpoint_service = IndexEndpointService()
-        endpoint = index_endpoint_service.get_endpoint(
-            intent.get_standard_name()
-        )
+        endpoint = index_endpoint_service.get_endpoint(intent.get_standard_name())
         index_endpoint_service.delete_endpoint(endpoint)
     service.delete(intent_name)
-    return
 
 
 @router.put("/{intent_name}")

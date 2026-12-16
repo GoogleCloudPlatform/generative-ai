@@ -41,7 +41,7 @@ SERVICE_ACCOUNT_EMAIL = getenv("SERVICE_ACCOUNT_EMAIL")
 
 
 def get_project_id():
-    """Retrieves the default Google Cloud project ID using 
+    """Retrieves the default Google Cloud project ID using
     application default credentials.
 
     Returns:
@@ -132,9 +132,7 @@ class TaskRepository:
                 },
             }
         }
-        response = self.client.create_task(
-            request={"parent": parent, "task": task}
-        )
+        response = self.client.create_task(request={"parent": parent, "task": task})
 
         print(f"Created task {response.name}")
         return response

@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from typing import List
+
 from google.cloud.aiplatform import MatchingEngineIndexEndpoint
 from src.repository.big_query import BigQueryRepository
 from src.service.vertex_ai import EMBEDDINGS_MODEL
@@ -29,7 +29,6 @@ INDEX_NEIGHBORS_COUNT = 150
 
 
 class IndexEndpointService:
-
     def __init__(self):
         self.bq_repository = BigQueryRepository()
 
@@ -40,10 +39,9 @@ class IndexEndpointService:
 
         if index_endpoints:
             return index_endpoints[0]
-        else:
-            raise Exception(
-                f"Matching Engine Index Endpoint with name {name} doesn't exist"
-            )
+        raise Exception(
+            f"Matching Engine Index Endpoint with name {name} doesn't exist"
+        )
 
     def create_endpoint(self, name: str) -> MatchingEngineIndexEndpoint:
         return MatchingEngineIndexEndpoint.create(
@@ -57,7 +55,7 @@ class IndexEndpointService:
     ) -> MatchingEngineIndexEndpoint:
         MatchingEngineIndexEndpoint.delete(endpoint, force=True)
 
-    def create_embeddings(self, chunk: str) -> List[float]:
+    def create_embeddings(self, chunk: str) -> list[float]:
         return EMBEDDINGS_MODEL.embed_query(chunk)
 
     def endpoint_has_deployed_indexes(self, name: str) -> bool:

@@ -12,39 +12,27 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from typing import Annotated, List, Literal, Optional, Union
+from typing import Annotated, Literal
 
 from fastapi import Query
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic.alias_generators import to_camel
 
-
 # Create a Literal type from the list of valid models
-GenerationModelOptionalLiteral = Union[
-    Literal["imagen-4.0-ultra-generate-exp-05-20"],
-    Literal["imagen-3.0-generate-001"],
-    Literal["imagen-3.0-fast-generate-001"],
-    Literal["imagen-3.0-generate-002"],
-    Literal["imagegeneration@006"],
-    Literal["imagegeneration@005"],
-    Literal["imagegeneration@002"],
+GenerationModelOptionalLiteral = Literal[
+    "imagen-4.0-ultra-generate-exp-05-20",
+    "imagen-3.0-generate-001",
+    "imagen-3.0-fast-generate-001",
+    "imagen-3.0-generate-002",
+    "imagegeneration@006",
+    "imagegeneration@005",
+    "imagegeneration@002",
 ]
 
-AspectRatioLiteral = Union[
-    Literal["1:1"],
-    Literal["9:16"],
-    Literal["16:9"],
-    Literal["3:4"],
-    Literal["4:3"],
-]
+AspectRatioLiteral = Literal["1:1", "9:16", "16:9", "3:4", "4:3"]
 
-ImageStyleLiteral = Union[
-    Literal["Modern"],
-    Literal["Realistic"],
-    Literal["Vintage"],
-    Literal["Monochrome"],
-    Literal["Fantasy"],
-    Literal["Sketch"],
+ImageStyleLiteral = Literal[
+    "Modern", "Realistic", "Vintage", "Monochrome", "Fantasy", "Sketch"
 ]
 
 
@@ -61,21 +49,21 @@ class CreateSearchRequest(BaseSchema):
         description="Prompt term to be passed to the model"
     )
     generation_model: Annotated[
-        Optional[GenerationModelOptionalLiteral],
+        GenerationModelOptionalLiteral | None,
         Query(description="Model used for image generation"),
     ] = Field(
         description="Model used for image generation",
     )
     aspect_ratio: Annotated[
-        Optional[AspectRatioLiteral],
+        AspectRatioLiteral | None,
         Query(description="Aspect ratio of the image"),
     ] = Field(description="Aspect ratio of the image")
     number_of_images: Annotated[
-        Optional[int],
+        int | None,
         Field(ge=1, le=4, description="Number of images to generate"),
     ] = Field(description="Number of images to generate")
     image_style: Annotated[
-        Optional[ImageStyleLiteral], Query(description="Style of the image")
+        ImageStyleLiteral | None, Query(description="Style of the image")
     ] = Field(description="Style of the image")
 
     @field_validator("term")
@@ -86,17 +74,17 @@ class CreateSearchRequest(BaseSchema):
 
 
 class CustomImageResult(BaseSchema):
-    gcs_uri: Optional[str]
+    gcs_uri: str | None
     mime_type: str
     encoded_image: str
 
 
 class ImageGenerationResult(BaseSchema):
     enhanced_prompt: str
-    rai_filtered_reason: Optional[str]
+    rai_filtered_reason: str | None
     image: CustomImageResult
 
 
 class SearchResponse(BaseSchema):
-    gemini_results: List[ImageGenerationResult]
-    imagen_results: List[ImageGenerationResult]
+    gemini_results: list[ImageGenerationResult]
+    imagen_results: list[ImageGenerationResult]

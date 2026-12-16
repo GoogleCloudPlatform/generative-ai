@@ -42,7 +42,8 @@ class ModelService:
             A list of dictionaries, where each dictionary represents a model
             category ("Gemini" or "Custom") and contains a list of model names
             under the "models" key.
-            Example:
+
+        Example:
             [
                 {"name": "Gemini", "models": ["gemini-1.5-pro", ...]},
                 {"name": "Custom", "models": ["my-custom-model-1", ...]}

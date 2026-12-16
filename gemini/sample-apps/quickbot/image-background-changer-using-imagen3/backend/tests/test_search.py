@@ -21,12 +21,11 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi.testclient import TestClient
 from google.genai import types
-
 from src.controller.search import router
 from src.model.search import (
     CreateSearchRequest,
-    ImageGenerationResult,
     CustomImageResult,
+    ImageGenerationResult,
 )
 from src.service.search import ImagenSearchService
 
@@ -88,9 +87,7 @@ class TestSearchController:
                 "src.service.search.google.auth.default",
                 lambda: (None, "test_project_id"),
             )
-            m.setattr(
-                "src.service.search.google.genai.Client", mock_client_class
-            )
+            m.setattr("src.service.search.google.genai.Client", mock_client_class)
 
             search_term = "a cute cat wearing a hat"
             image_content = b"fake_png_bytes_for_testing"
@@ -112,10 +109,7 @@ class TestSearchController:
 
         for image_data in data:
             assert image_data["enhancedPrompt"] == "Mock enhanced prompt"
-            assert (
-                image_data["image"]["gcsUri"]
-                == "gs://mock_bucket/mock_image.png"
-            )
+            assert image_data["image"]["gcsUri"] == "gs://mock_bucket/mock_image.png"
             assert image_data["image"]["mimeType"] == "image/png"
             assert image_data["image"]["encodedImage"] == base64.b64encode(
                 b"mock_image_bytes"
@@ -125,9 +119,7 @@ class TestSearchController:
 class TestImagenSearchService:
     """Tests for the ImagenSearchService class."""
 
-    def test_imagen_search_service(
-        self, monkeypatch, mock_imagen_search_service
-    ):
+    def test_imagen_search_service(self, monkeypatch, mock_imagen_search_service):
 
         # Mock the google.auth.default to avoid authentication issues
         with monkeypatch.context() as m:  # use a context for clarity
@@ -138,9 +130,7 @@ class TestImagenSearchService:
                 "src.service.search.google.auth.default",
                 lambda: (None, "test_project_id"),
             )
-            m.setattr(
-                "src.service.search.google.genai.Client", mock_client_class
-            )
+            m.setattr("src.service.search.google.genai.Client", mock_client_class)
 
             search_request = CreateSearchRequest(
                 term="a dog playing fetch",
@@ -153,9 +143,7 @@ class TestImagenSearchService:
 
         assert isinstance(results, list)
         assert len(results) == 8
-        assert all(
-            isinstance(result, ImageGenerationResult) for result in results
-        )
+        assert all(isinstance(result, ImageGenerationResult) for result in results)
         mock_client_class.assert_called_once()
 
         for result in results:

@@ -42,7 +42,7 @@ class IntentCreateEvent(BaseModel):
         """Serializes the event data into a dictionary format.
 
         Useful for converting the event object into a format suitable for
-        JSON serialization, often needed for task queue payloads 
+        JSON serialization, often needed for task queue payloads
         or API responses.
 
         Returns:
