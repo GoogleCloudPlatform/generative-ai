@@ -12,9 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+
 from google.cloud.bigquery import SchemaField
 from pydantic import BaseModel
-from typing import List, Optional
 
 
 class Embedding(BaseModel):
@@ -22,10 +22,10 @@ class Embedding(BaseModel):
     text: str
     index: str
     author: str
-    timestamp: Optional[str] = None
+    timestamp: str | None = None
 
     @classmethod
-    def __schema__(cls) -> List[SchemaField]:
+    def __schema__(cls) -> list[SchemaField]:
         return [
             SchemaField("id", "STRING", mode="REQUIRED"),
             SchemaField("text", "STRING", mode="REQUIRED"),

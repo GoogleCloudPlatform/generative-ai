@@ -12,16 +12,16 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from typing import Annotated, Optional
-from fastapi import APIRouter, HTTPException, status as Status
+from typing import Annotated
 
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import status as Status
 from src.model.search import (
     CreateSearchRequest,
     GenerationModelOptionalLiteral,
     SearchResponse,
 )
 from src.service.search import ImagenSearchService
-from fastapi import Form, File, UploadFile
 
 router = APIRouter(
     prefix="/api/search",
@@ -35,17 +35,17 @@ ALLOWED_IMAGE_TYPES = ["image/jpg", "image/jpeg", "image/png", "image/webp"]
 @router.post("", response_model=SearchResponse)
 async def search(
     userImage: Annotated[UploadFile, File()],
-    term: Annotated[Optional[str], Form(min_length=10, max_length=200)],
+    term: Annotated[str | None, Form(min_length=10, max_length=200)],
     generationModel: Annotated[
-        Optional[GenerationModelOptionalLiteral],
+        GenerationModelOptionalLiteral | None,
         Form(description="Model used for image edition"),
     ],
     numberOfImages: Annotated[
-        Optional[int],
+        int | None,
         Form(ge=1, le=4, description="Number of images to generate"),
     ],
     maskDistilation: Annotated[
-        Optional[float],
+        float | None,
         Form(
             ge=0,
             le=1,
@@ -85,9 +85,7 @@ async def search(
     except Exception as e:
         raise HTTPException(
             status_code=(
-                e.code
-                if hasattr(e, "code")
-                else Status.HTTP_500_INTERNAL_SERVER_ERROR
+                e.code if hasattr(e, "code") else Status.HTTP_500_INTERNAL_SERVER_ERROR
             ),
             detail=str(e.message) if hasattr(e, "message") else str(e),
         )

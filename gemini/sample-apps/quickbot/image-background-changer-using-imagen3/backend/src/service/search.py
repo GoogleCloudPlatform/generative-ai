@@ -14,23 +14,24 @@
 
 import asyncio  # Added for parallel execution
 import base64
-from typing import List, Optional
 from io import BytesIO
 
 import google.auth
+from PIL import Image as PilImage  # Import PIL Image and alias, Gemini uses it
 from google import genai
 from google.genai import types
 from google.genai.types import (
-    RawReferenceImage,
-    EditImageConfig,
-    MaskReferenceImage,
-    MaskReferenceConfig,
-    Image as GenaiImage,  # Keep this alias for Imagen 3 needs this
     Blob as GenaiBlob,  # Added for type checking in Gemini response
 )
-from PIL import Image as PilImage  # Import PIL Image and alias, Gemini uses it
-
-
+from google.genai.types import (
+    EditImageConfig,
+    MaskReferenceConfig,
+    MaskReferenceImage,
+    RawReferenceImage,
+)
+from google.genai.types import (
+    Image as GenaiImage,  # Keep this alias for Imagen 3 needs this
+)
 from src.model.search import (
     CreateSearchRequest,
     CustomImageResult,
@@ -103,7 +104,7 @@ class ImagenSearchService:
             print(f"Error opening image for Gemini task: {e}")
             return ImageGenerationResult(
                 enhanced_prompt=prompt,
-                rai_filtered_reason=f"Image Processing Error: {str(e)}",
+                rai_filtered_reason=f"Image Processing Error: {e!s}",
                 image=None,
             )
 
@@ -144,18 +145,14 @@ class ImagenSearchService:
 
             for candidate in gemini_response_object.candidates:
                 if not (candidate.content and candidate.content.parts):
-                    print(
-                        "DEBUG: Gemini response candidate had no content parts."
-                    )
+                    print("DEBUG: Gemini response candidate had no content parts.")
                     continue
 
-                image_part_data: Optional[GenaiBlob] = None
+                image_part_data: GenaiBlob | None = None
                 enhanced_prompt_text = prompt
 
                 text_parts = [
-                    p.text
-                    for p in candidate.content.parts
-                    if p.text is not None
+                    p.text for p in candidate.content.parts if p.text is not None
                 ]
                 if text_parts:
                     enhanced_prompt_text = text_parts[0]
@@ -172,9 +169,7 @@ class ImagenSearchService:
                 if image_part_data:
                     mime_type = image_part_data.mime_type
                     image_bytes_data = image_part_data.data
-                    encoded_image = base64.b64encode(image_bytes_data).decode(
-                        "utf-8"
-                    )
+                    encoded_image = base64.b64encode(image_bytes_data).decode("utf-8")
 
                     return ImageGenerationResult(
                         enhanced_prompt=enhanced_prompt_text,
@@ -189,10 +184,9 @@ class ImagenSearchService:
                             encoded_image=encoded_image,
                         ),
                     )
-                else:
-                    print(
-                        f"DEBUG: Gemini candidate did not yield a usable image. Finish reason: {candidate.finish_reason}"
-                    )
+                print(
+                    f"DEBUG: Gemini candidate did not yield a usable image. Finish reason: {candidate.finish_reason}"
+                )
 
             return ImageGenerationResult(
                 enhanced_prompt=prompt,
@@ -202,12 +196,10 @@ class ImagenSearchService:
 
         except Exception as e:
             # Catch specific exceptions from the SDK if possible, or broader ones
-            print(
-                f"Error during Gemini API call for prompt '{prompt[:50]}...': {e}"
-            )
+            print(f"Error during Gemini API call for prompt '{prompt[:50]}...': {e}")
             return ImageGenerationResult(
                 enhanced_prompt=prompt,
-                rai_filtered_reason=f"API Error: {str(e)}",
+                rai_filtered_reason=f"API Error: {e!s}",
                 image=None,
             )
 
@@ -216,9 +208,7 @@ class ImagenSearchService:
     ) -> SearchResponse:
         _, PROJECT_ID = google.auth.default()
         LOCATION = "us-central1"
-        client = genai.Client(
-            vertexai=True, project=PROJECT_ID, location=LOCATION
-        )
+        client = genai.Client(vertexai=True, project=PROJECT_ID, location=LOCATION)
 
         prompt = f"""{searchRequest.term}"""
 
@@ -276,26 +266,22 @@ class ImagenSearchService:
         ]
 
         async def gather_gemini_results_async():
-            results = await asyncio.gather(
-                *gemini_tasks, return_exceptions=True
-            )
+            results = await asyncio.gather(*gemini_tasks, return_exceptions=True)
             processed_results = []
             for i, res in enumerate(results):
                 if isinstance(res, ImageGenerationResult):
                     processed_results.append(res)
                 elif isinstance(res, Exception):
-                    print(f"Gemini task {i+1} failed: {res}")
+                    print(f"Gemini task {i + 1} failed: {res}")
                     processed_results.append(
                         ImageGenerationResult(
                             enhanced_prompt=prompt,
-                            rai_filtered_reason=f"Gemini Task Error: {str(res)}",
+                            rai_filtered_reason=f"Gemini Task Error: {res!s}",
                             image=None,
                         )
                     )
                 else:
-                    print(
-                        f"Gemini task {i+1} returned unexpected type: {type(res)}"
-                    )
+                    print(f"Gemini task {i + 1} returned unexpected type: {type(res)}")
                     processed_results.append(
                         ImageGenerationResult(
                             enhanced_prompt=prompt,
@@ -312,7 +298,7 @@ class ImagenSearchService:
             return_exceptions=True,
         )
 
-        response_images_entire_image: List[ImageGenerationResult] = []
+        response_images_entire_image: list[ImageGenerationResult] = []
         if isinstance(all_task_results[0], types.EditImageResponse):
             images_entire_raw = all_task_results[0]
             if images_entire_raw.generated_images:
@@ -331,11 +317,9 @@ class ImagenSearchService:
                     for img in images_entire_raw.generated_images
                 ]
         elif isinstance(all_task_results[0], Exception):
-            print(
-                f"Imagen entire image generation failed: {all_task_results[0]}"
-            )
+            print(f"Imagen entire image generation failed: {all_task_results[0]}")
 
-        response_images_just_background: List[ImageGenerationResult] = []
+        response_images_just_background: list[ImageGenerationResult] = []
         if isinstance(all_task_results[1], types.EditImageResponse):
             images_background_raw = all_task_results[1]
             if images_background_raw.generated_images:
@@ -354,22 +338,16 @@ class ImagenSearchService:
                     for img in images_background_raw.generated_images
                 ]
         elif isinstance(all_task_results[1], Exception):
-            print(
-                f"Imagen background swap generation failed: {all_task_results[1]}"
-            )
+            print(f"Imagen background swap generation failed: {all_task_results[1]}")
 
-        gemini_generated_results_list: List[ImageGenerationResult] = []
+        gemini_generated_results_list: list[ImageGenerationResult] = []
         if isinstance(all_task_results[2], list):
             gemini_generated_results_list = all_task_results[2]
         elif isinstance(all_task_results[2], Exception):
-            print(
-                f"Gathering Gemini results task itself failed: {all_task_results[2]}"
-            )
+            print(f"Gathering Gemini results task itself failed: {all_task_results[2]}")
 
         valid_gemini_results = [
-            res
-            for res in gemini_generated_results_list
-            if res.image is not None
+            res for res in gemini_generated_results_list if res.image is not None
         ]
         response_gemini_results = valid_gemini_results[:num_images_to_generate]
 

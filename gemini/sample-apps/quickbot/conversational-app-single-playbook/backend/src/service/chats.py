@@ -20,11 +20,12 @@ It interacts primarily with the BigQuery repository.
 """
 
 import datetime
-from src.repository.big_query import (
-    BigQueryRepository,
-    CHATS_TABLE,
-)
+
 from src.model.chats import Chat
+from src.repository.big_query import (
+    CHATS_TABLE,
+    BigQueryRepository,
+)
 
 
 class ChatsService:
@@ -53,7 +54,11 @@ class ChatsService:
         # Prepare values as a tuple, matching the order of schema_fields
         # If chat.timestamp is None, we'll insert the current UTC time.
         # BigQueryRepository will handle the Python datetime object.
-        timestamp_value = chat.timestamp if chat.timestamp else datetime.datetime.now(datetime.timezone.utc)
+        timestamp_value = (
+            chat.timestamp
+            if chat.timestamp
+            else datetime.datetime.now(datetime.timezone.utc)
+        )
 
         # Ensure the order here matches the order in Chat.__schema__
         values_tuple = (
@@ -62,7 +67,7 @@ class ChatsService:
             chat.answer,
             chat.intent,
             chat.suggested_questions,
-            timestamp_value
+            timestamp_value,
         )
 
         self.repository.insert_row(CHATS_TABLE, column_names, values_tuple)

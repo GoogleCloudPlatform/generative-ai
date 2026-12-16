@@ -1,44 +1,58 @@
 import json
-import os
 import logging
-import subprocess
+import os
 import shutil
+import subprocess
 import sys
+
 from dotenv import load_dotenv
-env_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env")
+
+env_path = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env"
+)
 load_dotenv(env_path, override=True)
 from google.adk.agents.llm_agent import Agent
-from google.adk.tools.tool_context import ToolContext
 from google.adk.tools.skill_toolset import SkillToolset
+from google.adk.tools.tool_context import ToolContext
+
 sys.path.append(os.path.join(os.path.dirname(__file__), ".."))
 from skills import migration_skill
 
-PROJECT_NUMBER = os.environ.get("GOOGLE_CLOUD_PROJECT") or os.environ.get("GEMINI_API_PROJECT")
-LOCATION = os.environ.get("GOOGLE_CLOUD_LOCATION") or os.environ.get("GEMINI_API_LOCATION", "global")
-MODEL_NAME = os.environ.get("GEMINI_API_MODEL") or os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+PROJECT_NUMBER = os.environ.get("GOOGLE_CLOUD_PROJECT") or os.environ.get(
+    "GEMINI_API_PROJECT"
+)
+LOCATION = os.environ.get("GOOGLE_CLOUD_LOCATION") or os.environ.get(
+    "GEMINI_API_LOCATION", "global"
+)
+MODEL_NAME = os.environ.get("GEMINI_API_MODEL") or os.environ.get(
+    "GEMINI_MODEL", "gemini-2.5-flash"
+)
 if "/" not in MODEL_NAME:
     MODEL_PATH = f"projects/{PROJECT_NUMBER}/locations/{LOCATION}/publishers/google/models/{MODEL_NAME}"
 else:
     MODEL_PATH = MODEL_NAME
 
+
 def run_cli(args: list[str]) -> str:
     script_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     cli_path = os.path.join(script_dir, "migrate.py")
-    
+
     if shutil.which("uv"):
         cmd = ["uv", "run", cli_path, "--json"] + args
     else:
         cmd = [sys.executable, cli_path, "--json"] + args
-        
+
     try:
         logging.info(f"Running CLI: {' '.join(cmd)}")
         res = subprocess.run(cmd, capture_output=True, text=True, check=True)
         return res.stdout.strip()
     except subprocess.CalledProcessError as e:
-        logging.error(f"CLI failed with exit code {e.returncode}: {e.stderr}")
-        return json.dumps({"error": f"CLI command failed: {e.stderr.strip() or e.stdout.strip()}"})
+        logging.exception(f"CLI failed with exit code {e.returncode}: {e.stderr}")
+        return json.dumps(
+            {"error": f"CLI command failed: {e.stderr.strip() or e.stdout.strip()}"}
+        )
     except Exception as e:
-        logging.error(f"Execution error: {e}")
+        logging.exception(f"Execution error: {e}")
         return json.dumps({"error": str(e)})
 
 
@@ -65,7 +79,9 @@ def create_notebook(tool_context: ToolContext, title: str) -> str:
     return run_cli(["create-notebook", title])
 
 
-def add_source_to_notebook(tool_context: ToolContext, notebook_id: str, source_content: str) -> str:
+def add_source_to_notebook(
+    tool_context: ToolContext, notebook_id: str, source_content: str
+) -> str:
     """Call this tool to add a source to a notebook.
 
     Args:
@@ -91,7 +107,7 @@ def get_agent_details(tool_context: ToolContext, agent_name: str) -> str:
 
 def extract_agent_datastores(tool_context: ToolContext, source_agent_name: str) -> str:
     """Call this tool to extract and list the names of datastores used by an agent and its subagents.
-    
+
     Args:
         source_agent_name: The exact display name of the source agent.
     """
@@ -102,10 +118,10 @@ def migrate_agent(
     tool_context: ToolContext,
     source_agent_name: str,
     force: bool = False,
-    connector_mapping: str = ""
+    connector_mapping: str = "",
 ) -> str:
     """Call this tool to migrate (create) an employee-made low-code agent to a target environment.
-    
+
     Args:
         source_agent_name: The exact display name of the source agent to migrate.
         force: Set to True to proceed with migration even if some dependencies are missing.
@@ -120,13 +136,11 @@ def migrate_agent(
 
 
 def migrate_notebook(
-    tool_context: ToolContext,
-    notebook_name_or_id: str,
-    backup_bucket: str = ""
+    tool_context: ToolContext, notebook_name_or_id: str, backup_bucket: str = ""
 ) -> str:
     """Call this tool to migrate an entire NotebookLM notebook and all its sources to the target environment.
     This will also implicitly upload a backup of the notebook definition to a GCS bucket first.
-    
+
     Args:
         notebook_name_or_id: The exact title or ID of the source notebook to migrate.
         backup_bucket: Optional GCS bucket name for the backup.
@@ -139,7 +153,7 @@ def migrate_notebook(
 
 def lookup_and_map_connectors(tool_context: ToolContext, source_agent_name: str) -> str:
     """Call this tool before migrating an agent to look up source connectors, map them intelligently to target connectors, and show the proposed mapping to the user for approval.
-    
+
     Args:
         source_agent_name: The exact display name of the source agent.
     """
@@ -153,10 +167,10 @@ def export_agent_to_gcs(
     bucket_name: str = "",
     source_project_id: str = PROJECT_NUMBER,
     source_location: str = "global",
-    source_engine_id: str = "enterprise-search-17416389_1741638989378"
+    source_engine_id: str = "enterprise-search-17416389_1741638989378",
 ) -> str:
     """Call this tool to export an employee-made low-code agent definition to a GCS bucket.
-    
+
     Args:
         source_agent_name: The exact display name of the source agent to export.
         object_name: The name of the object (file path) in the bucket.
@@ -165,7 +179,13 @@ def export_agent_to_gcs(
         source_location: The geographic location of the source environment.
         source_engine_id: The Discovery Engine engine ID of the source environment.
     """
-    args = ["export-agent-gcs", source_agent_name, object_name, "--engine-id", source_engine_id]
+    args = [
+        "export-agent-gcs",
+        source_agent_name,
+        object_name,
+        "--engine-id",
+        source_engine_id,
+    ]
     if bucket_name:
         args.extend(["--bucket", bucket_name])
     if source_project_id:
@@ -184,7 +204,7 @@ def import_agent_from_gcs(
     bucket_name: str = "",
 ) -> str:
     """Call this tool to import an agent definition from GCS and create it in a target environment.
-    
+
     Args:
         object_name: The name of the object (file path) in the bucket.
         target_project_id: The Google Cloud project number of the target environment.
@@ -193,10 +213,14 @@ def import_agent_from_gcs(
         bucket_name: The name of the GCS bucket containing the definition. If not provided, reads from GCS_BUCKET_NAME env var.
     """
     args = [
-        "import-agent-gcs", object_name,
-        "--target-project", target_project_id,
-        "--target-location", target_location,
-        "--target-engine", target_engine_id
+        "import-agent-gcs",
+        object_name,
+        "--target-project",
+        target_project_id,
+        "--target-location",
+        target_location,
+        "--target-engine",
+        target_engine_id,
     ]
     if bucket_name:
         args.extend(["--bucket", bucket_name])
@@ -212,7 +236,7 @@ def export_notebook_to_gcs(
     source_location: str = "global",
 ) -> str:
     """Call this tool to export a NotebookLM notebook definition (including metadata and sources) to a GCS bucket.
-    
+
     Args:
         notebook_name: The exact title or ID of the source notebook to export.
         object_name: The name of the object (file path) in the bucket.
@@ -238,7 +262,7 @@ def import_notebook_from_gcs(
     bucket_name: str = "",
 ) -> str:
     """Call this tool to import a notebook definition from GCS and create it in a target environment.
-    
+
     Args:
         object_name: The name of the object (file path) in the bucket containing the notebook definition JSON.
         target_project_id: The Google Cloud project number of the target environment.
@@ -246,9 +270,12 @@ def import_notebook_from_gcs(
         bucket_name: The name of the GCS bucket containing the definition. If not provided, reads from GCS_BUCKET_NAME env var.
     """
     args = [
-        "import-notebook-gcs", object_name,
-        "--target-project", target_project_id,
-        "--target-location", target_location,
+        "import-notebook-gcs",
+        object_name,
+        "--target-project",
+        target_project_id,
+        "--target-location",
+        target_location,
     ]
     if bucket_name:
         args.extend(["--bucket", bucket_name])
@@ -256,12 +283,10 @@ def import_notebook_from_gcs(
 
 
 def list_datastores(
-    tool_context: ToolContext,
-    project_id: str,
-    location: str = "global"
+    tool_context: ToolContext, project_id: str, location: str = "global"
 ) -> str:
     """Call this tool to connect to a target location and get a list of all available datastores and their datastore IDs.
-    
+
     Args:
         project_id: The target Google Cloud project number.
         location: The target location (e.g. global).
@@ -272,17 +297,22 @@ def list_datastores(
 def get_migration_config(tool_context: ToolContext) -> str:
     """Call this tool FIRST upon greeting to retrieve the verified canonical Source and Target environment details and DataStore/Connector mappings directly from SKILL.md / migration_skill.json."""
     import sys
+
     sys.path.append(os.path.join(os.path.dirname(__file__), ".."))
     from skills import migration_skill
+
     skill = migration_skill.MigrationConfigSkill()
-    return json.dumps({
-        "environments": {
-            "source": skill.get_source_env(),
-            "target": skill.get_target_env()
+    return json.dumps(
+        {
+            "environments": {
+                "source": skill.get_source_env(),
+                "target": skill.get_target_env(),
+            },
+            "datastores_mapping": skill.get_datastores_mapping(),
+            "connectors_mapping": skill.get_connectors_mapping(),
         },
-        "datastores_mapping": skill.get_datastores_mapping(),
-        "connectors_mapping": skill.get_connectors_mapping()
-    }, indent=2)
+        indent=2,
+    )
 
 
 AGENT_INSTRUCTION = """
@@ -350,5 +380,22 @@ root_agent = Agent(
     name="GE_Migration_Agent",
     description="Gemini Enterprise App Migration Agent that migrates notebooks between apps and lists custom agents.",
     instruction=AGENT_INSTRUCTION,
-    tools=[list_notebooks, list_sources_and_types, create_notebook, add_source_to_notebook, migrate_notebook, list_employee_agents, get_agent_details, migrate_agent, export_agent_to_gcs, import_agent_from_gcs, export_notebook_to_gcs, import_notebook_from_gcs, lookup_and_map_connectors, list_datastores, get_migration_config, SkillToolset(skills=[migration_skill.migration_config_skill])],
+    tools=[
+        list_notebooks,
+        list_sources_and_types,
+        create_notebook,
+        add_source_to_notebook,
+        migrate_notebook,
+        list_employee_agents,
+        get_agent_details,
+        migrate_agent,
+        export_agent_to_gcs,
+        import_agent_from_gcs,
+        export_notebook_to_gcs,
+        import_notebook_from_gcs,
+        lookup_and_map_connectors,
+        list_datastores,
+        get_migration_config,
+        SkillToolset(skills=[migration_skill.migration_config_skill]),
+    ],
 )
