@@ -47,7 +47,7 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 
 # --- Configuration ---
 GOOGLE_PROJECT_ID = os.environ.get("GOOGLE_CLOUD_PROJECT", "")
-GOOGLE_LOCATION = os.environ.get("GOOGLE_CLOUD_LOCATION", "us-central1")
+GOOGLE_LOCATION = os.environ.get("GOOGLE_CLOUD_LOCATION", "global")
 
 if not GOOGLE_PROJECT_ID or not GOOGLE_LOCATION:
     logging.error(
@@ -284,7 +284,7 @@ async def call_gemini_flash_lite(prompt: str) -> str:
     Returns:
         The text response from the Gemini model.
     """
-    model_name = "gemini-2.0-flash-lite-001"
+    model_name = "gemini-3.5-flash-lite"
     return await call_gemini_model(model_name, prompt)
 
 
@@ -303,7 +303,7 @@ async def call_gemini_flash(prompt: str) -> str:
     Returns:
         The text response from the Gemini model.
     """
-    model_name = "gemini-2.0-flash"
+    model_name = "gemini-4-hydrogen"
     return await call_gemini_model(model_name, prompt)
 
 
@@ -323,7 +323,7 @@ async def call_gemini_pro(prompt: str) -> str:
     Returns:
         The text response from the Gemini model.
     """
-    model_name = "gemini-2.5-pro-exp-03-25"
+    model_name = "gemini-4-neon"
     return await call_gemini_model(model_name, prompt)
 
 
