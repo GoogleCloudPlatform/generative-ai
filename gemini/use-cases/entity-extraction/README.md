@@ -216,7 +216,7 @@ fields to extract. To add a new document type or field, simply add new key-value
 "your_config_id": {
     "document_name": "A descriptive name for your document type",
     "document_mime_type": "application/pdf",
-    "model": "gemini-2.5-flash",
+    "model": "gemini-3.8-flash",
     "fields": {
         "field_key_1": "Description of what to extract for this field",
         "field_key_2": "Another field description"
@@ -239,7 +239,7 @@ The model will use the descriptions to classify the document.
 ```json
 "classification_config": {
     "document_mime_type": "application/pdf",
-    "model": "gemini-2.5-flash",
+    "model": "gemini-3.8-flash",
     "classes": {
         "class_name_1": "Description of the first document class",
         "class_name_2": "Description of the second document class"
