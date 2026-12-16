@@ -12,22 +12,21 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from typing import List
-from google.cloud.storage import Client, Blob
+from google.cloud.storage import Client
 
-BASE_BUCKET="quick-bot"
-EMBEDDINGS_FILE="embeddings.json"
-EMBEDDINGS_FOLDER="embeddings"
+BASE_BUCKET = "quick-bot"
+EMBEDDINGS_FILE = "embeddings.json"
+EMBEDDINGS_FOLDER = "embeddings"
 
-CONTENT_TYPE="text/plain"
+CONTENT_TYPE = "text/plain"
+
 
 class CloudStorageRepository:
-
     def __init__(self, project_id: str):
         self.client = Client()
         self.bucket_name = f"{BASE_BUCKET}-{project_id}"
         self.bucket = self.client.bucket(self.bucket_name)
-    
+
     def create(self, resource_name: str, content: str):
         new_blob = self.bucket.blob(resource_name)
         new_blob.content_type = CONTENT_TYPE

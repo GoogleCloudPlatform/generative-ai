@@ -16,19 +16,19 @@
 # limitations under the License.
 
 import asyncio
-from collections import defaultdict
 import logging
 import os
 import random
 import time
-from typing import Any, Dict, Final
+from collections import defaultdict
+from typing import Any, Final
 
+import uvicorn
 from agent import SwotAgentDeps, SwotAnalysis, run_agent
 from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
-import uvicorn
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -51,8 +51,8 @@ if SECRET_KEY == DEFAULT_DEV_KEY:
 
 # Store running tasks and status messages
 running_tasks = set()
-status_store: Dict[str, list] = defaultdict(list)
-result_store: Dict[str, Any] = {}
+status_store: dict[str, list] = defaultdict(list)
+result_store: dict[str, Any] = {}
 
 app = FastAPI()
 app.add_middleware(
@@ -159,15 +159,14 @@ async def run_agent_with_progress(session_id: str, url: str) -> None:
             logging.info(f"Successfully analyzed URL: {url}")
             result_store[session_id] = result
 
-    except Exception as e:  # noqa: W0718
-        logging.error(f"An unexpected error occurred: {e}")
+    except Exception as e:
+        logging.exception(f"An unexpected error occurred: {e}")
         await update_status(session_id, f"Unexpected error: {e}")
         raise
 
 
 def emulate_tool_completion(session_id: str, message: str) -> None:
     """Pydantic AI doesn't provide a post-processing hook, so we need to emulate one."""
-
     # Sleep a random amount of time between 0 and 5 seconds
     time.sleep(random.randint(0, 5))
     status_store[session_id].append(message)
