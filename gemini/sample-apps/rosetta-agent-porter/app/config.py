@@ -52,7 +52,7 @@ from google.genai import types  # noqa: E402
 
 # --- Model ------------------------------------------------------------------
 # The one model that runs the whole pipeline.
-MODEL_ID = os.getenv("ROSETTA_MODEL", "gemini-3.7-flash")
+MODEL_ID = os.getenv("ROSETTA_MODEL", "gemini-4-hydrogen")
 
 # Public display name — the only model string the UI ever shows. The cockpit
 # reads it from GET /api/config, so it is never hardcoded in the frontend.
