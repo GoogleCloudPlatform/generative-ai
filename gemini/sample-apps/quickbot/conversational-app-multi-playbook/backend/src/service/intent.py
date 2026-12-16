@@ -14,9 +14,9 @@
 
 """Service layer for managing chatbot intents.
 
-This module provides the IntentService class, which encapsulates the 
-business logic for creating, retrieving, updating, and deleting intents. 
-It interacts with BigQuery for persistent storage and Google Cloud Storage 
+This module provides the IntentService class, which encapsulates the
+business logic for creating, retrieving, updating, and deleting intents.
+It interacts with BigQuery for persistent storage and Google Cloud Storage
 to validate data sources for certain intent types.
 """
 
@@ -24,7 +24,6 @@ from src.model.http_status import BadRequest
 from src.model.intent import Intent
 from src.repository.big_query import BigQueryRepository
 from src.repository.cloud_storage import CloudStorageRepository
-from typing import List
 
 INTENTS_TABLE = "intents"
 INTENTS_TABLE_ID_COLUMN = "name"
@@ -38,7 +37,7 @@ class IntentService:
 
     Attributes:
         repository: An instance of BigQueryRepository for database operations.
-        gcs_repository: An instance of CloudStorageRepository for GCS 
+        gcs_repository: An instance of CloudStorageRepository for GCS
         operations.
     """
 
@@ -62,7 +61,7 @@ class IntentService:
             table_id=INTENTS_TABLE,
             id_column=INTENTS_TABLE_ID_COLUMN,
             id_value=intent_name,
-            id_value_type="STRING"
+            id_value_type="STRING",
         )
         # get_row_by_id returns a RowIterator. Expect 0 or 1 row for a unique ID.
         row_list = list(results)
@@ -70,12 +69,11 @@ class IntentService:
             intent = Intent.__from_row__(row_list[0])
         return intent
 
-
-    def get_all(self) -> List[Intent]:
+    def get_all(self) -> list[Intent]:
         """Retrieves all intents from the database.
 
         Returns:
-            A list of Intent objects. Returns an empty list if no 
+            A list of Intent objects. Returns an empty list if no
             intents are found.
         """
         intents = []
@@ -102,17 +100,19 @@ class IntentService:
         Raises:
             BadRequest: If an intent with the same name already exists, or if
                         a specified GCS bucket path is empty or invalid.
-            google.cloud.exceptions.NotFound: If the GCS bucket specified 
+            google.cloud.exceptions.NotFound: If the GCS bucket specified
             in the intent does not exist.
-            google.api_core.exceptions.GoogleAPICallError: For other 
+            google.api_core.exceptions.GoogleAPICallError: For other
             GCS API errors.
         """
         if self.get(intent.name):
             raise BadRequest(detail=f"Intent with name {intent.name} already exists")
         if intent.gcp_bucket and not self.gcs_repository.list(intent.gcp_bucket):
-            raise BadRequest(detail=f"No data found on {intent.gcp_bucket}, please, add your pdf files in the proper location.")
+            raise BadRequest(
+                detail=f"No data found on {intent.gcp_bucket}, please, add your pdf files in the proper location."
+            )
         if not intent.gcp_bucket:
-            intent.status = "5" # Mark as active if no bucket (no indexing needed)
+            intent.status = "5"  # Mark as active if no bucket (no indexing needed)
 
         intent_data = intent.to_dict()
         column_names = list(intent_data.keys())
@@ -140,19 +140,19 @@ class IntentService:
         # These are the fields intended to be updatable based on the previous implementation.
         # Ensure that the 'intent' Pydantic model instance (`intent`) provides these attributes.
         column_values_to_update = {
-            'ai_model': intent.ai_model,
-            'ai_temperature': intent.ai_temperature,
-            'prompt': intent.prompt,
-            'questions': intent.questions,
-            'status': intent.status,
-            'gcp_bucket': intent.gcp_bucket,
+            "ai_model": intent.ai_model,
+            "ai_temperature": intent.ai_temperature,
+            "prompt": intent.prompt,
+            "questions": intent.questions,
+            "status": intent.status,
+            "gcp_bucket": intent.gcp_bucket,
         }
 
         self.repository.update_row_by_id(
             table_id=INTENTS_TABLE,
             id_column=INTENTS_TABLE_ID_COLUMN,
             id_value=intent_name,
-            column_values=column_values_to_update
+            column_values=column_values_to_update,
         )
 
     def delete(self, intent_name: str):
@@ -160,5 +160,5 @@ class IntentService:
             table_id=INTENTS_TABLE,
             id_column=INTENTS_TABLE_ID_COLUMN,
             id_value=intent_name,
-            id_value_type="STRING"
+            id_value_type="STRING",
         )

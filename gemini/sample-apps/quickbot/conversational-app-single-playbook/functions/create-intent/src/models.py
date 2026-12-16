@@ -12,9 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+
 from google.cloud.bigquery import SchemaField
 from pydantic import BaseModel
-from typing import List
 
 
 class Intent(BaseModel):
@@ -24,9 +24,9 @@ class Intent(BaseModel):
     prompt: str
     status: str
     gcp_bucket: str = ""
-    questions: List[str]
+    questions: list[str]
 
-    def __schema__() -> List[SchemaField]:
+    def __schema__() -> list[SchemaField]:
         return [
             SchemaField("name", "STRING", mode="REQUIRED"),
             SchemaField("ai_model", "STRING", mode="REQUIRED"),
@@ -36,7 +36,7 @@ class Intent(BaseModel):
             SchemaField("gcp_bucket", "STRING", mode="REQUIRED"),
             SchemaField("questions", "STRING", mode="REPEATED"),
         ]
-    
+
     def __from_row__(row):
         return Intent(
             name=row[0],
@@ -57,7 +57,8 @@ class Intent(BaseModel):
             "gcp_bucket": self.gcp_bucket,
             "questions": self.questions,
         }
-    
+
+
 class Embedding(BaseModel):
     id: str
     text: str
@@ -65,7 +66,7 @@ class Embedding(BaseModel):
     author: str
     timestamp: str
 
-    def __schema__() -> List[SchemaField]:
+    def __schema__() -> list[SchemaField]:
         return [
             SchemaField("id", "STRING", mode="REQUIRED"),
             SchemaField("text", "STRING", mode="REQUIRED"),

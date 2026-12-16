@@ -12,8 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""
-Main FastAPI application entry point for the Quick Bot Backend.
+"""Main FastAPI application entry point for the Quick Bot Backend.
 
 This module initializes the FastAPI application, configures CORS based on
 the environment, defines root and version endpoints, includes API routers
@@ -21,11 +20,12 @@ the environment, defines root and version endpoints, includes API routers
 transcription using Google Cloud Speech-to-Text.
 """
 
+from os import getenv
+
 from fastapi import FastAPI, File, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from src.controller.search import router as search_router
 from google.cloud import speech
-from os import getenv
+from src.controller.search import router as search_router
 
 app = FastAPI()
 
@@ -38,9 +38,7 @@ def configure_cors(app):
     if environment == "production":
         frontend_url = getenv("FRONTEND_URL")
         if not frontend_url:
-            raise ValueError(
-                "FRONTEND_URL environment variable not set in production"
-            )
+            raise ValueError("FRONTEND_URL environment variable not set in production")
         allowed_origins.append(frontend_url)
     elif environment == "development":
         allowed_origins.append("*")  # Allow all origins in development

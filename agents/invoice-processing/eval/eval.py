@@ -38,7 +38,7 @@ import re
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 # Optional LLM imports — only needed when --skip-llm is NOT set
 _LLM_AVAILABLE = False
@@ -72,7 +72,7 @@ DEFAULT_TOLERANCE = 0.02
 
 
 # LLM configuration (only used when LLM evaluation is enabled)
-def _init_llm() -> Optional[tuple["genai.Client", str]]:
+def _init_llm() -> tuple["genai.Client", str] | None:
     """Initialize LLM client and model name. Returns None if unavailable."""
     if not _LLM_AVAILABLE:
         return None

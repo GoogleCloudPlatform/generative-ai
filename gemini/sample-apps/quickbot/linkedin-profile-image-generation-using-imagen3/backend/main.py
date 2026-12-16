@@ -17,7 +17,6 @@ from os import getenv
 from fastapi import FastAPI, File, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from google.cloud import speech
-
 from src.controller.search import router as search_router
 
 app = FastAPI()
@@ -31,9 +30,7 @@ def configure_cors(app):
     if environment == "production":
         frontend_url = getenv("FRONTEND_URL")
         if not frontend_url:
-            raise ValueError(
-                "FRONTEND_URL environment variable not set in production"
-            )
+            raise ValueError("FRONTEND_URL environment variable not set in production")
         allowed_origins.append(frontend_url)
     elif environment == "development":
         allowed_origins.append("*")  # Allow all origins in development

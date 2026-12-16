@@ -12,8 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Service for managing the Search Application configuration 
-stored in BigQuery."""
+"""Service for managing the Search Application configuration
+stored in BigQuery.
+"""
 
 from src.model.http_status import BadRequest
 from src.model.search import SearchApplication
@@ -31,8 +32,7 @@ class SearchApplicationService:
         self.repository = BigQueryRepository()
 
     def get(self):
-        """
-        Retrieves the currently configured Search Application.
+        """Retrieves the currently configured Search Application.
 
         Assumes that there is at most one Search Application configuration
         stored in the BigQuery table. If multiple rows exist, it returns
@@ -51,11 +51,8 @@ class SearchApplicationService:
 
         return search_application
 
-    def create(
-        self, search_application: SearchApplication
-    ) -> SearchApplication:
-        """
-        Creates a new Search Application configuration in BigQuery.
+    def create(self, search_application: SearchApplication) -> SearchApplication:
+        """Creates a new Search Application configuration in BigQuery.
 
         Ensures that no configuration already exists before creating a new one.
 
@@ -88,8 +85,7 @@ class SearchApplicationService:
         return search_application
 
     def update(self, engine_id: str, search_application: SearchApplication):
-        """
-        Updates an existing Search Application configuration in BigQuery.
+        """Updates an existing Search Application configuration in BigQuery.
 
         Identifies the row to update using the provided engine_id.
 
