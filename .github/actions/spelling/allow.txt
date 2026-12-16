@@ -591,6 +591,7 @@ Nagasu
 Najim
 Nakoso
 Napisz
+Narita
 Narnia
 Navneet
 Nawalgaria
@@ -1861,6 +1862,7 @@ mics
 middot
 millis
 minf
+minibar
 miranda
 misrouted
 misroutes
@@ -1950,6 +1952,7 @@ nlp
 nmade
 nmilitary
 nmy
+nname
 noaa
 noabe
 nobserved
@@ -1978,6 +1981,7 @@ objc
 ocr
 odr
 officedocument
+offsite
 oglevel
 ohlcv
 oidc
