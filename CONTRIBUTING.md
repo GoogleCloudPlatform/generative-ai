@@ -25,13 +25,12 @@ All notebooks in this project are checked for formatting and style, to ensure a
 consistent experience. To test notebooks prior to submitting a pull request,
 you can follow these steps.
 
-From a command-line terminal (e.g. from Workbench or locally),
-run this code block to format your code.
+From a command-line terminal (for example, from Workbench or locally),
+run the formatting script from the repository root (requires [`uv`](https://docs.astral.sh/uv/), which automatically installs the needed tools).
 If the fixes can't be performed automatically,
 then you will need to manually address them before submitting your PR.
 
 ```shell
-uv pip install autoflake ruff nbqa "nbformat>=5.10.4" "git+https://github.com/tensorflow/docs"
 ./scripts/format.sh
 ```
 
