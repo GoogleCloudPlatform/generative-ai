@@ -14,9 +14,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import pytest
 from agent import SwotAgentDeps, SwotAnalysis
 from pydantic_ai import models
-import pytest
 
 # Prevent accidental model requests during testing
 models.ALLOW_MODEL_REQUESTS = False
@@ -77,9 +77,9 @@ class TestSwotAgentDeps:
             "analysis",
         }
         model_fields = set(SwotAnalysis.model_fields.keys())
-        assert required_fields.issubset(
-            model_fields
-        ), f"Missing fields: {required_fields - model_fields}"
+        assert required_fields.issubset(model_fields), (
+            f"Missing fields: {required_fields - model_fields}"
+        )
 
         # Test agent dependencies
         assert hasattr(agent_deps, "client")
