@@ -36,7 +36,7 @@ logging.getLogger("google.auth").setLevel(logging.WARNING)
 app = FastAPI(title="Gemini Live Health Demo")
 
 # --- CONFIGURATION ---
-MODEL_ID = os.getenv("GOOGLE_GENAI_MODEL", "gemini-live-2.5-flash-native-audio")
+MODEL_ID = os.getenv("GOOGLE_GENAI_MODEL", "gemini-3.8-live")
 
 # Initialize Gemini Client
 try:
