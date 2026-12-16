@@ -56,6 +56,9 @@ you can build a RAG/Grounding system in a few clicks or a few lines of code and
 be ready for scale with high quality results. Vertex AI Search is an end-to-end
 Search engine builder, giving you Google quality search for your own data.
 
+- **[Vertex AI Search - sample Web App](../search/web-app/)**: Take a look at
+  this sample web app using Vertex AI Search, which is a flexible and easy to
+  use "out of the box" solution for search & RAG/Grounding.
 - **[vertexai_search_options.ipynb](../search/vertexai-search-options/vertexai_search_options.ipynb)**:
   Demonstrates three approaches for using Vertex AI Search: direct API usage,
   grounding with Gemini, and integration with LangChain.

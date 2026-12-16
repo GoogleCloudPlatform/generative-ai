@@ -17,3 +17,4 @@ This directory contains notebooks and resources for Vertex AI Search.
 - [Tuning](tuning/): Learn how to tune Vertex AI Search.
 - [VAIS Building Blocks](vais-building-blocks/): A collection of notebooks that demonstrate how different functionalities within Vertex AI Search can be used as building blocks to achieve higher-level goals.
 - [Vertex AI Search Options](vertexai-search-options/): Learn about the different options available for Vertex AI Search.
+- [Web App](web-app/): A demo that illustrates how to search through a corpus of documents using Vertex AI Search.
