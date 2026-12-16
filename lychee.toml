@@ -7,7 +7,6 @@ exclude = [
 ]
 exclude_path = [
     ".github/actions/spelling",
-    "gemini/sample-apps/photo-discovery/app/web/index.html",
     "gemini/sample-apps/genwealth/ui/src/app/research",
     "search/web-app/templates",
 ]
