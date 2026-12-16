@@ -16,16 +16,17 @@
 # limitations under the License.
 
 import asyncio
-from dataclasses import dataclass, field
 import logging
 import os
 import sys
-from typing import Any, Callable, List, Optional
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
 
-from bs4 import BeautifulSoup
-from google import genai
 import httpx
 import praw
+from bs4 import BeautifulSoup
+from google import genai
 from pydantic import BaseModel, Field
 from pydantic_ai import Agent, ModelRetry, RunContext
 from pydantic_ai.models.vertexai import VertexAIModel
@@ -55,9 +56,9 @@ REDDIT_CLIENT_SECRET = os.environ.get("REDDIT_CLIENT_SECRET")
 class SwotAgentDeps:
     """Dependencies for the SwotAgent."""
 
-    request: Optional[Any] = None
-    update_status_func: Optional[Callable] = None
-    tool_history: List[str] = field(default_factory=list)
+    request: Any | None = None
+    update_status_func: Callable | None = None
+    tool_history: list[str] = field(default_factory=list)
     try:
         reddit: praw.Reddit = praw.Reddit(
             client_id=REDDIT_CLIENT_ID,
@@ -82,14 +83,14 @@ class SwotAgentDeps:
 class SwotAnalysis(BaseModel):
     """Represents a SWOT analysis with strengths, weaknesses, opportunities, threats, and an overall analysis."""
 
-    strengths: List[str] = Field(
+    strengths: list[str] = Field(
         description="Internal strengths of the product/service"
     )
-    weaknesses: List[str] = Field(
+    weaknesses: list[str] = Field(
         description="Internal weaknesses of the product/service"
     )
-    opportunities: List[str] = Field(description="External opportunities in the market")
-    threats: List[str] = Field(description="External threats in the market")
+    opportunities: list[str] = Field(description="External opportunities in the market")
+    threats: list[str] = Field(description="External threats in the market")
     analysis: str = Field(
         description="A comprehensive analysis explaining the SWOT findings and their implications"
     )
@@ -99,7 +100,6 @@ async def report_tool_usage(
     ctx: RunContext[SwotAgentDeps], tool_def: ToolDefinition
 ) -> ToolDefinition:
     """Reports tool usage and results to update_status_func."""
-
     if tool_def.name in ctx.deps.tool_history:
         # Tool has already been used and reported
         return tool_def
@@ -266,8 +266,7 @@ async def run_agent(
     url: str = ANALYZE_URL,
     deps: SwotAgentDeps = SwotAgentDeps(),
 ) -> SwotAnalysis | Exception:
-    """
-    Runs the SWOT analysis agent.
+    """Runs the SWOT analysis agent.
 
     Args:
         url: The URL to analyze.
@@ -276,7 +275,6 @@ async def run_agent(
     Returns:
         The SWOT analysis result or an exception if an error occurred.
     """
-
     try:
         deps.tool_history = []
         result = await swot_agent.run(
