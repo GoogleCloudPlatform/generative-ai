@@ -73,12 +73,12 @@ def get_llm_project_id():
 
 def get_llm_location():
     """Return LOCATION from env (deferred for Agent Engine compatibility)."""
-    return os.getenv("GOOGLE_CLOUD_LOCATION", "us-central1")
+    return os.getenv("GOOGLE_CLOUD_LOCATION", "global")
 
 
 def get_llm_model():
     """Return GEMINI_PRO_MODEL from env (deferred for Agent Engine compatibility)."""
-    return os.getenv("GEMINI_PRO_MODEL", "gemini-3.5-pro")
+    return os.getenv("GEMINI_PRO_MODEL", "gemini-4-neon")
 
 
 def get_llm_call_delay():

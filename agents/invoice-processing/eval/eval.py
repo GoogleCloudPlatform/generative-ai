@@ -44,8 +44,7 @@ from typing import Any, Optional
 _LLM_AVAILABLE = False
 try:
     from dotenv import load_dotenv
-    from google.cloud import aiplatform
-    from vertexai.generative_models import GenerativeModel
+    from google import genai
 
     _LLM_AVAILABLE = True
 except ImportError:
@@ -73,8 +72,8 @@ DEFAULT_TOLERANCE = 0.02
 
 
 # LLM configuration (only used when LLM evaluation is enabled)
-def _init_llm() -> Optional["GenerativeModel"]:
-    """Initialize LLM model. Returns None if unavailable."""
+def _init_llm() -> Optional[tuple["genai.Client", str]]:
+    """Initialize LLM client and model name. Returns None if unavailable."""
     if not _LLM_AVAILABLE:
         return None
 
@@ -88,14 +87,14 @@ def _init_llm() -> Optional["GenerativeModel"]:
         load_dotenv()
 
     project_id = os.getenv("GOOGLE_CLOUD_PROJECT")
-    location = os.getenv("GOOGLE_CLOUD_LOCATION", "us-central1")
+    location = os.getenv("GOOGLE_CLOUD_LOCATION", "global")
     model_name = os.getenv("MODEL_NAME", "gemini-3.5-flash")
 
     if not project_id:
         return None
 
-    aiplatform.init(project=project_id, location=location)
-    return GenerativeModel(model_name)
+    client = genai.Client(vertexai=True, project=project_id, location=location)
+    return client, model_name
 
 
 # Hardcoded fallback — used only when no master data is provided
@@ -589,7 +588,7 @@ Respond with ONLY valid JSON, no markdown:
 
 
 def llm_evaluate(
-    model: "GenerativeModel",
+    model: tuple["genai.Client", str],
     ground_truth: dict,
     agent_output: dict,
     mismatches: list[str],
@@ -606,8 +605,9 @@ def llm_evaluate(
     )
 
     try:
-        response = model.generate_content(prompt)
-        text = response.text.strip()
+        client, model_name = model
+        response = client.models.generate_content(model=model_name, contents=prompt)
+        text = (response.text or "").strip()
 
         # Strip markdown code fences if present
         if text.startswith("```"):
@@ -1385,7 +1385,7 @@ def main():
                 "\n  Warning: LLM unavailable (missing packages or PROJECT_ID). "
                 "Running deterministic only."
             )
-            print("  Install: pip install google-cloud-aiplatform python-dotenv")
+            print("  Install: pip install google-genai python-dotenv")
 
     domain_name = master.display_name if master else "Invoice Processing"
     print("=" * 70)
