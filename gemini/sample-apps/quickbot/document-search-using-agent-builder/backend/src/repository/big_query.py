@@ -12,8 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""
-Provides a repository class for interacting with Google BigQuery.
+"""Provides a repository class for interacting with Google BigQuery.
 
 This module defines the `BigQueryRepository` class, which encapsulates
 common BigQuery operations like running queries, fetching rows by ID,
@@ -24,14 +23,15 @@ environment variable to target the correct dataset.
 import datetime
 from decimal import Decimal
 from os import getenv
-from typing import Dict, List, Any, Optional, Tuple
+from typing import Any
+
 from google.cloud.bigquery import (
+    ArrayQueryParameter,
     Client,
+    DatasetReference,
     QueryJobConfig,
     ScalarQueryParameter,
-    ArrayQueryParameter,
     TableReference,
-    DatasetReference
 )
 from google.cloud.bigquery.table import RowIterator
 from google.cloud.exceptions import GoogleCloudError
@@ -46,8 +46,7 @@ BIG_QUERY_DATASET: str = _BIG_QUERY_DATASET_ENV
 
 
 class BigQueryRepository:
-    """
-    A repository class for simplifying interactions with Google BigQuery,
+    """A repository class for simplifying interactions with Google BigQuery,
     using parameterized queries to prevent SQL injection.
     """
 
@@ -66,11 +65,11 @@ class BigQueryRepository:
         """Basic validation for column names."""
         if not column_name.replace("_", "").isalnum():
             raise ValueError(f"Invalid column name: {column_name}")
-        
-    def _create_scalar_query_parameter(self, name: str, value: Any) -> ScalarQueryParameter:
-        """
-        Creates a ScalarQueryParameter by inferring the BigQuery type from the value.
-        """
+
+    def _create_scalar_query_parameter(
+        self, name: str, value: Any
+    ) -> ScalarQueryParameter:
+        """Creates a ScalarQueryParameter by inferring the BigQuery type from the value."""
         if isinstance(value, bool):
             return ScalarQueryParameter(name, "BOOL", value)
         if isinstance(value, int):
@@ -88,8 +87,10 @@ class BigQueryRepository:
         if value is None:
             # For None, the type of the column in BQ will ultimately determine how NULL is handled.
             # Using STRING type for the parameter is a common safe default.
-            return ScalarQueryParameter(name, "STRING", None) # Default to STRING for None
-        
+            return ScalarQueryParameter(
+                name, "STRING", None
+            )  # Default to STRING for None
+
         # Fallback: attempt to convert other types to string.
         try:
             str_value = str(value)
@@ -100,9 +101,10 @@ class BigQueryRepository:
                 f"could not be converted to a supported BigQuery scalar type: {e}"
             )
 
-    def run_query(self, query: str, job_config: Optional[QueryJobConfig] = None) -> RowIterator:
-        """
-        Executes a BigQuery SQL query and returns the results.
+    def run_query(
+        self, query: str, job_config: QueryJobConfig | None = None
+    ) -> RowIterator:
+        """Executes a BigQuery SQL query and returns the results.
 
         Args:
             query: The SQL query string to execute.
@@ -124,9 +126,14 @@ class BigQueryRepository:
                 print(f"Parameters: {job_config.query_parameters}")
             raise
 
-    def get_row_by_id(self, table_id: str, id_column: str, id_value: Any, id_value_type: str = "STRING") -> RowIterator:
-        """
-        Retrieves a single row from a table based on its ID using parameterized query.
+    def get_row_by_id(
+        self,
+        table_id: str,
+        id_column: str,
+        id_value: Any,
+        id_value_type: str = "STRING",
+    ) -> RowIterator:
+        """Retrieves a single row from a table based on its ID using parameterized query.
 
         Args:
             table_id: The ID of the table (without dataset prefix).
@@ -143,15 +150,12 @@ class BigQueryRepository:
              WHERE `{id_column}` = @id_value;
         """
         job_config = QueryJobConfig(
-            query_parameters=[
-                ScalarQueryParameter("id_value", id_value_type, id_value)
-            ]
+            query_parameters=[ScalarQueryParameter("id_value", id_value_type, id_value)]
         )
         return self.run_query(query, job_config=job_config)
 
-    def insert_rows_json(self, table_id: str, rows: List[Dict[str, Any]]) -> List[Dict]:
-        """
-        Inserts multiple rows into the specified table using JSON.
+    def insert_rows_json(self, table_id: str, rows: list[dict[str, Any]]) -> list[dict]:
+        """Inserts multiple rows into the specified table using JSON.
         This is the recommended method for insertions due to its safety and efficiency.
 
         Args:
@@ -165,14 +169,15 @@ class BigQueryRepository:
         """
         table_ref = self._get_table_ref(table_id)
         errors_from_client = self.client.insert_rows_json(table_ref, rows)
-        errors_list: List[Dict[str, Any]] = list(errors_from_client) # type: ignore
+        errors_list: list[dict[str, Any]] = list(errors_from_client)  # type: ignore
         if errors_list:
             print(f"Errors inserting rows into {table_id}: {errors_list}")
         return errors_list
 
-    def insert_row(self, table_id: str, column_names: List[str], values: Tuple[Any, ...]) -> None:
-        """
-        Inserts a new row into the specified table using a parameterized query.
+    def insert_row(
+        self, table_id: str, column_names: list[str], values: tuple[Any, ...]
+    ) -> None:
+        """Inserts a new row into the specified table using a parameterized query.
         Prefer `insert_rows_json` for multiple rows or complex data.
 
         Args:
@@ -194,11 +199,13 @@ class BigQueryRepository:
 
         cols_str = ", ".join(f"`{col}`" for col in column_names)
         placeholders = ", ".join([f"@param{i}" for i in range(len(values))])
-        
-        query_params: List[ScalarQueryParameter] = []
+
+        query_params: list[ScalarQueryParameter] = []
         for i, current_value in enumerate(values):
             param_name = f"param{i}"
-            query_params.append(self._create_scalar_query_parameter(param_name, current_value))
+            query_params.append(
+                self._create_scalar_query_parameter(param_name, current_value)
+            )
 
         query = f"""
             INSERT INTO `{self.project_id}.{self.dataset_id}.{table_id}` ({cols_str})
@@ -208,10 +215,13 @@ class BigQueryRepository:
         self.run_query(query, job_config=job_config)
 
     def delete_multiple_rows_by_id(
-        self, table_id: str, id_column: str, ids: List[Any], id_value_type: str = "STRING"
+        self,
+        table_id: str,
+        id_column: str,
+        ids: list[Any],
+        id_value_type: str = "STRING",
     ) -> None:
-        """
-        Deletes multiple rows from a table based on a list of IDs using parameterized query.
+        """Deletes multiple rows from a table based on a list of IDs using parameterized query.
 
         Args:
             table_id: The ID of the table.
@@ -220,7 +230,7 @@ class BigQueryRepository:
             id_value_type: The BigQuery type of the ID values.
         """
         if not ids:
-            return # Nothing to delete
+            return  # Nothing to delete
         self._validate_column_name(id_column)
 
         query = f"""
@@ -228,9 +238,7 @@ class BigQueryRepository:
              WHERE `{id_column}` IN UNNEST(@ids);
         """
         job_config = QueryJobConfig(
-            query_parameters=[
-                ArrayQueryParameter("ids", id_value_type, ids)
-            ]
+            query_parameters=[ArrayQueryParameter("ids", id_value_type, ids)]
         )
         self.run_query(query, job_config=job_config)
 
@@ -239,11 +247,10 @@ class BigQueryRepository:
         table_id: str,
         id_column: str,
         id_value: Any,
-        column_values: Dict[str, Any],
+        column_values: dict[str, Any],
         id_value_type: str = "STRING",
     ) -> None:
-        """
-        Updates specific columns of a row identified by its ID using parameterized query.
+        """Updates specific columns of a row identified by its ID using parameterized query.
 
         Args:
             table_id: The ID of the table.
@@ -254,23 +261,25 @@ class BigQueryRepository:
             id_value_type: The BigQuery type of the ID value.
         """
         if not column_values:
-            return 
+            return
         self._validate_column_name(id_column)
 
         set_clauses = []
-        query_params_list: List[ScalarQueryParameter] = [
+        query_params_list: list[ScalarQueryParameter] = [
             ScalarQueryParameter("id_value", id_value_type, id_value)
         ]
-        
+
         param_idx = 0
         for col, current_value in column_values.items():
             self._validate_column_name(col)
             update_param_name = f"update_val_{param_idx}"
             set_clauses.append(f"`{col}` = @{update_param_name}")
-            query_params_list.append(self._create_scalar_query_parameter(update_param_name, current_value))
+            query_params_list.append(
+                self._create_scalar_query_parameter(update_param_name, current_value)
+            )
             param_idx += 1
-        
-        if not set_clauses: # Should not happen if column_values is not empty
+
+        if not set_clauses:  # Should not happen if column_values is not empty
             return
 
         sets_str = ", ".join(set_clauses)
@@ -283,8 +292,7 @@ class BigQueryRepository:
         self.run_query(query, job_config=job_config)
 
     def get_all_rows(self, table_id: str) -> RowIterator:
-        """
-        Retrieves all rows from the specified table.
+        """Retrieves all rows from the specified table.
 
         Args:
             table_id: The ID of the table.
@@ -295,9 +303,14 @@ class BigQueryRepository:
         query = f"SELECT * FROM `{self.project_id}.{self.dataset_id}.{table_id}`"
         return self.run_query(query)
 
-    def delete_row_by_id(self, table_id: str, id_column: str, id_value: Any, id_value_type: str = "STRING") -> None:
-        """
-        Deletes a single row from a table based on its ID using parameterized query.
+    def delete_row_by_id(
+        self,
+        table_id: str,
+        id_column: str,
+        id_value: Any,
+        id_value_type: str = "STRING",
+    ) -> None:
+        """Deletes a single row from a table based on its ID using parameterized query.
 
         Args:
             table_id: The ID of the table.
@@ -311,8 +324,6 @@ class BigQueryRepository:
              WHERE `{id_column}` = @id_value;
         """
         job_config = QueryJobConfig(
-            query_parameters=[
-                ScalarQueryParameter("id_value", id_value_type, id_value)
-            ]
+            query_parameters=[ScalarQueryParameter("id_value", id_value_type, id_value)]
         )
         self.run_query(query, job_config=job_config)

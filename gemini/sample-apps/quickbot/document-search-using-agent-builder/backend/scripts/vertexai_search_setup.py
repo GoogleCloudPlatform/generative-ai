@@ -12,8 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from google.cloud import discoveryengine_v1 as discoveryengine
 from google.api_core.exceptions import AlreadyExists, NotFound
+from google.cloud import discoveryengine_v1 as discoveryengine
+
 
 def create_vertex_ai_datastore(
     project_id: str,
@@ -28,10 +29,14 @@ def create_vertex_ai_datastore(
 
     try:
         ds = client.get_data_store(name=datastore_name_full)
-        print(f"Datastore '{datastore_id}' already exists in location '{location}': {ds.name}")
+        print(
+            f"Datastore '{datastore_id}' already exists in location '{location}': {ds.name}"
+        )
         return ds
     except NotFound:
-        print(f"Datastore '{datastore_id}' not found in location '{location}'. Attempting to create...")
+        print(
+            f"Datastore '{datastore_id}' not found in location '{location}'. Attempting to create..."
+        )
 
     datastore = discoveryengine.DataStore(
         display_name=datastore_display_name,
@@ -45,16 +50,21 @@ def create_vertex_ai_datastore(
             data_store=datastore,
             data_store_id=datastore_id,
         )
-        print(f"Waiting for Datastore '{datastore_id}' creation (LRO: {operation.operation.name})...")
-        created_datastore = operation.result(timeout=300) # 5 minutes timeout
+        print(
+            f"Waiting for Datastore '{datastore_id}' creation (LRO: {operation.operation.name})..."
+        )
+        created_datastore = operation.result(timeout=300)  # 5 minutes timeout
         print(f"Successfully created Datastore: {created_datastore.name}")
         return created_datastore
     except AlreadyExists:
-        print(f"Datastore '{datastore_id}' creation reported AlreadyExists. Fetching existing.")
+        print(
+            f"Datastore '{datastore_id}' creation reported AlreadyExists. Fetching existing."
+        )
         return client.get_data_store(name=datastore_name_full)
     except Exception as e:
         print(f"Error creating Datastore '{datastore_id}': {e}")
         raise
+
 
 def import_documents_to_datastore(
     project_id: str,
@@ -73,27 +83,35 @@ def import_documents_to_datastore(
 
     request = discoveryengine.ImportDocumentsRequest(
         parent=parent_branch,
-        gcs_source=discoveryengine.GcsSource(input_uris=[gcs_uri], data_schema="content"),
-        reconciliation_mode=discoveryengine.ImportDocumentsRequest.ReconciliationMode.INCREMENTAL
+        gcs_source=discoveryengine.GcsSource(
+            input_uris=[gcs_uri], data_schema="content"
+        ),
+        reconciliation_mode=discoveryengine.ImportDocumentsRequest.ReconciliationMode.INCREMENTAL,
     )
 
     try:
-        print(f"Starting document import from '{gcs_uri}' into Datastore '{datastore_id}'...")
+        print(
+            f"Starting document import from '{gcs_uri}' into Datastore '{datastore_id}'..."
+        )
         operation = client.import_documents(request=request)
-        print(f"Waiting for document import to complete (LRO: {operation.operation.name}). This may take several minutes...")
-        response = operation.result(timeout=1800) # 30 minutes timeout
+        print(
+            f"Waiting for document import to complete (LRO: {operation.operation.name}). This may take several minutes..."
+        )
+        response = operation.result(timeout=1800)  # 30 minutes timeout
 
         if response.error_samples and len(response.error_samples) > 0:
-            print(f"Document import completed with errors. Error Config {response.error_config}")
+            print(
+                f"Document import completed with errors. Error Config {response.error_config}"
+            )
             for i, error_sample in enumerate(response.error_samples):
-                print(f"  Error sample {i+1}: {error_sample.message}")
+                print(f"  Error sample {i + 1}: {error_sample.message}")
             raise Exception("Document import failed with errors", response)
-        else:
-            print(f"Successfully imported documents.")
+        print("Successfully imported documents.")
         return response
     except Exception as e:
         print(f"Error during document import for Datastore '{datastore_id}': {e}")
         raise
+
 
 def create_vertex_ai_engine(
     project_id: str,
@@ -104,15 +122,23 @@ def create_vertex_ai_engine(
 ):
     """Creates a Vertex AI Search Engine (App) if it doesn't exist."""
     client = discoveryengine.EngineServiceClient()
-    parent_collection = client.collection_path(project_id, location, "default_collection")
-    engine_name_full = client.engine_path(project_id, location, "default_collection", engine_id)
+    parent_collection = client.collection_path(
+        project_id, location, "default_collection"
+    )
+    engine_name_full = client.engine_path(
+        project_id, location, "default_collection", engine_id
+    )
 
     try:
         eng = client.get_engine(name=engine_name_full)
-        print(f"Engine '{engine_id}' already exists in location '{location}': {eng.name}")
+        print(
+            f"Engine '{engine_id}' already exists in location '{location}': {eng.name}"
+        )
         return eng
     except NotFound:
-        print(f"Engine '{engine_id}' not found in location '{location}'. Attempting to create...")
+        print(
+            f"Engine '{engine_id}' not found in location '{location}'. Attempting to create..."
+        )
 
     engine_config = discoveryengine.Engine(
         display_name=engine_display_name,
@@ -120,9 +146,8 @@ def create_vertex_ai_engine(
         data_store_ids=datastore_ids_list,
         common_config=discoveryengine.Engine.CommonConfig(company_name="QuickBot App"),
         search_engine_config=discoveryengine.Engine.SearchEngineConfig(
-            search_tier="SEARCH_TIER_STANDARD",
-            search_add_ons=["SEARCH_ADD_ON_LLM"]
-        )
+            search_tier="SEARCH_TIER_STANDARD", search_add_ons=["SEARCH_ADD_ON_LLM"]
+        ),
     )
 
     try:
@@ -131,12 +156,16 @@ def create_vertex_ai_engine(
             engine=engine_config,
             engine_id=engine_id,
         )
-        print(f"Waiting for Engine '{engine_id}' creation (LRO: {operation.operation.name})...")
-        created_engine = operation.result(timeout=600) # 10 minutes timeout
+        print(
+            f"Waiting for Engine '{engine_id}' creation (LRO: {operation.operation.name})..."
+        )
+        created_engine = operation.result(timeout=600)  # 10 minutes timeout
         print(f"Successfully created Engine: {created_engine.name}")
         return created_engine
     except AlreadyExists:
-        print(f"Engine '{engine_id}' creation reported AlreadyExists. Fetching existing.")
+        print(
+            f"Engine '{engine_id}' creation reported AlreadyExists. Fetching existing."
+        )
         return client.get_engine(name=engine_name_full)
     except Exception as e:
         print(f"Error creating Engine '{engine_id}': {e}")

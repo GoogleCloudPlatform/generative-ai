@@ -23,8 +23,7 @@ from fastapi import HTTPException
 
 
 class ResourceAlreadyExists(HTTPException):
-    """
-    Custom exception for HTTP 400 Bad Request errors.
+    """Custom exception for HTTP 400 Bad Request errors.
 
     Used specifically when an attempt is made to create a resource that
     already exists (e.g., creating a duplicate configuration).
@@ -37,8 +36,7 @@ class ResourceAlreadyExists(HTTPException):
 
 
 class BadRequest(HTTPException):
-    """
-    Custom exception for general HTTP 400 Bad Request errors.
+    """Custom exception for general HTTP 400 Bad Request errors.
 
     Can be used for various client-side errors like invalid input,
     missing required data, or violating business logic rules before
