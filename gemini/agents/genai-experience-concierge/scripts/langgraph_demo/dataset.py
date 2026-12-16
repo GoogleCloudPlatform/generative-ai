@@ -33,7 +33,7 @@ embedding_model_retry_config = retry.Retry(
 
 _T = TypeVar("_T")
 
-TEXT_EMBEDDING_MODEL = "text-embedding-004"
+TEXT_EMBEDDING_MODEL = "gemini-embedding-001"
 
 CREATE_EMBEDDING_MODEL_QUERY = """
 CREATE OR REPLACE MODEL `{embedding_model_uri}`
