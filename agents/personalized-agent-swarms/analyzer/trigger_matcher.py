@@ -51,7 +51,7 @@ async def extract_features(user_message: str, client: genai.Client) -> dict:
 
 
 async def embed_message(user_message: str, client: genai.Client) -> list[float]:
-    """Embed a user message using text-embedding-005."""
+    """Embed a user message using gemini-embedding-001."""
     response = await client.aio.models.embed_content(
         model=cfg.EMBED_MODEL,
         contents=user_message[:2000],

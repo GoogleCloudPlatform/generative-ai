@@ -45,16 +45,12 @@ from typing import Any, ClassVar, Literal
 try:
     import pdfplumber
     from dotenv import load_dotenv
-    from google.cloud import aiplatform
+    from google import genai
+    from google.genai import types
     from pydantic import BaseModel, Field
-    from vertexai.generative_models import (
-        GenerationConfig,
-        GenerativeModel,
-        Part,
-    )
 except ImportError:
     print("Error: Missing required package. Install with:")
-    print("pip install google-cloud-aiplatform pydantic pdfplumber python-dotenv")
+    print("pip install google-genai pydantic pdfplumber python-dotenv")
     sys.exit(1)
 
 # ============================================================================
@@ -91,18 +87,19 @@ class _GCPConfig:
 
     PROJECT_ID: str | None = None
     LOCATION: str = field(
-        default_factory=lambda: os.getenv("GOOGLE_CLOUD_LOCATION", "us-central1")
+        default_factory=lambda: os.getenv("GOOGLE_CLOUD_LOCATION", "global")
     )
     GEMINI_FLASH_MODEL: str = field(
         default_factory=lambda: os.getenv("MODEL_NAME", "gemini-3.5-flash")
     )
     GEMINI_PRO_MODEL: str = field(
-        default_factory=lambda: os.getenv("GEMINI_PRO_MODEL", "gemini-3.5-pro")
+        default_factory=lambda: os.getenv("GEMINI_PRO_MODEL", "gemini-4-neon")
     )
     API_CALL_DELAY_SECONDS: float = field(
         default_factory=lambda: float(os.getenv("API_CALL_DELAY_SECONDS", "1.0"))
     )
     initialized: bool = False
+    client: Any = None
 
 
 _gcp_config = _GCPConfig()
@@ -116,9 +113,9 @@ def _ensure_gcp_initialized():
     if _gcp_config.initialized:
         return
     _gcp_config.PROJECT_ID = os.getenv("GOOGLE_CLOUD_PROJECT")
-    _gcp_config.LOCATION = os.getenv("GOOGLE_CLOUD_LOCATION", "us-central1")
+    _gcp_config.LOCATION = os.getenv("GOOGLE_CLOUD_LOCATION", "global")
     _gcp_config.GEMINI_FLASH_MODEL = os.getenv("MODEL_NAME", "gemini-3.5-flash")
-    _gcp_config.GEMINI_PRO_MODEL = os.getenv("GEMINI_PRO_MODEL", "gemini-3.5-pro")
+    _gcp_config.GEMINI_PRO_MODEL = os.getenv("GEMINI_PRO_MODEL", "gemini-4-neon")
     _gcp_config.API_CALL_DELAY_SECONDS = float(
         os.getenv("API_CALL_DELAY_SECONDS", "1.0")
     )
@@ -126,8 +123,23 @@ def _ensure_gcp_initialized():
         print("Warning: PROJECT_ID not found in environment")
         print("Set it in .env file or export PROJECT_ID=your-gcp-project-id")
     else:
-        aiplatform.init(project=_gcp_config.PROJECT_ID, location=_gcp_config.LOCATION)
+        _gcp_config.client = genai.Client(
+            vertexai=True,
+            project=_gcp_config.PROJECT_ID,
+            location=_gcp_config.LOCATION,
+        )
     _gcp_config.initialized = True
+
+
+def _get_genai_client() -> genai.Client:
+    """Return the lazy-initialized Google GenAI client."""
+    _ensure_gcp_initialized()
+    if _gcp_config.client is None:
+        raise RuntimeError(
+            "GOOGLE_CLOUD_PROJECT not found in environment. "
+            "Set it in .env file or export GOOGLE_CLOUD_PROJECT=your-gcp-project-id"
+        )
+    return _gcp_config.client
 
 
 # Default configuration - can be overridden via config file
@@ -187,7 +199,7 @@ def _get_metrics() -> dict:
 # Pricing per 1M tokens
 MODEL_PRICING = {
     "gemini-3.5-flash": {"input": 0.30, "output": 2.50},
-    "gemini-3.5-pro": {"input": 1.25, "output": 10.00},
+    "gemini-4-neon": {"input": 3.00, "output": 15.00},
 }
 
 
@@ -325,26 +337,27 @@ def extract_pdf_to_markdown(pdf_path: Path) -> str:
 
 def extract_pdf_with_gemini(pdf_path: Path) -> str:
     """Extract text from PDF using Gemini multimodal"""
-    model = GenerativeModel(
-        _gcp_config.GEMINI_FLASH_MODEL,
-        generation_config=GenerationConfig(temperature=0),
-    )
+    client = _get_genai_client()
 
     with open(pdf_path, "rb") as f:
         pdf_data = f.read()
 
-    pdf_part = Part.from_data(mime_type="application/pdf", data=pdf_data)
+    pdf_part = types.Part.from_bytes(data=pdf_data, mime_type="application/pdf")
 
     prompt = """Extract ALL text content from this PDF document.
 Return the text exactly as it appears, preserving numbers, dates, amounts, and structure.
 Do not summarize - extract complete text content."""
 
-    response = model.generate_content([pdf_part, prompt])
+    response = client.models.generate_content(
+        model=_gcp_config.GEMINI_FLASH_MODEL,
+        contents=[pdf_part, prompt],
+        config=types.GenerateContentConfig(temperature=0),
+    )
 
     if _gcp_config.API_CALL_DELAY_SECONDS > 0:
         time.sleep(_gcp_config.API_CALL_DELAY_SECONDS)
 
-    return response.text
+    return response.text or ""
 
 
 def extract_pdf_with_fallback(pdf_path: Path) -> tuple[str, str]:
@@ -461,38 +474,42 @@ def call_gemini(
     response_schema: type[BaseModel] | None = None,
 ) -> tuple[Any, float]:
     """Call Gemini API with optional structured output"""
+    client = _get_genai_client()
     metrics = _get_metrics()
     model_name = model_name or _gcp_config.GEMINI_FLASH_MODEL
-    model = GenerativeModel(
-        model_name,
-        generation_config=GenerationConfig(temperature=0),
-    )
 
     start_time = time.time()
-    response = model.generate_content(prompt)
+    response = client.models.generate_content(
+        model=model_name,
+        contents=prompt,
+        config=types.GenerateContentConfig(temperature=0),
+    )
     latency_ms = (time.time() - start_time) * 1000
 
     # Update metrics
     usage = response.usage_metadata
+    prompt_tokens = (usage.prompt_token_count or 0) if usage else 0
+    completion_tokens = (usage.candidates_token_count or 0) if usage else 0
     metrics["llm_calls"] += 1
-    metrics["total_tokens"]["prompt"] += usage.prompt_token_count
-    metrics["total_tokens"]["completion"] += usage.candidates_token_count
+    metrics["total_tokens"]["prompt"] += prompt_tokens
+    metrics["total_tokens"]["completion"] += completion_tokens
 
     pricing = MODEL_PRICING.get(
         model_name.split("/")[-1], MODEL_PRICING["gemini-3.5-flash"]
     )
-    cost = (usage.prompt_token_count / 1_000_000) * pricing["input"]
-    cost += (usage.candidates_token_count / 1_000_000) * pricing["output"]
+    cost = (prompt_tokens / 1_000_000) * pricing["input"]
+    cost += (completion_tokens / 1_000_000) * pricing["output"]
     metrics["total_cost_usd"] += cost
 
     if _gcp_config.API_CALL_DELAY_SECONDS > 0:
         time.sleep(_gcp_config.API_CALL_DELAY_SECONDS)
 
+    text = response.text or ""
     if response_schema:
-        json_str = clean_json_response(response.text)
+        json_str = clean_json_response(text)
         return response_schema.model_validate_json(json_str), latency_ms
 
-    return response.text, latency_ms
+    return text, latency_ms
 
 
 def call_gemini_with_pdf(
@@ -502,43 +519,47 @@ def call_gemini_with_pdf(
     response_schema: type[BaseModel] | None = None,
 ) -> tuple[Any, float]:
     """Call Gemini with PDF as input"""
+    client = _get_genai_client()
     metrics = _get_metrics()
     model_name = model_name or _gcp_config.GEMINI_PRO_MODEL
-    model = GenerativeModel(
-        model_name,
-        generation_config=GenerationConfig(temperature=0),
-    )
 
     with open(pdf_path, "rb") as f:
         pdf_data = f.read()
 
-    pdf_part = Part.from_data(mime_type="application/pdf", data=pdf_data)
+    pdf_part = types.Part.from_bytes(data=pdf_data, mime_type="application/pdf")
 
     start_time = time.time()
-    response = model.generate_content([pdf_part, prompt])
+    response = client.models.generate_content(
+        model=model_name,
+        contents=[pdf_part, prompt],
+        config=types.GenerateContentConfig(temperature=0),
+    )
     latency_ms = (time.time() - start_time) * 1000
 
     # Update metrics
     usage = response.usage_metadata
+    prompt_tokens = (usage.prompt_token_count or 0) if usage else 0
+    completion_tokens = (usage.candidates_token_count or 0) if usage else 0
     metrics["llm_calls"] += 1
-    metrics["total_tokens"]["prompt"] += usage.prompt_token_count
-    metrics["total_tokens"]["completion"] += usage.candidates_token_count
+    metrics["total_tokens"]["prompt"] += prompt_tokens
+    metrics["total_tokens"]["completion"] += completion_tokens
 
     pricing = MODEL_PRICING.get(
         model_name.split("/")[-1], MODEL_PRICING["gemini-3.5-flash"]
     )
-    cost = (usage.prompt_token_count / 1_000_000) * pricing["input"]
-    cost += (usage.candidates_token_count / 1_000_000) * pricing["output"]
+    cost = (prompt_tokens / 1_000_000) * pricing["input"]
+    cost += (completion_tokens / 1_000_000) * pricing["output"]
     metrics["total_cost_usd"] += cost
 
     if _gcp_config.API_CALL_DELAY_SECONDS > 0:
         time.sleep(_gcp_config.API_CALL_DELAY_SECONDS)
 
+    text = response.text or ""
     if response_schema:
-        json_str = clean_json_response(response.text)
+        json_str = clean_json_response(text)
         return response_schema.model_validate_json(json_str), latency_ms
 
-    return response.text, latency_ms
+    return text, latency_ms
 
 
 def parse_date(date_str: str | None) -> date | None:
