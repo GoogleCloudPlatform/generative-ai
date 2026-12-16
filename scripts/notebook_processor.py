@@ -143,9 +143,7 @@ def process_notebooks(
             with open(notebook_path, encoding="utf-8") as f:
                 notebook = nbformat.read(f, as_version=4)
 
-            relative_notebook_path = os.path.relpath(
-                notebook_path, start=os.getcwd()
-            )
+            relative_notebook_path = os.path.relpath(notebook_path, start=os.getcwd())
             check_links = "vector-search-2-intro" not in notebook_path
             params_modified = False
             links_modified = False
