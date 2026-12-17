@@ -202,6 +202,7 @@ func executeScenario(ctx context.Context, genaiClient *genai.Client, sc catalog.
 		Mode:            sc.Mode,
 		ThinkingLevel:   sc.ThinkingLevel,
 		IncludeThoughts: exampleShowThoughts,
+		Logger:          debugLogger,
 	})
 	if err != nil {
 		return nil, err

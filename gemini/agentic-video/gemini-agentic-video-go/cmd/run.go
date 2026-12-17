@@ -97,17 +97,40 @@ with customizable processing mode ('agentic' or 'static') and thinking level.`,
 			Mode:            mode,
 			ThinkingLevel:   thinking,
 			IncludeThoughts: runShowThoughts,
+			Stream:          runStream,
+			Logger:          debugLogger,
 		}
 
 		var result *runner.Result
 		if runStream && !jsonFlag {
-			fmt.Println("--- Streaming Model Response ---")
+			thoughtsStarted := false
+			answerStarted := false
 			result, err = runner.ExecuteStream(ctx, genaiClient, req, func(chunk string, isThought bool) {
-				if !isThought {
-					fmt.Print(chunk)
+				if isThought {
+					if !runShowThoughts {
+						return
+					}
+					if !thoughtsStarted {
+						fmt.Println("--- Streaming Thoughts (Think ➔ Act) ---")
+						thoughtsStarted = true
+					}
+					fmt.Print(ui.MutedStyle.Render(chunk))
+					return
 				}
+				if !answerStarted {
+					if thoughtsStarted {
+						fmt.Println("\n----------------------------------------")
+					}
+					fmt.Println("--- Streaming Model Response ---")
+					answerStarted = true
+				}
+				fmt.Print(chunk)
 			})
-			fmt.Println("\n--------------------------------")
+			if answerStarted {
+				fmt.Println("\n--------------------------------")
+			} else if thoughtsStarted {
+				fmt.Println("\n----------------------------------------")
+			}
 		} else {
 			result, err = runner.Execute(ctx, genaiClient, req)
 		}

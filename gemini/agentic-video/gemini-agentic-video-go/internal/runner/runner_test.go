@@ -204,3 +204,40 @@ func TestBenchmarkResultStruct(t *testing.T) {
 		t.Errorf("BenchmarkResult.StaticResult.Mode = %q, want %q", res.StaticResult.Mode, genai.MediaProcessingStatic)
 	}
 }
+
+func TestExtractThoughtHeadline(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{
+			name:  "empty",
+			input: "   ",
+			want:  "",
+		},
+		{
+			name:  "latest_bold_heading",
+			input: "**Scanning transcript**\nLooking at intro.\n\n**Checking revenue slides**\nInspecting 24:51.",
+			want:  "Checking revenue slides",
+		},
+		{
+			name:  "plain_first_line",
+			input: "\nInspecting the opening 30 seconds\nSecond line details",
+			want:  "Inspecting the opening 30 seconds",
+		},
+		{
+			name:  "truncates_long_heading",
+			input: "**" + "This is an extraordinarily long reasoning headline that exceeds fifty six runes" + "**",
+			want:  "This is an extraordinarily long reasoning headline that…",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := extractThoughtHeadline(tt.input); got != tt.want {
+				t.Errorf("extractThoughtHeadline(%q) = %q, want %q", tt.input, got, tt.want)
+			}
+		})
+	}
+}

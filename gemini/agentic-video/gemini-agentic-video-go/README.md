@@ -215,7 +215,9 @@ make run
 | `--json` | `false` | Emit structured JSON output for Agent-to-Agent (A2A) and programmatic pipelines |
 | `--timeout` | `10m` | Per-command context execution timeout (e.g. `2m`, `5m`, `10m`) |
 | `--show-thoughts` | `false` | Display intermediate Think ➔ Act reasoning hops and tool-hop count (`example`, `run`, `multivideo`) |
-| `--stream` | `false` | Stream response tokens in real time via `GenerateContentStream` (`run`) |
+| `--stream` | `false` / `true` | Stream response tokens and live thought/hop progress via `GenerateContentStream` (`run`: default `false`; `compare`: default `true`) |
+| `--debug` | `false` | Enable structured debug logging (`log/slog`) of HTTP requests, TTFB, and streaming milestones to stderr |
+| `--log-file` | `""` | Write structured debug logs to a file path (auto-enables debug logging without cluttering the live TUI) |
 
 ### Cross-Compilation
 

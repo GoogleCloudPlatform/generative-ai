@@ -18,6 +18,7 @@ package runner
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -34,7 +35,24 @@ type Request struct {
 	Mode            genai.MediaProcessing
 	ThinkingLevel   genai.ThinkingLevel
 	IncludeThoughts bool
+	Stream          bool
+	OnProgress      ProgressCallback
+	Logger          *slog.Logger
 }
+
+// StreamProgress captures mid-flight streaming activity for live progress displays and logging.
+type StreamProgress struct {
+	ModelID       string
+	Mode          genai.MediaProcessing
+	Phase         string
+	ToolHops      int
+	ThoughtChars  int
+	TextChars     int
+	LatestThought string
+}
+
+// ProgressCallback receives mid-flight streaming activity updates during execution.
+type ProgressCallback func(progress StreamProgress)
 
 // VideoInput represents a video in a multi-video request.
 type VideoInput struct {
@@ -143,14 +161,45 @@ func Execute(ctx context.Context, client *genai.Client, req Request) (*Result, e
 		},
 	}
 
+	if req.Logger != nil {
+		req.Logger.Debug("execute start",
+			"model", req.ModelID,
+			"mode", string(req.Mode),
+			"thinking", string(req.ThinkingLevel),
+			"include_thoughts", req.IncludeThoughts,
+			"video_uri", NormalizeVideoURI(req.VideoURI),
+		)
+	}
+
 	start := time.Now()
 	response, err := client.Models.GenerateContent(ctx, req.ModelID, contents, genConfig)
 	duration := time.Since(start)
 	if err != nil {
+		if req.Logger != nil {
+			req.Logger.Error("execute error",
+				"model", req.ModelID,
+				"mode", string(req.Mode),
+				"duration", duration.Round(time.Millisecond).String(),
+				"err", err,
+			)
+		}
 		return nil, fmt.Errorf("generating content: %w", err)
 	}
 
 	thoughts, hops := extractResponseDetails(response)
+	if req.Logger != nil {
+		var totalTokens int32
+		if response.UsageMetadata != nil {
+			totalTokens = response.UsageMetadata.TotalTokenCount
+		}
+		req.Logger.Debug("execute complete",
+			"model", req.ModelID,
+			"mode", string(req.Mode),
+			"duration", duration.Round(time.Millisecond).String(),
+			"tool_hops", hops,
+			"total_tokens", totalTokens,
+		)
+	}
 
 	return &Result{
 		Mode:     req.Mode,
@@ -190,12 +239,50 @@ func ExecuteStream(ctx context.Context, client *genai.Client, req Request, onChu
 		},
 	}
 
+	if req.Logger != nil {
+		req.Logger.Debug("stream start",
+			"model", req.ModelID,
+			"mode", string(req.Mode),
+			"thinking", string(req.ThinkingLevel),
+			"include_thoughts", req.IncludeThoughts,
+			"video_uri", NormalizeVideoURI(req.VideoURI),
+		)
+	}
+	if req.OnProgress != nil {
+		req.OnProgress(StreamProgress{
+			ModelID: req.ModelID,
+			Mode:    req.Mode,
+			Phase:   "connecting",
+		})
+	}
+
 	start := time.Now()
 	var textBuilder strings.Builder
 	var thoughtBuilder strings.Builder
 	var thoughts []string
 	var sigOnlyParts int
+	var thoughtChars int
+	var textChars int
+	var firstChunkSeen bool
+	var answerStarted bool
+	var lastHeadline string
+	var lastLoggedHops int
 	var lastUsage *genai.GenerateContentResponseUsageMetadata
+
+	emitProgress := func(phase string) {
+		if req.OnProgress == nil {
+			return
+		}
+		req.OnProgress(StreamProgress{
+			ModelID:       req.ModelID,
+			Mode:          req.Mode,
+			Phase:         phase,
+			ToolHops:      (sigOnlyParts + 1) / 2,
+			ThoughtChars:  thoughtChars,
+			TextChars:     textChars,
+			LatestThought: lastHeadline,
+		})
+	}
 
 	flushThought := func() {
 		if trimmed := strings.TrimSpace(thoughtBuilder.String()); trimmed != "" {
@@ -206,10 +293,29 @@ func ExecuteStream(ctx context.Context, client *genai.Client, req Request, onChu
 
 	for chunk, err := range client.Models.GenerateContentStream(ctx, req.ModelID, contents, genConfig) {
 		if err != nil {
+			if req.Logger != nil {
+				req.Logger.Error("stream error",
+					"model", req.ModelID,
+					"mode", string(req.Mode),
+					"duration", time.Since(start).Round(time.Millisecond).String(),
+					"tool_hops", (sigOnlyParts+1)/2,
+					"err", err,
+				)
+			}
 			return nil, fmt.Errorf("streaming content: %w", err)
 		}
 		if chunk == nil {
 			continue
+		}
+		if !firstChunkSeen {
+			firstChunkSeen = true
+			if req.Logger != nil {
+				req.Logger.Debug("stream first chunk",
+					"model", req.ModelID,
+					"mode", string(req.Mode),
+					"ttfb", time.Since(start).Round(time.Millisecond).String(),
+				)
+			}
 		}
 		if chunk.UsageMetadata != nil {
 			lastUsage = chunk.UsageMetadata
@@ -225,6 +331,19 @@ func ExecuteStream(ctx context.Context, client *genai.Client, req Request, onChu
 				if part.Thought {
 					if part.Text != "" {
 						thoughtBuilder.WriteString(part.Text)
+						thoughtChars += len(part.Text)
+						if headline := extractThoughtHeadline(thoughtBuilder.String()); headline != "" && headline != lastHeadline {
+							lastHeadline = headline
+							if req.Logger != nil {
+								req.Logger.Debug("stream thought",
+									"model", req.ModelID,
+									"mode", string(req.Mode),
+									"elapsed", time.Since(start).Round(time.Millisecond).String(),
+									"headline", headline,
+								)
+							}
+						}
+						emitProgress("thinking")
 						if onChunk != nil {
 							onChunk(part.Text, true)
 						}
@@ -234,24 +353,65 @@ func ExecuteStream(ctx context.Context, client *genai.Client, req Request, onChu
 				if part.Text != "" {
 					flushThought()
 					textBuilder.WriteString(part.Text)
+					textChars += len(part.Text)
+					if !answerStarted {
+						answerStarted = true
+						if req.Logger != nil {
+							req.Logger.Debug("stream answer start",
+								"model", req.ModelID,
+								"mode", string(req.Mode),
+								"elapsed", time.Since(start).Round(time.Millisecond).String(),
+								"tool_hops", (sigOnlyParts+1)/2,
+							)
+						}
+					}
+					emitProgress("streaming")
 					if onChunk != nil {
 						onChunk(part.Text, false)
 					}
 				} else if len(part.ThoughtSignature) > 0 {
 					flushThought()
 					sigOnlyParts++
+					hops := (sigOnlyParts + 1) / 2
+					if req.Logger != nil && hops > lastLoggedHops {
+						lastLoggedHops = hops
+						req.Logger.Debug("stream tool hop",
+							"model", req.ModelID,
+							"mode", string(req.Mode),
+							"elapsed", time.Since(start).Round(time.Millisecond).String(),
+							"tool_hops", hops,
+						)
+					}
+					emitProgress("loading_video")
 				}
 			}
 		}
 	}
 	flushThought()
 	duration := time.Since(start)
+	hops := (sigOnlyParts + 1) / 2
+
+	if req.Logger != nil {
+		var totalTokens int32
+		if lastUsage != nil {
+			totalTokens = lastUsage.TotalTokenCount
+		}
+		req.Logger.Debug("stream complete",
+			"model", req.ModelID,
+			"mode", string(req.Mode),
+			"duration", duration.Round(time.Millisecond).String(),
+			"tool_hops", hops,
+			"thought_chars", thoughtChars,
+			"text_chars", textChars,
+			"total_tokens", totalTokens,
+		)
+	}
 
 	return &Result{
 		Mode:     req.Mode,
 		Text:     textBuilder.String(),
 		Thoughts: thoughts,
-		ToolHops: (sigOnlyParts + 1) / 2,
+		ToolHops: hops,
 		Duration: duration,
 		Usage:    lastUsage,
 	}, nil
@@ -462,7 +622,7 @@ func ExecuteConcurrentBenchmark(
 	// Goroutine 1: Agentic Processing
 	go func() {
 		defer wg.Done()
-		agenticResult, agenticErr := Execute(ctx, client, agenticReq)
+		agenticResult, agenticErr := executeBenchmarkRequest(ctx, client, agenticReq)
 		mu.Lock()
 		res.AgenticResult = agenticResult
 		res.AgenticError = agenticErr
@@ -475,7 +635,7 @@ func ExecuteConcurrentBenchmark(
 	// Goroutine 2: Static 1-FPS Processing
 	go func() {
 		defer wg.Done()
-		staticResult, staticErr := Execute(ctx, client, staticReq)
+		staticResult, staticErr := executeBenchmarkRequest(ctx, client, staticReq)
 		mu.Lock()
 		res.StaticResult = staticResult
 		res.StaticError = staticErr
@@ -509,7 +669,7 @@ func ExecuteMultiModelBenchmark(
 			modelReq := req
 			modelReq.ModelID = modelID
 			mStart := time.Now()
-			result, err := Execute(ctx, client, modelReq)
+			result, err := executeBenchmarkRequest(ctx, client, modelReq)
 			mDur := time.Since(mStart)
 
 			mu.Lock()
@@ -528,6 +688,63 @@ func ExecuteMultiModelBenchmark(
 
 	wg.Wait()
 	return results
+}
+
+func executeBenchmarkRequest(ctx context.Context, client *genai.Client, req Request) (*Result, error) {
+	if req.Stream || req.OnProgress != nil {
+		return ExecuteStream(ctx, client, req, nil)
+	}
+	return Execute(ctx, client, req)
+}
+
+// extractThoughtHeadline extracts the latest markdown bold heading (e.g. "**Scanning transcript**")
+// or falls back to the first concise non-empty line of a reasoning block.
+func extractThoughtHeadline(text string) string {
+	const maxLen = 56
+	trimmed := strings.TrimSpace(text)
+	if trimmed == "" {
+		return ""
+	}
+
+	// Prefer the latest **Heading** marker emitted by Gemini thought summaries.
+	var latestHeading string
+	search := trimmed
+	for {
+		_, after, ok := strings.Cut(search, "**")
+		if !ok {
+			break
+		}
+		heading, rest, ok := strings.Cut(after, "**")
+		if !ok {
+			break
+		}
+		if h := strings.TrimSpace(heading); h != "" && !strings.Contains(h, "\n") {
+			latestHeading = h
+		}
+		search = rest
+	}
+	if latestHeading != "" {
+		return truncateRunes(latestHeading, maxLen)
+	}
+
+	// Fall back to the first non-empty line.
+	for _, line := range strings.Split(trimmed, "\n") {
+		if l := strings.TrimSpace(line); l != "" {
+			return truncateRunes(l, maxLen)
+		}
+	}
+	return ""
+}
+
+func truncateRunes(s string, maxLen int) string {
+	runes := []rune(s)
+	if len(runes) <= maxLen {
+		return s
+	}
+	if maxLen <= 1 {
+		return string(runes[:maxLen])
+	}
+	return string(runes[:maxLen-1]) + "…"
 }
 
 // ParseThinkingLevel maps string representation to genai.ThinkingLevel.

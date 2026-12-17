@@ -15,6 +15,12 @@
 package client
 
 import (
+	"bytes"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"strings"
 	"testing"
 )
 
@@ -136,5 +142,119 @@ func TestNewClient_BackendValidation(t *testing.T) {
 				t.Errorf("New(ctx, %+v) error = nil, want non-nil error", tt.cfg)
 			}
 		})
+	}
+}
+
+func TestSanitizeURL(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{
+			name:  "redacts_api_key_query",
+			input: "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:streamGenerateContent?alt=sse&key=secret123",
+			want:  "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:streamGenerateContent?alt=sse&key=REDACTED",
+		},
+		{
+			name:  "preserves_non_secret_params",
+			input: "https://aiplatform.googleapis.com/v1/projects/p/locations/global/publishers/google/models/gemini-4-argon:streamGenerateContent?alt=sse",
+			want:  "https://aiplatform.googleapis.com/v1/projects/p/locations/global/publishers/google/models/gemini-4-argon:streamGenerateContent?alt=sse",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			parsed, err := url.Parse(tt.input)
+			if err != nil {
+				t.Fatalf("url.Parse(%q) error = %v", tt.input, err)
+			}
+			if got := sanitizeURL(parsed); got != tt.want {
+				t.Errorf("sanitizeURL(%q) = %q, want %q", tt.input, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestExtractModelFromPath(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{
+			name:  "vertex_stream_path",
+			input: "https://aiplatform.googleapis.com/v1/projects/p/locations/global/publishers/google/models/gemini-4-argon:streamGenerateContent",
+			want:  "gemini-4-argon",
+		},
+		{
+			name:  "gemini_api_generate_path",
+			input: "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent",
+			want:  "gemini-4-neon",
+		},
+		{
+			name:  "no_models_segment",
+			input: "https://example.com/healthz",
+			want:  "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			parsed, err := url.Parse(tt.input)
+			if err != nil {
+				t.Fatalf("url.Parse(%q) error = %v", tt.input, err)
+			}
+			if got := extractModelFromPath(parsed); got != tt.want {
+				t.Errorf("extractModelFromPath(%q) = %q, want %q", tt.input, got, tt.want)
+			}
+		})
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (fn roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return fn(req)
+}
+
+func TestLoggingTransport(t *testing.T) {
+	stub := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header: http.Header{
+				"Content-Type":      []string{"text/event-stream"},
+				"X-Goog-Request-Id": []string{"req-test-123"},
+			},
+			Body: io.NopCloser(strings.NewReader("data: ok\n\n")),
+		}, nil
+	})
+
+	var buf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	httpClient := &http.Client{
+		Transport: newLoggingTransport(stub, logger),
+	}
+
+	reqURL := "https://generativelanguage.googleapis.com/v1/models/gemini-4-argon:streamGenerateContent?alt=sse&key=super-secret"
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, reqURL, nil)
+	if err != nil {
+		t.Fatalf("http.NewRequestWithContext(%q) error = %v", reqURL, err)
+	}
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		t.Fatalf("httpClient.Do(%q) error = %v", reqURL, err)
+	}
+	_, _ = io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+
+	logged := buf.String()
+	for _, want := range []string{"http request start", "http response headers", "http response complete", "model=gemini-4-argon", "request_id=req-test-123", "key=REDACTED"} {
+		if !strings.Contains(logged, want) {
+			t.Errorf("loggingTransport output missing %q; output:\n%s", want, logged)
+		}
+	}
+	if strings.Contains(logged, "super-secret") {
+		t.Errorf("loggingTransport leaked secret API key in logs:\n%s", logged)
 	}
 }

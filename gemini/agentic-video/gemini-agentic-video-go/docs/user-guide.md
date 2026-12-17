@@ -321,6 +321,8 @@ gemini-agentic-video-go [command] [flags]
 - `-b, --backend string`: Backend: `"enterprise"` (default), `"vertex"`, or `"gemini"` (API key).
 - `--json`: Emit structured JSON output for Agent-to-Agent (A2A) and programmatic consumption.
 - `--timeout duration`: Maximum execution timeout per command (default `10m`).
+- `--debug`: Enable structured debug logging (`log/slog`) of HTTP requests, TTFB, and streaming milestones to stderr.
+- `--log-file string`: Write structured debug logs to a file path (ideal for live `compare` runs without interleaving with the TUI ticker).
 
 ### Commands
 
@@ -346,7 +348,7 @@ gemini-agentic-video-go run \
 ```
 
 #### 3. `compare [flags]`
-Runs an automated side-by-side benchmark comparing Agentic vs. Static processing or multiple model generations (`--models=4`, `--models=all`, `--models=flash`, or `--models=carbon,neon`):
+Runs an automated side-by-side benchmark comparing Agentic vs. Static processing or multiple model generations (`--models=4`, `--models=all`, `--models=flash`, or `--models=carbon,neon`). Benchmarks stream by default (`--stream=true`) for live thought/hop progress and connection keepalive; pair with `--log-file debug.log` to capture full HTTP/stream diagnostics:
 ```bash
 gemini-agentic-video-go compare \
   --video="https://www.youtube.com/watch?v=LzExSq9DU9w" \

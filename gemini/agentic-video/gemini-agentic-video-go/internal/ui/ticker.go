@@ -24,6 +24,7 @@ import (
 	"github.com/GoogleCloudPlatform/generative-ai/gemini/agentic-video/gemini-agentic-video-go/internal/runner"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/mattn/go-isatty"
+	"google.golang.org/genai"
 )
 
 var (
@@ -34,18 +35,20 @@ var (
 
 // BenchmarkTracker manages live concurrent terminal telemetry for side-by-side benchmark runs.
 type BenchmarkTracker struct {
-	isTTY        bool
-	startTime    time.Time
-	mu           sync.Mutex
-	agenticDone  bool
-	agenticRes   *runner.Result
-	agenticErr   error
-	staticDone   bool
-	staticRes    *runner.Result
-	staticErr    error
-	stopChan     chan struct{}
-	doneChan     chan struct{}
-	hasDrawnOnce bool
+	isTTY           bool
+	startTime       time.Time
+	mu              sync.Mutex
+	agenticDone     bool
+	agenticRes      *runner.Result
+	agenticErr      error
+	agenticProgress runner.StreamProgress
+	staticDone      bool
+	staticRes       *runner.Result
+	staticErr       error
+	staticProgress  runner.StreamProgress
+	stopChan        chan struct{}
+	doneChan        chan struct{}
+	hasDrawnOnce    bool
 }
 
 // NewBenchmarkTracker initializes a concurrent benchmark progress tracker.
@@ -146,6 +149,18 @@ func (bt *BenchmarkTracker) Update(agenticDone, staticDone bool, aRes, sRes *run
 	}
 }
 
+// UpdateProgress records mid-flight streaming progress for either benchmark pipeline.
+func (bt *BenchmarkTracker) UpdateProgress(progress runner.StreamProgress) {
+	bt.mu.Lock()
+	defer bt.mu.Unlock()
+
+	if progress.Mode == genai.MediaProcessingStatic {
+		bt.staticProgress = progress
+		return
+	}
+	bt.agenticProgress = progress
+}
+
 // SetErrors records execution errors for pipelines if any occur.
 func (bt *BenchmarkTracker) SetErrors(agenticErr, staticErr error) {
 	bt.mu.Lock()
@@ -190,7 +205,7 @@ func (bt *BenchmarkTracker) redraw(isFinal bool) {
 		aStatus = badgeRunning
 		aDetails = fmt.Sprintf("%-7s • %s",
 			CyanStyle.Render(fmt.Sprintf("%v", elapsed)),
-			MutedStyle.Render("seeking & inspecting timeline chunks..."),
+			MutedStyle.Render(formatProgressStatus(bt.agenticProgress, "seeking & inspecting timeline chunks...")),
 		)
 	}
 
@@ -214,7 +229,7 @@ func (bt *BenchmarkTracker) redraw(isFinal bool) {
 		sStatus = badgeRunning
 		sDetails = fmt.Sprintf("%-7s • %s",
 			CyanStyle.Render(fmt.Sprintf("%v", elapsed)),
-			MutedStyle.Render("pre-ingesting full 1-FPS frame timeline..."),
+			MutedStyle.Render(formatProgressStatus(bt.staticProgress, "pre-ingesting full 1-FPS frame timeline...")),
 		)
 	}
 
@@ -252,11 +267,13 @@ func FormatElapsed(d time.Duration) string {
 
 // MultiModelState stores progress for a specific model during a multi-model shootout.
 type MultiModelState struct {
-	ModelID  string
-	Done     bool
-	Result   *runner.Result
-	Error    error
-	Duration time.Duration
+	ModelID          string
+	Done             bool
+	Result           *runner.Result
+	Error            error
+	Duration         time.Duration
+	Progress         runner.StreamProgress
+	lastLoggedStatus string
 }
 
 // MultiModelTracker tracks live concurrent execution across multiple models simultaneously.
@@ -360,6 +377,26 @@ func (mt *MultiModelTracker) Update(modelID string, done bool, res *runner.Resul
 	}
 }
 
+// UpdateProgress records mid-flight streaming activity for a specific model.
+func (mt *MultiModelTracker) UpdateProgress(progress runner.StreamProgress) {
+	mt.mu.Lock()
+	defer mt.mu.Unlock()
+
+	state, ok := mt.modelMap[progress.ModelID]
+	if !ok || state.Done {
+		return
+	}
+	state.Progress = progress
+
+	if !mt.isTTY {
+		milestone := formatNonTTYMilestone(progress)
+		if milestone != "" && milestone != state.lastLoggedStatus {
+			state.lastLoggedStatus = milestone
+			fmt.Printf("[%s] ⋯ %s: %s\n", mt.formatElapsed(time.Since(mt.startTime)), progress.ModelID, milestone)
+		}
+	}
+}
+
 // Stop terminates the ticker loop.
 func (mt *MultiModelTracker) Stop() {
 	if !mt.isTTY {
@@ -401,7 +438,7 @@ func (mt *MultiModelTracker) redraw(isFinal bool) {
 			status = badgeRunning
 			details = fmt.Sprintf("%-7s • %s",
 				CyanStyle.Render(fmt.Sprintf("%v", elapsed)),
-				MutedStyle.Render("seeking & inspecting timeline chunks..."),
+				MutedStyle.Render(formatProgressStatus(m.Progress, "seeking & inspecting timeline chunks...")),
 			)
 		}
 
@@ -446,4 +483,54 @@ func (mt *MultiModelTracker) redraw(isFinal bool) {
 
 func (mt *MultiModelTracker) formatElapsed(d time.Duration) string {
 	return FormatElapsed(d)
+}
+
+func formatProgressStatus(p runner.StreamProgress, fallback string) string {
+	switch p.Phase {
+	case "connecting":
+		return "connecting & analyzing prompt..."
+	case "loading_video":
+		if p.ToolHops > 0 {
+			return fmt.Sprintf("hop %d • loading video chunks...", p.ToolHops)
+		}
+		return "loading video chunks..."
+	case "thinking":
+		prefix := ""
+		if p.ToolHops > 0 {
+			prefix = fmt.Sprintf("hop %d • ", p.ToolHops)
+		}
+		if p.LatestThought != "" {
+			return fmt.Sprintf("%sthinking: %s", prefix, p.LatestThought)
+		}
+		if p.ThoughtChars > 0 {
+			return fmt.Sprintf("%sthinking (%d chars)...", prefix, p.ThoughtChars)
+		}
+		return prefix + "thinking..."
+	case "streaming":
+		if p.ToolHops > 0 {
+			return fmt.Sprintf("streaming answer (%d chars, %d hops)...", p.TextChars, p.ToolHops)
+		}
+		return fmt.Sprintf("streaming answer (%d chars)...", p.TextChars)
+	default:
+		return fallback
+	}
+}
+
+func formatNonTTYMilestone(p runner.StreamProgress) string {
+	switch p.Phase {
+	case "loading_video":
+		if p.ToolHops > 0 {
+			return fmt.Sprintf("hop %d (loading video chunks)", p.ToolHops)
+		}
+	case "thinking":
+		if p.LatestThought != "" {
+			if p.ToolHops > 0 {
+				return fmt.Sprintf("hop %d thinking — %s", p.ToolHops, p.LatestThought)
+			}
+			return fmt.Sprintf("thinking — %s", p.LatestThought)
+		}
+	case "streaming":
+		return "streaming answer"
+	}
+	return ""
 }

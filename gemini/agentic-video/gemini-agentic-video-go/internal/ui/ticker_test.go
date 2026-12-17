@@ -33,6 +33,19 @@ func TestBenchmarkTrackerLifecycle(t *testing.T) {
 	tracker.isTTY = false
 	tracker.Start()
 
+	tracker.UpdateProgress(runner.StreamProgress{
+		ModelID:       "gemini-4-hydrogen",
+		Mode:          genai.MediaProcessingAgentic,
+		Phase:         "thinking",
+		ToolHops:      1,
+		LatestThought: "Scanning transcript",
+	})
+	tracker.UpdateProgress(runner.StreamProgress{
+		ModelID: "gemini-4-hydrogen",
+		Mode:    genai.MediaProcessingStatic,
+		Phase:   "streaming",
+	})
+
 	// Simulate Agentic finish
 	aRes := &runner.Result{
 		Title:    "Agentic Run",
@@ -84,6 +97,29 @@ func TestMultiModelTrackerLifecycle(t *testing.T) {
 	tracker.isTTY = false
 	tracker.Start()
 
+	// Stream live progress milestones before completion
+	tracker.UpdateProgress(runner.StreamProgress{
+		ModelID:       "gemini-4-argon",
+		Mode:          genai.MediaProcessingAgentic,
+		Phase:         "loading_video",
+		ToolHops:      1,
+		LatestThought: "Checking revenue slides",
+	})
+	tracker.UpdateProgress(runner.StreamProgress{
+		ModelID:       "gemini-4-argon",
+		Mode:          genai.MediaProcessingAgentic,
+		Phase:         "thinking",
+		ToolHops:      2,
+		LatestThought: "Verifying Q4 cloud backlog",
+	})
+	tracker.UpdateProgress(runner.StreamProgress{
+		ModelID:   "gemini-4-argon",
+		Mode:      genai.MediaProcessingAgentic,
+		Phase:     "streaming",
+		ToolHops:  2,
+		TextChars: 320,
+	})
+
 	// Update first model
 	tracker.Update("gemini-3.8-flash", true, &runner.Result{
 		Title:    "gemini-3.8-flash",
@@ -115,4 +151,46 @@ func TestMultiModelTrackerLifecycle(t *testing.T) {
 	tracker.Update("gemini-3.5-flash-lite", true, nil, errors.New("deadline exceeded"))
 
 	tracker.Stop()
+}
+
+func TestFormatProgressStatus(t *testing.T) {
+	tests := []struct {
+		name     string
+		progress runner.StreamProgress
+		want     string
+	}{
+		{
+			name:     "fallback_when_empty",
+			progress: runner.StreamProgress{},
+			want:     "default",
+		},
+		{
+			name:     "connecting",
+			progress: runner.StreamProgress{Phase: "connecting"},
+			want:     "connecting & analyzing prompt...",
+		},
+		{
+			name:     "loading_video_with_hops",
+			progress: runner.StreamProgress{Phase: "loading_video", ToolHops: 2},
+			want:     "hop 2 • loading video chunks...",
+		},
+		{
+			name:     "thinking_with_headline",
+			progress: runner.StreamProgress{Phase: "thinking", ToolHops: 1, LatestThought: "Scanning revenue slides"},
+			want:     "hop 1 • thinking: Scanning revenue slides",
+		},
+		{
+			name:     "streaming_answer",
+			progress: runner.StreamProgress{Phase: "streaming", ToolHops: 2, TextChars: 512},
+			want:     "streaming answer (512 chars, 2 hops)...",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := formatProgressStatus(tt.progress, "default"); got != tt.want {
+				t.Errorf("formatProgressStatus(%+v, %q) = %q, want %q", tt.progress, "default", got, tt.want)
+			}
+		})
+	}
 }

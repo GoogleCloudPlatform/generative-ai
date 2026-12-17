@@ -31,6 +31,7 @@ var (
 	compareThinking   string
 	compareConcurrent bool
 	compareModels     string
+	compareStream     bool
 )
 
 // compareCmd represents the compare command.
@@ -91,10 +92,18 @@ var compareCmd = &cobra.Command{
 			}
 
 			results := runner.ExecuteMultiModelBenchmark(ctx, genaiClient, modelsList, runner.Request{
-				VideoURI:      compareVideoURI,
-				Prompt:        comparePrompt,
-				Mode:          genai.MediaProcessingAgentic,
-				ThinkingLevel: thinking,
+				VideoURI:        compareVideoURI,
+				Prompt:          comparePrompt,
+				Mode:            genai.MediaProcessingAgentic,
+				ThinkingLevel:   thinking,
+				IncludeThoughts: compareStream,
+				Stream:          compareStream,
+				Logger:          debugLogger,
+				OnProgress: func(progress runner.StreamProgress) {
+					if tracker != nil {
+						tracker.UpdateProgress(progress)
+					}
+				},
 			}, func(mID string, done bool, result *runner.Result, err error) {
 				if tracker != nil {
 					tracker.Update(mID, done, result, err)
@@ -128,10 +137,18 @@ var compareCmd = &cobra.Command{
 			}
 
 			benchResult := runner.ExecuteConcurrentBenchmark(ctx, genaiClient, runner.Request{
-				ModelID:       targetModel,
-				VideoURI:      compareVideoURI,
-				Prompt:        comparePrompt,
-				ThinkingLevel: thinking,
+				ModelID:         targetModel,
+				VideoURI:        compareVideoURI,
+				Prompt:          comparePrompt,
+				ThinkingLevel:   thinking,
+				IncludeThoughts: compareStream,
+				Stream:          compareStream,
+				Logger:          debugLogger,
+				OnProgress: func(progress runner.StreamProgress) {
+					if tracker != nil {
+						tracker.UpdateProgress(progress)
+					}
+				},
 			}, func(agenticDone, staticDone bool, agenticResult, staticResult *runner.Result, aErr, sErr error) {
 				if tracker != nil {
 					tracker.Update(agenticDone, staticDone, agenticResult, staticResult, aErr, sErr)
@@ -173,6 +190,7 @@ var compareCmd = &cobra.Command{
 			Prompt:        comparePrompt,
 			Mode:          genai.MediaProcessingAgentic,
 			ThinkingLevel: thinking,
+			Logger:        debugLogger,
 		})
 		if err != nil {
 			return fmt.Errorf("agentic run failed: %w", err)
@@ -190,6 +208,7 @@ var compareCmd = &cobra.Command{
 			Prompt:        comparePrompt,
 			Mode:          genai.MediaProcessingStatic,
 			ThinkingLevel: thinking,
+			Logger:        debugLogger,
 		})
 		if err != nil {
 			return fmt.Errorf("static run failed: %w", err)
@@ -272,4 +291,5 @@ func init() {
 	compareCmd.Flags().StringVar(&compareThinking, "thinking", "medium", "Thinking level: 'low', 'medium', or 'high'")
 	compareCmd.Flags().BoolVar(&compareConcurrent, "concurrent", true, "Execute Agentic and Static benchmarks concurrently in parallel goroutines with live telemetry")
 	compareCmd.Flags().StringVar(&compareModels, "models", "", "Compare across multiple models (e.g. 'all', '4', 'flash', or 'hydrogen,argon,carbon,neon')")
+	compareCmd.Flags().BoolVar(&compareStream, "stream", true, "Stream benchmark responses for live thought/hop progress and connection keepalive")
 }

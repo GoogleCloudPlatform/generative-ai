@@ -18,6 +18,8 @@ package client
 import (
 	"context"
 	"fmt"
+	"log/slog"
+	"net/http"
 	"os"
 	"os/exec"
 	"strings"
@@ -31,6 +33,7 @@ type Config struct {
 	Project  string
 	Location string
 	APIKey   string
+	Logger   *slog.Logger
 }
 
 // New initializes a Google Gen AI Client with the selected backend.
@@ -67,6 +70,17 @@ func New(ctx context.Context, cfg Config) (*genai.Client, error) {
 		clientCfg.APIKey = apiKey
 	default:
 		return nil, fmt.Errorf("unsupported backend %q\nHint: use --backend=enterprise, --backend=vertex, or --backend=gemini", cfg.Backend)
+	}
+
+	if cfg.Logger != nil {
+		clientCfg.HTTPClient = &http.Client{
+			Transport: newLoggingTransport(http.DefaultTransport, cfg.Logger),
+		}
+		if clientCfg.Backend == genai.BackendEnterprise || clientCfg.Backend == genai.BackendVertexAI {
+			if err := clientCfg.UseDefaultCredentials(); err != nil {
+				return nil, fmt.Errorf("configuring default credentials for logging HTTP client: %w", err)
+			}
+		}
 	}
 
 	return genai.NewClient(ctx, clientCfg)

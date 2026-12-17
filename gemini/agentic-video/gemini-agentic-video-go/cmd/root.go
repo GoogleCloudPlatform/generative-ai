@@ -19,6 +19,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"log/slog"
 	"os"
 	"time"
 
@@ -34,12 +36,16 @@ const (
 )
 
 var (
-	modelFlag    string
-	projectFlag  string
-	locationFlag string
-	backendFlag  string
-	jsonFlag     bool
-	timeoutFlag  time.Duration
+	modelFlag     string
+	projectFlag   string
+	locationFlag  string
+	backendFlag   string
+	jsonFlag      bool
+	timeoutFlag   time.Duration
+	debugFlag     bool
+	logFileFlag   string
+	debugLogger   *slog.Logger
+	logFileCloser io.Closer
 )
 
 // RootCmd represents the base command when called without any subcommands.
@@ -69,6 +75,12 @@ Powered by Google Gen AI SDK (google.golang.org/genai) and the Gemini 4 series
 
   # Emit structured JSON for automated pipelines / agents
   gemini-agentic-video-go example list --json`,
+	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+		return initDebugLogger()
+	},
+	PersistentPostRunE: func(cmd *cobra.Command, args []string) error {
+		return closeDebugLogger()
+	},
 }
 
 // Execute adds all child commands to the root command and sets flags appropriately.
@@ -88,6 +100,8 @@ func init() {
 	RootCmd.PersistentFlags().StringVarP(&backendFlag, "backend", "b", "enterprise", "Client backend: 'enterprise', 'vertex', or 'gemini'")
 	RootCmd.PersistentFlags().BoolVar(&jsonFlag, "json", false, "Emit structured JSON output for programmatic and A2A consumption")
 	RootCmd.PersistentFlags().DurationVar(&timeoutFlag, "timeout", 10*time.Minute, "Maximum execution timeout per command (e.g. 2m, 5m, 10m)")
+	RootCmd.PersistentFlags().BoolVar(&debugFlag, "debug", false, "Enable structured debug logging (HTTP requests, TTFB, streaming milestones) to stderr or --log-file")
+	RootCmd.PersistentFlags().StringVar(&logFileFlag, "log-file", "", "Write structured debug logs to file path (ideal for live compare runs without cluttering TUI)")
 }
 
 // InitClient initializes and returns the Gen AI client with resolved project configuration.
@@ -99,6 +113,7 @@ func InitClient(ctx context.Context) (*genai.Client, error) {
 		Backend:  backendFlag,
 		Project:  proj,
 		Location: loc,
+		Logger:   debugLogger,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("initializing Gen AI client: %w", err)
@@ -106,9 +121,51 @@ func InitClient(ctx context.Context) (*genai.Client, error) {
 
 	if !jsonFlag {
 		fmt.Println(ui.RenderBanner(modelFlag, backendFlag, proj, loc))
+		if logFileFlag != "" {
+			fmt.Printf("%s %s\n\n", ui.MutedStyle.Render("Debug log:"), ui.CyanStyle.Render(logFileFlag))
+		}
 	}
 
 	return genaiClient, nil
+}
+
+func initDebugLogger() error {
+	if err := closeDebugLogger(); err != nil {
+		return err
+	}
+	if !debugFlag && logFileFlag == "" {
+		return nil
+	}
+
+	var out io.Writer = os.Stderr
+	if logFileFlag != "" {
+		f, err := os.OpenFile(logFileFlag, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+		if err != nil {
+			return fmt.Errorf("opening log file %q: %w", logFileFlag, err)
+		}
+		logFileCloser = f
+		out = f
+	}
+
+	handler := slog.NewTextHandler(out, &slog.HandlerOptions{Level: slog.LevelDebug})
+	debugLogger = slog.New(handler)
+	debugLogger.Debug("debug logging initialized",
+		"model", modelFlag,
+		"backend", backendFlag,
+		"timeout", timeoutFlag.String(),
+		"log_file", logFileFlag,
+	)
+	return nil
+}
+
+func closeDebugLogger() error {
+	debugLogger = nil
+	if logFileCloser != nil {
+		err := logFileCloser.Close()
+		logFileCloser = nil
+		return err
+	}
+	return nil
 }
 
 // withCommandTimeout wraps ctx with timeoutFlag if timeoutFlag > 0.

@@ -30,6 +30,15 @@ func TestSubcommandRegistrationAndA2AMetadata(t *testing.T) {
 	if RootCmd.PersistentFlags().Lookup("timeout") == nil {
 		t.Errorf("RootCmd missing persistent --timeout flag")
 	}
+	if RootCmd.PersistentFlags().Lookup("debug") == nil {
+		t.Errorf("RootCmd missing persistent --debug flag")
+	}
+	if RootCmd.PersistentFlags().Lookup("log-file") == nil {
+		t.Errorf("RootCmd missing persistent --log-file flag")
+	}
+	if compareCmd.Flags().Lookup("stream") == nil {
+		t.Errorf("compareCmd missing --stream flag")
+	}
 
 	subcommands := []string{"example", "run", "compare", "multivideo", "multiturn"}
 
