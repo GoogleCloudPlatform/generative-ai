@@ -37,24 +37,28 @@ var (
 var compareCmd = &cobra.Command{
 	Use:     "compare",
 	GroupID: groupBenchmarking,
-	Short:   "Benchmark processing modes (Agentic vs. Static) or models (3.8 vs 4-hydrogen vs 4-argon)",
+	Short:   "Benchmark processing modes (Agentic vs. Static) or models (3.8-flash & Gemini 4 series)",
 	Long: `Executes side-by-side performance comparisons on the same video:
 
 1. Mode Comparison (Default): Compares Agentic timeline navigation vs. Static 1 FPS
    frame ingestion on a single model (gemini-4-hydrogen by default).
-2. Model Comparison (--models): Compares multiple model generations (e.g. 3.8, 4-hydrogen, 4-argon)
-   running Agentic video understanding concurrently in parallel goroutines.`,
+2. Model Comparison (--models): Compares multiple model generations (e.g. 3.8-flash,
+   4-hydrogen, 4-argon, 4-carbon, 4-neon) running Agentic video understanding
+   concurrently in parallel goroutines.`,
 	Example: `  # Benchmark Agentic vs. Static 1-FPS concurrently on the default 54m earnings call
   gemini-agentic-video-go compare
 
-  # Benchmark Agentic vs. Static on Gemini 4 Argon using a YouTube Short
-  gemini-agentic-video-go compare --model gemini-4-argon --video "https://www.youtube.com/shorts/y-mrGw1wW8E"
+  # Benchmark Agentic vs. Static on Gemini 4 Neon using a YouTube Short
+  gemini-agentic-video-go compare --model gemini-4-neon --video "https://www.youtube.com/shorts/y-mrGw1wW8E"
 
-  # Multi-model shootout across all generations (3.8, 4-hydrogen, 4-argon)
+  # Multi-model shootout across the Gemini 4 series (hydrogen, argon, carbon, neon)
+  gemini-agentic-video-go compare --models 4 --video "https://www.youtube.com/shorts/y-mrGw1wW8E"
+
+  # Multi-model shootout across all generations (3.8-flash + Gemini 4 series)
   gemini-agentic-video-go compare --models all --video "https://www.youtube.com/shorts/y-mrGw1wW8E"
 
-  # Multi-model shootout comparing 3.8 Flash vs. 4 Argon on GCS Trailcam
-  gemini-agentic-video-go compare --models 3.8,argon \
+  # Multi-model shootout comparing 4 Carbon vs. 4 Neon on GCS Trailcam
+  gemini-agentic-video-go compare --models carbon,neon \
     --video "gs://generativeai-downloads/videos/Jukin_Trailcam_Videounderstanding.mp4" \
     --prompt "Create a timestamped log of every animal sighting."`,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -107,7 +111,11 @@ var compareCmd = &cobra.Command{
 			return nil
 		}
 
-		if err := runner.ValidateThinkingLevel(modelFlag, thinking); err != nil {
+		targetModel := modelFlag
+		if len(modelsList) == 1 {
+			targetModel = modelsList[0]
+		}
+		if err := runner.ValidateThinkingLevel(targetModel, thinking); err != nil {
 			return err
 		}
 
@@ -120,7 +128,7 @@ var compareCmd = &cobra.Command{
 			}
 
 			benchResult := runner.ExecuteConcurrentBenchmark(ctx, genaiClient, runner.Request{
-				ModelID:       modelFlag,
+				ModelID:       targetModel,
 				VideoURI:      compareVideoURI,
 				Prompt:        comparePrompt,
 				ThinkingLevel: thinking,
@@ -160,7 +168,7 @@ var compareCmd = &cobra.Command{
 			fmt.Println(">>> Step 1/2: Executing with AGENTIC video processing...")
 		}
 		agenticResult, err := runner.Execute(ctx, genaiClient, runner.Request{
-			ModelID:       modelFlag,
+			ModelID:       targetModel,
 			VideoURI:      compareVideoURI,
 			Prompt:        comparePrompt,
 			Mode:          genai.MediaProcessingAgentic,
@@ -177,7 +185,7 @@ var compareCmd = &cobra.Command{
 		}
 
 		staticResult, err := runner.Execute(ctx, genaiClient, runner.Request{
-			ModelID:       modelFlag,
+			ModelID:       targetModel,
 			VideoURI:      compareVideoURI,
 			Prompt:        comparePrompt,
 			Mode:          genai.MediaProcessingStatic,
@@ -215,6 +223,16 @@ func resolveModelsList(flagVal string) []string {
 	}
 	raw := strings.Split(flagVal, ",")
 	var resolved []string
+	seen := make(map[string]bool)
+	add := func(ids ...string) {
+		for _, id := range ids {
+			if !seen[id] {
+				seen[id] = true
+				resolved = append(resolved, id)
+			}
+		}
+	}
+
 	for _, item := range raw {
 		item = strings.TrimSpace(item)
 		if item == "" {
@@ -222,17 +240,25 @@ func resolveModelsList(flagVal string) []string {
 		}
 		switch strings.ToLower(item) {
 		case "flash":
-			return []string{"gemini-3.8-flash", "gemini-4-hydrogen"}
+			add("gemini-3.8-flash", "gemini-4-hydrogen")
+		case "4", "gemini-4":
+			add("gemini-4-hydrogen", "gemini-4-argon", "gemini-4-carbon", "gemini-4-neon")
 		case "all", "generations":
-			return []string{"gemini-3.8-flash", "gemini-4-hydrogen", "gemini-4-argon"}
+			add("gemini-3.8-flash", "gemini-4-hydrogen", "gemini-4-argon", "gemini-4-carbon", "gemini-4-neon")
+		case "3.5", "lite", "3.5-lite", "gemini-3.5-flash-lite":
+			add("gemini-3.5-flash-lite")
+		case "3.8", "gemini-3.8", "gemini-3.8-flash":
+			add("gemini-3.8-flash")
 		case "hydrogen", "4-hydrogen", "gemini-4-hydrogen":
-			resolved = append(resolved, "gemini-4-hydrogen")
-		case "3.8", "gemini-3.8":
-			resolved = append(resolved, "gemini-3.8-flash")
-		case "4", "argon", "4-argon", "gemini-4", "gemini-4-argon":
-			resolved = append(resolved, "gemini-4-argon")
+			add("gemini-4-hydrogen")
+		case "argon", "4-argon", "gemini-4-argon":
+			add("gemini-4-argon")
+		case "carbon", "4-carbon", "gemini-4-carbon":
+			add("gemini-4-carbon")
+		case "neon", "4-neon", "gemini-4-neon":
+			add("gemini-4-neon")
 		default:
-			resolved = append(resolved, item)
+			add(item)
 		}
 	}
 	return resolved
@@ -245,5 +271,5 @@ func init() {
 	compareCmd.Flags().StringVar(&comparePrompt, "prompt", "What were the key revenue figures mentioned by the presenter, and at what timestamp do they appear?", "Prompt for comparison benchmark")
 	compareCmd.Flags().StringVar(&compareThinking, "thinking", "medium", "Thinking level: 'low', 'medium', or 'high'")
 	compareCmd.Flags().BoolVar(&compareConcurrent, "concurrent", true, "Execute Agentic and Static benchmarks concurrently in parallel goroutines with live telemetry")
-	compareCmd.Flags().StringVar(&compareModels, "models", "", "Compare across multiple models (e.g. 'all', 'flash', or '3.8,hydrogen,argon')")
+	compareCmd.Flags().StringVar(&compareModels, "models", "", "Compare across multiple models (e.g. 'all', '4', 'flash', or 'hydrogen,argon,carbon,neon')")
 }

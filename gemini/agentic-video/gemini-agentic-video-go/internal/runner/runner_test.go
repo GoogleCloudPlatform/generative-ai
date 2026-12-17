@@ -59,7 +59,11 @@ func TestValidateThinkingLevel(t *testing.T) {
 	}{
 		{name: "argon_medium_ok", modelID: "gemini-4-argon", level: genai.ThinkingLevelMedium, wantErr: false},
 		{name: "argon_minimal_rejected", modelID: "gemini-4-argon", level: genai.ThinkingLevelMinimal, wantErr: true},
-		{name: "3.7_minimal_rejected", modelID: "gemini-3.7-flash", level: genai.ThinkingLevelMinimal, wantErr: true},
+		{name: "carbon_medium_ok", modelID: "gemini-4-carbon", level: genai.ThinkingLevelMedium, wantErr: false},
+		{name: "carbon_minimal_rejected", modelID: "gemini-4-carbon", level: genai.ThinkingLevelMinimal, wantErr: true},
+		{name: "neon_medium_ok", modelID: "gemini-4-neon", level: genai.ThinkingLevelMedium, wantErr: false},
+		{name: "neon_minimal_rejected", modelID: "gemini-4-neon", level: genai.ThinkingLevelMinimal, wantErr: true},
+		{name: "hydrogen_minimal_ok", modelID: "gemini-4-hydrogen", level: genai.ThinkingLevelMinimal, wantErr: false},
 		{name: "3.8_minimal_rejected", modelID: "gemini-3.8-flash", level: genai.ThinkingLevelMinimal, wantErr: true},
 		{name: "3.5_lite_minimal_ok", modelID: "gemini-3.5-flash-lite", level: genai.ThinkingLevelMinimal, wantErr: false},
 	}

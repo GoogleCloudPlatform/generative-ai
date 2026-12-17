@@ -407,15 +407,19 @@ func (mt *MultiModelTracker) redraw(isFinal bool) {
 
 		icon := "🔷"
 		switch {
-		case strings.Contains(m.ModelID, "4") || strings.Contains(m.ModelID, "argon"):
+		case strings.Contains(m.ModelID, "neon"):
+			icon = "✨"
+		case strings.Contains(m.ModelID, "carbon"):
+			icon = "💎"
+		case strings.Contains(m.ModelID, "argon"):
 			icon = "✦"
+		case strings.Contains(m.ModelID, "hydrogen"):
+			icon = "⚡"
 		case strings.Contains(m.ModelID, "3.8"):
 			icon = "🚀"
-		case strings.Contains(m.ModelID, "3.7"):
-			icon = "⚡"
 		}
 
-		line := fmt.Sprintf("  %s %-18s %s  %s", icon, m.ModelID, status, details)
+		line := fmt.Sprintf("  %s %-21s %s  %s", icon, m.ModelID, status, details)
 		outputLines = append(outputLines, line)
 	}
 

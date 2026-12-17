@@ -40,14 +40,14 @@ func New(ctx context.Context, cfg Config) (*genai.Client, error) {
 	switch strings.ToLower(cfg.Backend) {
 	case "enterprise":
 		if cfg.Project == "" {
-			return nil, fmt.Errorf("project ID is required for Enterprise Agent Platform backend\nHint: pass --project=<id>, export GOOGLE_CLOUD_PROJECT=<id>, or run 'gcloud config set project <id>'")
+			return nil, fmt.Errorf("project ID is required for Gemini platform Enterprise backend\nHint: pass --project=<id>, export GOOGLE_CLOUD_PROJECT=<id>, or run 'gcloud config set project <id>'")
 		}
 		clientCfg.Backend = genai.BackendEnterprise
 		clientCfg.Project = cfg.Project
 		clientCfg.Location = cfg.Location
 	case "vertex":
 		if cfg.Project == "" {
-			return nil, fmt.Errorf("project ID is required for Vertex AI / Agent Platform backend\nHint: pass --project=<id>, export GOOGLE_CLOUD_PROJECT=<id>, or run 'gcloud config set project <id>'")
+			return nil, fmt.Errorf("project ID is required for Gemini platform backend\nHint: pass --project=<id>, export GOOGLE_CLOUD_PROJECT=<id>, or run 'gcloud config set project <id>'")
 		}
 		clientCfg.Backend = genai.BackendVertexAI
 		clientCfg.Project = cfg.Project

@@ -353,7 +353,7 @@ func RenderMultiModelTable(results []runner.ModelBenchmarkResult) string {
 	tbl.Row(thoughtTokRow...)
 
 	title := SectionHeader.Render("🏎️  MULTI-MODEL BENCHMARK MATRIX (Agentic Video Understanding)")
-	footer := MutedStyle.Render("💡 Cross-Model Analysis: Newer generations (e.g., gemini-3.8-flash, gemini-4-argon) optimize timeline\n   exploration efficiency, reducing tool-use and thoughts token budgets while improving answer accuracy.")
+	footer := MutedStyle.Render("💡 Cross-Model Analysis: Newer generations (Gemini 3.8 Flash and the Gemini 4 series) optimize timeline\n   exploration efficiency, reducing tool-use and thoughts token budgets while improving answer accuracy.")
 
 	return lipgloss.JoinVertical(lipgloss.Left, title, tbl.Render(), footer)
 }

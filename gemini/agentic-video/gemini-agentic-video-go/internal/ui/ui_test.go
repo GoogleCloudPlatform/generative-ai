@@ -152,7 +152,7 @@ func TestRenderBadges(t *testing.T) {
 func TestRenderMultiModelTable(t *testing.T) {
 	results := []runner.ModelBenchmarkResult{
 		{
-			ModelID:  "gemini-3.5-flash",
+			ModelID:  "gemini-3.5-flash-lite",
 			Duration: 25 * time.Second,
 			Result: &runner.Result{
 				Usage: &genai.GenerateContentResponseUsageMetadata{
@@ -190,7 +190,7 @@ func TestRenderMultiModelTable(t *testing.T) {
 	}
 
 	out := RenderMultiModelTable(results)
-	if !strings.Contains(out, "gemini-3.5-flash") || !strings.Contains(out, "gemini-3.8-flash") {
+	if !strings.Contains(out, "gemini-3.5-flash-lite") || !strings.Contains(out, "gemini-3.8-flash") {
 		t.Errorf("RenderMultiModelTable(results) output missing model headers; output:\n%s", out)
 	}
 	if !strings.Contains(out, "7800") {

@@ -1,6 +1,6 @@
 # Gemini Agentic Video Understanding: Developer Guide & Architecture
 
-This comprehensive guide details the architecture, technical mechanisms, execution patterns, and operational considerations for building with **Agentic Video Understanding** in Go using the official Google Gen AI SDK (`google.golang.org/genai`) and Gemini 4 Argon / 3.8 / 3.7 / 3.6 / 3.5 models.
+This comprehensive guide details the architecture, technical mechanisms, execution patterns, and operational considerations for building with **Agentic Video Understanding** in Go using the official Google Gen AI SDK (`google.golang.org/genai`) and the Gemini 4 series (`gemini-4-hydrogen`, `gemini-4-argon`, `gemini-4-carbon`, `gemini-4-neon`), `gemini-3.8-flash`, and `gemini-3.5-flash-lite` models.
 
 > [!TIP]
 > Looking for copy-pasteable Go code examples, backend client factories, streaming patterns, and headless microservice architectures? See the companion **[`docs/developers-guide.md`](developers-guide.md)**.
@@ -108,7 +108,7 @@ The model dynamically selects among four primary timeline exploration strategies
 
 ## 4. Empirical Benchmarks & Token Spend Reduction
 
-Standard long-video benchmark evaluations comparing Gemini 3.7 Flash Agentic Video against 1-FPS static baseline ingestion show massive token reductions and superior accuracy:
+Standard long-video benchmark evaluations comparing Agentic Video against 1-FPS static baseline ingestion show massive token reductions and superior accuracy:
 
 | Benchmark | Clip Duration | Static (1 FPS) Acc / Tokens | Agentic Acc / Tokens | Accuracy Delta | Net Token Spend Reduction |
 | :--- | :--- | :--- | :--- | :---: | :---: |
@@ -158,19 +158,22 @@ When enabling Agentic Video (`media_processing="agentic"`), token reporting shif
 
 | Model ID | Agentic Video Support | Default Mode | Recommended Scenarios |
 | :--- | :---: | :---: | :--- |
-| `gemini-4-argon` | ✅ Supported | Static (1 FPS) | **Frontier multimodal & multi-hop precision**: 2.06x faster and 77% fewer tokens on pure-visual GCS footage; multi-hop visual + transcript cross-verification |
-| `gemini-3.8-flash` | ✅ Supported | Static (1 FPS) | Ultra-fast timeline navigation, fast single-hop transcript triage, interactive video Q&A |
-| `gemini-3.7-flash` | ✅ Supported | Static (1 FPS) | Dense visual QA, split-second action analysis, complex multi-step reasoning across 60+ min videos *(Default)* |
-| `gemini-3.6-flash` | ✅ Supported | Static (1 FPS) | General video Q&A, lecture summarization, timestamp indexing |
-| `gemini-3.5-flash-lite` | ✅ Supported | Static (1 FPS) | High-throughput, cost-sensitive transcript triage & metadata extraction |
+| `gemini-4-neon` | ✅ Supported | Static (1 FPS) | **Frontier Gemini 4 reasoning**: crisp multi-hop narrative synthesis and timestamp accuracy |
+| `gemini-4-carbon` | ✅ Supported | Static (1 FPS) | **Deep visual inspection**: fine-grained scene-cut segmentation, speaker identification, and visual grounding |
+| `gemini-4-argon` | ✅ Supported | Static (1 FPS) | **Pure-visual efficiency & multi-hop precision**: 2.06x faster and 77% fewer tokens on pure-visual GCS footage; multi-hop visual + transcript cross-verification |
+| `gemini-4-hydrogen` | ✅ Supported | Static (1 FPS) | **Fastest Gemini 4 model *(Default)***: low-latency multi-hop timeline navigation; also supports `minimal` thinking for rapid transcript triage |
+| `gemini-3.8-flash` | ✅ Supported | Static (1 FPS) | Fast timeline navigation, lean token footprint, interactive video Q&A |
+| `gemini-3.5-flash-lite` | ✅ Supported | Static (1 FPS) | High-throughput, cost-sensitive transcript triage & metadata extraction (supports `minimal` thinking) |
 
-### Empirical Multi-Model Shootout (`3.7-flash` vs `3.8-flash` vs `4-argon`)
+### Empirical Multi-Model Shootout (`3.8-flash` & Gemini 4 Series)
 
 | Scenario | Model | Mode | Wall-Clock | Total Tokens | Prompt | Tool-Use (`load_video`) | Thoughts | Output |
 | :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Scenario 4: YouTube Short** (`y-mrGw1wW8E`) | `gemini-3.7-flash` | Agentic (`HIGH`) | `19.4s` | `9,348` | `83` | `7,999` (`VIDEO: 6.8K, TEXT: 1.2K`) | `539` | `727` |
-| **Scenario 4: YouTube Short** (`y-mrGw1wW8E`) | `gemini-3.8-flash` | Agentic (`MEDIUM`) | `18.7s` | `9,376` | `83` | `7,999` (`VIDEO: 6.8K, TEXT: 1.2K`) | `484` | `810` |
-| **Scenario 4: YouTube Short** (`y-mrGw1wW8E`) | **`gemini-4-argon`** | **Agentic (`MEDIUM`)** | **`22.9s`** | **`6,822`** | `83` | **`5,384` (`VIDEO: 4.2K, TEXT: 1.2K`)** | **`456`** | `899` |
+| **Scenario 4: YouTube Short** (`y-mrGw1wW8E`) | `gemini-3.8-flash` | Agentic (`MEDIUM`) | `17.3s` | `4,655` | `256` | `2,457` (`VIDEO: 1.7K, TEXT: 0.7K`) | `1,022` | `920` |
+| **Scenario 4: YouTube Short** (`y-mrGw1wW8E`) | **`gemini-4-hydrogen`** | **Agentic (`MEDIUM`)** | **`16.3s`** | `6,029` | `421` | `3,714` (`VIDEO: 2.4K, TEXT: 1.3K`) | `1,437` | `457` |
+| **Scenario 4: YouTube Short** (`y-mrGw1wW8E`) | `gemini-4-argon` | Agentic (`MEDIUM`) | `25.0s` | `6,775` | `421` | `5,340` (`VIDEO: 4.2K, TEXT: 1.2K`) | `422` | `592` |
+| **Scenario 4: YouTube Short** (`y-mrGw1wW8E`) | `gemini-4-carbon` | Agentic (`MEDIUM`) | `33.3s` | `5,680` | `421` | `3,623` (`VIDEO: 2.4K, TEXT: 1.2K`) | `1,001` | `635` |
+| **Scenario 4: YouTube Short** (`y-mrGw1wW8E`) | `gemini-4-neon` | Agentic (`MEDIUM`) | `27.0s` | `5,663` | `421` | `3,717` (`VIDEO: 2.4K, TEXT: 1.3K`) | `1,062` | `463` |
 | **Scenario 3: GCS Trailcam** (`gs://...`) | `gemini-3.8-flash` | Agentic (`HIGH`) | `4m 32.6s` | `211,965` | `92` | `203,131` (`VIDEO: 194.5K, TEXT: 8.6K`) | `6,881` | `1,861` |
 | **Scenario 3: GCS Trailcam** (`gs://...`) | **`gemini-4-argon`** | **Agentic (`HIGH`)** | **`2m 12.0s`** | **`48,825`** | `92` | **`42,110` (`VIDEO: 37.2K, TEXT: 4.9K`)** | **`3,980`** | `2,318` |
 | **Scenario 1: 54m Earnings Call** | `gemini-3.8-flash` | Agentic (`MEDIUM`) | `26.2s` | `34,413` | `95` | `13,907` (`TEXT: 13.9K`, 1 hop) | `19,930` | `481` |
@@ -181,17 +184,23 @@ When enabling Agentic Video (`media_processing="agentic"`), token reporting shif
 | Mode | Description | Supported Models | Token Efficiency | When to Use |
 | :--- | :--- | :--- | :--- | :--- |
 | **Static**<br>*(default)* | Single-pass ingestion at fixed **1 FPS** and **1 Kbps audio** with 1s timestamps. | All Gemini models | Baseline (~300 tokens/sec). Full ingestion required upfront. | • Clips < 2 min<br>• Requires simultaneous full audio & video<br>• Deterministic sampling<br>• Custom clipping (`start_offset`, `end_offset`) |
-| **Agentic** | Iterative timeline navigation; dynamically loads frames and audio on-demand. | `gemini-4-argon`<br>`gemini-4-hydrogen`<br>`gemini-3.8-flash`<br>`gemini-3.5-flash-lite` | **70%–95% reduction** on long footage; seconds TTFB for transcript queries. | • Videos > 2 min (lectures, meetings, calls)<br>• Verbal / audio-first queries<br>• Localized visual search<br>• Fast-action clips needing high FPS<br>• Cross-video comparisons |
+| **Agentic** | Iterative timeline navigation; dynamically loads frames and audio on-demand. | `gemini-4-neon`<br>`gemini-4-carbon`<br>`gemini-4-argon`<br>`gemini-4-hydrogen`<br>`gemini-3.8-flash`<br>`gemini-3.5-flash-lite` | **70%–95% reduction** on long footage; seconds TTFB for transcript queries. | • Videos > 2 min (lectures, meetings, calls)<br>• Verbal / audio-first queries<br>• Localized visual search<br>• Fast-action clips needing high FPS<br>• Cross-video comparisons |
 
 ### Multi-Model Shootout (`compare --models`)
-Compare cross-generation performance (3.8 vs 4-hydrogen vs 4-argon) concurrently on the same video:
+Compare cross-generation performance (`3.8-flash` + the Gemini 4 series) concurrently on the same video:
 
 ```bash
-# Benchmark all supported generations (3.8, 4-hydrogen, 4-argon) in parallel goroutines:
+# Benchmark the Gemini 4 series (4-hydrogen, 4-argon, 4-carbon, 4-neon) in parallel:
+./bin/gemini-agentic-video-go compare --models="4"
+
+# Benchmark all supported generations (3.8-flash + Gemini 4 series) in parallel goroutines:
 ./bin/gemini-agentic-video-go compare --models="all"
 
-# Or compare Flash/Hydrogen generations (3.8, 4-hydrogen):
+# Compare Flash/Hydrogen generations (3.8-flash, 4-hydrogen):
 ./bin/gemini-agentic-video-go compare --models="flash"
+
+# Or any custom subset:
+./bin/gemini-agentic-video-go compare --models="carbon,neon"
 ```
 
 ---
@@ -278,13 +287,13 @@ Try the built-in multi-turn demonstration:
    - `HIGH`: Dense visual QA, split-second action/sports analysis, or complex multi-step reasoning across 60+ min videos.
    - `MEDIUM` (Default): Optimal balance of latency, cost, and retrieval quality for general video Q&A, meeting summaries, and timestamp indexing.
    - `LOW`: Fast transcript/caption searches and metadata extraction.
-   - *Note: `thinking_level="minimal"` is not supported on `gemini-4-argon`, `gemini-3.8-flash`, or `gemini-3.7-flash` and is rejected upfront with an actionable hint.*
+   - *Note: `thinking_level="minimal"` is not supported on `gemini-4-neon`, `gemini-4-carbon`, `gemini-4-argon`, or `gemini-3.8-flash` and is rejected upfront with an actionable hint. It is supported on `gemini-4-hydrogen` and `gemini-3.5-flash-lite`.*
 
 ---
 
 ## 11. Supported Video Formats & MIME Types
 
-Gemini models support the following 9 video formats via Google Cloud Storage URIs (`gs://`), web URLs (`https://`), and the Files API:
+Gemini models support the following 8 video formats via Google Cloud Storage URIs (`gs://`), web URLs (`https://`), and the Files API:
 
 | MIME Type | Container Extension |
 | :--- | :--- |
@@ -306,7 +315,7 @@ gemini-agentic-video-go [command] [flags]
 ```
 
 ### Global Flags
-- `-m, --model string`: Model ID (default `"gemini-4-hydrogen"`; supports `"gemini-4-argon"`, `"gemini-3.8-flash"`, `"gemini-4-hydrogen"`, `"gemini-3.5-flash-lite"`).
+- `-m, --model string`: Model ID (default `"gemini-4-hydrogen"`; supports `"gemini-4-hydrogen"`, `"gemini-4-argon"`, `"gemini-4-carbon"`, `"gemini-4-neon"`, `"gemini-3.8-flash"`, `"gemini-3.5-flash-lite"`).
 - `-p, --project string`: Google Cloud project ID (defaults to `GOOGLE_CLOUD_PROJECT` or active `gcloud` config).
 - `-l, --location string`: Location / region (defaults to `GOOGLE_CLOUD_LOCATION` or `"global"`).
 - `-b, --backend string`: Backend: `"enterprise"` (default), `"vertex"`, or `"gemini"` (API key).
@@ -337,7 +346,7 @@ gemini-agentic-video-go run \
 ```
 
 #### 3. `compare [flags]`
-Runs an automated side-by-side benchmark comparing Agentic vs. Static processing or multiple model generations (`--models=all`, `--models=flash`, or `--models=3.8,argon`):
+Runs an automated side-by-side benchmark comparing Agentic vs. Static processing or multiple model generations (`--models=4`, `--models=all`, `--models=flash`, or `--models=carbon,neon`):
 ```bash
 gemini-agentic-video-go compare \
   --video="https://www.youtube.com/watch?v=LzExSq9DU9w" \

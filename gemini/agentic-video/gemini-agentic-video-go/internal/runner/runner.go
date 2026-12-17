@@ -192,9 +192,17 @@ func ExecuteStream(ctx context.Context, client *genai.Client, req Request, onChu
 
 	start := time.Now()
 	var textBuilder strings.Builder
+	var thoughtBuilder strings.Builder
 	var thoughts []string
 	var sigOnlyParts int
 	var lastUsage *genai.GenerateContentResponseUsageMetadata
+
+	flushThought := func() {
+		if trimmed := strings.TrimSpace(thoughtBuilder.String()); trimmed != "" {
+			thoughts = append(thoughts, trimmed)
+			thoughtBuilder.Reset()
+		}
+	}
 
 	for chunk, err := range client.Models.GenerateContentStream(ctx, req.ModelID, contents, genConfig) {
 		if err != nil {
@@ -216,7 +224,7 @@ func ExecuteStream(ctx context.Context, client *genai.Client, req Request, onChu
 				}
 				if part.Thought {
 					if part.Text != "" {
-						thoughts = append(thoughts, strings.TrimSpace(part.Text))
+						thoughtBuilder.WriteString(part.Text)
 						if onChunk != nil {
 							onChunk(part.Text, true)
 						}
@@ -224,16 +232,19 @@ func ExecuteStream(ctx context.Context, client *genai.Client, req Request, onChu
 					continue
 				}
 				if part.Text != "" {
+					flushThought()
 					textBuilder.WriteString(part.Text)
 					if onChunk != nil {
 						onChunk(part.Text, false)
 					}
 				} else if len(part.ThoughtSignature) > 0 {
+					flushThought()
 					sigOnlyParts++
 				}
 			}
 		}
 	}
+	flushThought()
 	duration := time.Since(start)
 
 	return &Result{
@@ -547,8 +558,10 @@ func ValidateThinkingLevel(modelID string, level genai.ThinkingLevel) error {
 		return nil
 	}
 	m := strings.ToLower(strings.TrimSpace(modelID))
-	if strings.Contains(m, "3.7") || strings.Contains(m, "3.8") || strings.Contains(m, "4-argon") || strings.Contains(m, "argon") {
-		return fmt.Errorf("thinking level %q is not supported by model %q\nHint: use --thinking=low, --thinking=medium, or --thinking=high", level, modelID)
+	for _, unsupported := range []string{"3.8", "4-argon", "argon", "4-carbon", "carbon", "4-neon", "neon"} {
+		if strings.Contains(m, unsupported) {
+			return fmt.Errorf("thinking level %q is not supported by model %q\nHint: use --thinking=low, --thinking=medium, or --thinking=high", level, modelID)
+		}
 	}
 	return nil
 }
