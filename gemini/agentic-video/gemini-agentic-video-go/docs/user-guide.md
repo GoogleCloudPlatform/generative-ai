@@ -181,16 +181,16 @@ When enabling Agentic Video (`media_processing="agentic"`), token reporting shif
 | Mode | Description | Supported Models | Token Efficiency | When to Use |
 | :--- | :--- | :--- | :--- | :--- |
 | **Static**<br>*(default)* | Single-pass ingestion at fixed **1 FPS** and **1 Kbps audio** with 1s timestamps. | All Gemini models | Baseline (~300 tokens/sec). Full ingestion required upfront. | • Clips < 2 min<br>• Requires simultaneous full audio & video<br>• Deterministic sampling<br>• Custom clipping (`start_offset`, `end_offset`) |
-| **Agentic** | Iterative timeline navigation; dynamically loads frames and audio on-demand. | `gemini-4-argon`<br>`gemini-3.8-flash`<br>`gemini-3.7-flash`<br>`gemini-3.6-flash`<br>`gemini-3.5-flash-lite` | **70%–95% reduction** on long footage; seconds TTFB for transcript queries. | • Videos > 2 min (lectures, meetings, calls)<br>• Verbal / audio-first queries<br>• Localized visual search<br>• Fast-action clips needing high FPS<br>• Cross-video comparisons |
+| **Agentic** | Iterative timeline navigation; dynamically loads frames and audio on-demand. | `gemini-4-argon`<br>`gemini-4-hydrogen`<br>`gemini-3.8-flash`<br>`gemini-3.5-flash-lite` | **70%–95% reduction** on long footage; seconds TTFB for transcript queries. | • Videos > 2 min (lectures, meetings, calls)<br>• Verbal / audio-first queries<br>• Localized visual search<br>• Fast-action clips needing high FPS<br>• Cross-video comparisons |
 
 ### Multi-Model Shootout (`compare --models`)
-Compare cross-generation performance (3.6 vs 3.7 vs 3.8 vs 4-argon) concurrently on the same video:
+Compare cross-generation performance (3.8 vs 4-hydrogen vs 4-argon) concurrently on the same video:
 
 ```bash
-# Benchmark all supported generations (3.6, 3.7, 3.8, 4-argon) in parallel goroutines:
+# Benchmark all supported generations (3.8, 4-hydrogen, 4-argon) in parallel goroutines:
 ./bin/gemini-agentic-video-go compare --models="all"
 
-# Or compare only Flash generations (3.6, 3.7, 3.8):
+# Or compare Flash/Hydrogen generations (3.8, 4-hydrogen):
 ./bin/gemini-agentic-video-go compare --models="flash"
 ```
 
