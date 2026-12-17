@@ -3,7 +3,7 @@
 ## About
 
 This project provides a flexible solution for classifying and extracting structured
-information from documents using Gemini family of models via the Vertex AI API. It
+information from documents using Gemini family of models via the Gemini Platform API. It
 exposes this functionality through a simple Flask-based web server running on Cloud Run.
 
 ### When to use this solution
@@ -38,7 +38,7 @@ deployment to a service in Cloud Run.
   making it easy to parse and use in downstream applications.
 - **Web API**: A simple Flask server exposes the extraction functionality through a
   `/extract` endpoint.
-- **Google Cloud Integration**: Built to run on Google Cloud, utilizing Vertex AI for
+- **Google Cloud Integration**: Built to run on Google Cloud, utilizing Gemini Platform for
   scalable and managed access to Gemini models.
 
 ## Architecture
@@ -51,7 +51,7 @@ the Gemini API (online).
 
 ## Prerequisites
 
-- A Google Cloud Project with the Vertex AI API enabled.
+- A Google Cloud Project with the Gemini Platform API enabled.
 - Google Cloud SDK installed and authenticated.
 - A Google Cloud Storage bucket for hosting the documents to be processed.
 
@@ -83,7 +83,7 @@ the Gemini API (online).
     ```bash
     GEMINI_PROJECT_ID="project-id-for-gemini-api"
     ```
-    To store evaluation results in Vertex AI Experiments, you can also define an evaluation destination bucket:
+    To store evaluation results in Gemini Platform, you can also define an evaluation destination bucket:
     ```bash
     EVAL_DEST="gs://your-bucket-name/evaluations"
     ```
@@ -102,7 +102,7 @@ python document_processing_test.py
 This will call the relevant functions from `document_processing.py` with sample
 documents and assert that the outputs match the expected JSON.
 
-**Note:** Running the test will make live calls to the Vertex AI API and may incur
+**Note:** Running the test will make live calls to the Gemini Platform API and may incur
 costs.
 
 ## Usage
@@ -266,7 +266,7 @@ EXTRACT_PROMPT_TEMPLATE = """\
 
 ## Evaluation
 
-You can assess the quality and accuracy of the document classification model using the Vertex AI Evaluation Service. The `evaluate.py` script computes the `exact_match` metric comparing the model's prediction against a ground-truth dataset. The evaluation dataset is a subset of images from the RVL-CDIP dataset converted to png.
+You can assess the quality and accuracy of the document classification model using the Gemini Platform Evaluation Service. The `evaluate.py` script computes the `exact_match` metric comparing the model's prediction against a ground-truth dataset. The evaluation dataset is a subset of images from the RVL-CDIP dataset converted to png.
 
 We also provide a Python notebook `evaluate.ipynb` for interactive experimentation and visualization of the evaluation process.
 
@@ -276,7 +276,7 @@ To run the evaluation script:
 python evaluate.py
 ```
 
-If you configured `EVAL_DEST` in your `.env` file, the evaluation results and metrics will be persisted to your GCS bucket and viewable in the Google Cloud Console under the Vertex AI Experiments page.
+If you configured `EVAL_DEST` in your `.env` file, the evaluation results and metrics will be persisted to your GCS bucket and viewable in the Google Cloud Console under the Gemini Platform page.
 
 ## Further development
 
