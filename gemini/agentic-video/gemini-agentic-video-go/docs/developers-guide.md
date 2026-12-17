@@ -62,8 +62,8 @@ You can copy `internal/runner`, `internal/client`, and `internal/telemetry` dire
 ## 2. Client Initialization & Authentication
 
 The Google Gen AI SDK supports three client backends:
-1. **Enterprise Agent Platform (`genai.BackendEnterprise`)**: Google Cloud enterprise environments.
-2. **Vertex AI / Agent Platform (`genai.BackendVertexAI`)**: Google Cloud Agent Platform and Vertex AI workloads.
+1. **Gemini platform Enterprise (`genai.BackendEnterprise`)**: Enterprise workloads on Google Cloud.
+2. **Gemini platform (`genai.BackendVertexAI`)**: Standard Gemini platform workloads on Google Cloud.
 3. **Gemini Developer API (`genai.BackendGeminiAPI`)**: API-key driven developer access.
 
 ### Production Client Factory
@@ -101,7 +101,7 @@ func New(ctx context.Context, cfg Config) (*genai.Client, error) {
 		clientCfg.Location = cfg.Location
 	case "vertex":
 		if cfg.Project == "" {
-			return nil, fmt.Errorf("project ID is required for Vertex AI / Agent Platform backend; set --project or GOOGLE_CLOUD_PROJECT")
+			return nil, fmt.Errorf("project ID is required for Gemini platform backend; set --project or GOOGLE_CLOUD_PROJECT")
 		}
 		clientCfg.Backend = genai.BackendVertexAI
 		clientCfg.Project = cfg.Project

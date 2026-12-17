@@ -170,7 +170,7 @@ func main() {
 ### Prerequisites
 
 - [Go 1.25+](https://go.dev/dl/)
-- A Google Cloud Project with the Agent Platform / Vertex AI / Gemini API enabled
+- A Google Cloud Project with the Gemini platform API enabled
 - Authenticated credentials via Application Default Credentials (`gcloud auth application-default login`)
 
 ### Setup and Running
