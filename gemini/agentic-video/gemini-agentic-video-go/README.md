@@ -69,9 +69,9 @@ make compare
 # or: ./bin/gemini-agentic-video-go compare
 # sequential fallback: ./bin/gemini-agentic-video-go compare --concurrent=false
 
-# Compare across all supported model generations (3.6, 3.7, 3.8, 4-argon) in parallel goroutines:
+# Compare across all supported model generations (3.8, 4-hydrogen, 4-argon) in parallel goroutines:
 ./bin/gemini-agentic-video-go compare --models="all"
-# or Flash-only (3.6, 3.7, 3.8): ./bin/gemini-agentic-video-go compare --models="flash"
+# or Flash/Hydrogen-only (3.8, 4-hydrogen): ./bin/gemini-agentic-video-go compare --models="flash"
 # or custom subset: ./bin/gemini-agentic-video-go compare --models="3.8,argon"
 ```
 
@@ -89,7 +89,7 @@ make multiturn
 # or: ./bin/gemini-agentic-video-go multiturn
 ```
 
-Switch models (e.g. `gemini-4-argon`, `gemini-3.8-flash`, or `gemini-3.5-flash-lite`) and inspect intermediate Think ➔ Act reasoning hops (`--show-thoughts`):
+Switch models (e.g. `gemini-4-argon`, `gemini-4-hydrogen`, `gemini-3.8-flash`, or `gemini-3.5-flash-lite`) and inspect intermediate Think ➔ Act reasoning hops (`--show-thoughts`):
 
 ```bash
 ./bin/gemini-agentic-video-go example 1 --model=gemini-3.8-flash
