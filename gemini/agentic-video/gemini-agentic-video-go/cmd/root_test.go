@@ -30,8 +30,17 @@ func TestSubcommandRegistrationAndA2AMetadata(t *testing.T) {
 	if RootCmd.PersistentFlags().Lookup("timeout") == nil {
 		t.Errorf("RootCmd missing persistent --timeout flag")
 	}
+	if RootCmd.PersistentFlags().Lookup("debug") == nil {
+		t.Errorf("RootCmd missing persistent --debug flag")
+	}
+	if RootCmd.PersistentFlags().Lookup("log-file") == nil {
+		t.Errorf("RootCmd missing persistent --log-file flag")
+	}
+	if compareCmd.Flags().Lookup("stream") == nil {
+		t.Errorf("compareCmd missing --stream flag")
+	}
 
-	subcommands := []string{"example", "run", "compare", "multivideo", "multiturn"}
+	subcommands := []string{"example", "run", "compare", "multivideo", "multiturn", "models", "probe", "matrix"}
 
 	for _, sub := range subcommands {
 		cmd, _, err := RootCmd.Find([]string{sub})
@@ -79,12 +88,15 @@ func TestResolveModelsList(t *testing.T) {
 		want  []string
 	}{
 		{name: "empty", input: "", want: nil},
-		{name: "alias_flash", input: "flash", want: []string{"gemini-3.6-flash", "gemini-3.7-flash", "gemini-3.8-flash"}},
-		{name: "alias_all", input: "all", want: []string{"gemini-3.6-flash", "gemini-3.7-flash", "gemini-3.8-flash", "gemini-4-argon"}},
-		{name: "short_version_numbers", input: "3.6,3.8,argon", want: []string{"gemini-3.6-flash", "gemini-3.8-flash", "gemini-4-argon"}},
-		{name: "argon_shorthand", input: "3.8,argon", want: []string{"gemini-3.8-flash", "gemini-4-argon"}},
-		{name: "argon_aliases", input: "4,gemini-4", want: []string{"gemini-4-argon", "gemini-4-argon"}},
-		{name: "full_model_ids", input: "gemini-3.7-flash,gemini-3.8-flash,gemini-4-argon", want: []string{"gemini-3.7-flash", "gemini-3.8-flash", "gemini-4-argon"}},
+		{name: "alias_flash", input: "flash", want: []string{"gemini-3.8-flash", "gemini-4-hydrogen", "gemini-helium"}},
+		{name: "alias_4", input: "4", want: []string{"gemini-4-hydrogen", "gemini-4-argon", "gemini-4-carbon", "gemini-4-neon"}},
+		{name: "alias_gemini_4", input: "gemini-4", want: []string{"gemini-4-hydrogen", "gemini-4-argon", "gemini-4-carbon", "gemini-4-neon"}},
+		{name: "alias_all", input: "all", want: []string{"gemini-3.8-flash", "gemini-4-hydrogen", "gemini-4-argon", "gemini-4-carbon", "gemini-4-neon", "gemini-helium"}},
+		{name: "alias_helium", input: "helium", want: []string{"gemini-helium"}},
+		{name: "shorthands_4_series", input: "hydrogen,argon,carbon,neon", want: []string{"gemini-4-hydrogen", "gemini-4-argon", "gemini-4-carbon", "gemini-4-neon"}},
+		{name: "lite_and_3.8", input: "lite,3.8", want: []string{"gemini-3.5-flash-lite", "gemini-3.8-flash"}},
+		{name: "deduplicates_overlapping_aliases", input: "4,argon,neon", want: []string{"gemini-4-hydrogen", "gemini-4-argon", "gemini-4-carbon", "gemini-4-neon"}},
+		{name: "full_model_ids", input: "gemini-4-hydrogen,gemini-3.8-flash,gemini-4-carbon,gemini-4-neon", want: []string{"gemini-4-hydrogen", "gemini-3.8-flash", "gemini-4-carbon", "gemini-4-neon"}},
 	}
 
 	for _, tt := range tests {
@@ -94,5 +106,20 @@ func TestResolveModelsList(t *testing.T) {
 				t.Errorf("resolveModelsList(%q) diff (-want +got):\n%s", tt.input, diff)
 			}
 		})
+	}
+}
+
+func TestMatrixConflictingFlags(t *testing.T) {
+	prevJSON := jsonFlag
+	prevMD := matrixMarkdown
+	t.Cleanup(func() {
+		jsonFlag = prevJSON
+		matrixMarkdown = prevMD
+	})
+
+	jsonFlag = true
+	matrixMarkdown = true
+	if err := matrixCmd.RunE(matrixCmd, nil); err == nil {
+		t.Errorf("matrixCmd.RunE() with both --json and --markdown = nil, want error")
 	}
 }
