@@ -1,5 +1,4 @@
-"""
-Copyright 2025 Google LLC
+"""Copyright 2025 Google LLC
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -18,13 +17,13 @@ import logging
 import os
 import sys
 
+import google.auth
+import nest_asyncio
 from google import genai
 from google.api_core import exceptions as google_exceptions
-import google.auth
 from google.cloud import translate_v3 as translate
 from google.genai import types
 from mcp.server.fastmcp import FastMCP
-import nest_asyncio
 
 # Apply nest_asyncio
 nest_asyncio.apply()
@@ -47,7 +46,7 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 
 # --- Configuration ---
 GOOGLE_PROJECT_ID = os.environ.get("GOOGLE_CLOUD_PROJECT", "")
-GOOGLE_LOCATION = os.environ.get("GOOGLE_CLOUD_LOCATION", "us-central1")
+GOOGLE_LOCATION = os.environ.get("GOOGLE_CLOUD_LOCATION", "global")
 
 if not GOOGLE_PROJECT_ID or not GOOGLE_LOCATION:
     logging.error(
@@ -69,22 +68,22 @@ try:
         f"location `{GOOGLE_LOCATION}`"
     )
 except google.auth.exceptions.DefaultCredentialsError as e:
-    logging.error(
-        "Failed to initialize Gemini Client " f"due to authentication issues: {e}"
+    logging.exception(
+        f"Failed to initialize Gemini Client due to authentication issues: {e}"
     )
     GENAI_CLIENT = None
 except google_exceptions.PermissionDenied as e:
-    logging.error(
-        "Failed to initialize Gemini Client" f" due to permission issues: {e}"
+    logging.exception(
+        f"Failed to initialize Gemini Client due to permission issues: {e}"
     )
     GENAI_CLIENT = None
 except google_exceptions.GoogleAPIError as e:
-    logging.error(
-        "Failed to initialize Gemini Client " f"due to a Google API error: {e}"
+    logging.exception(
+        f"Failed to initialize Gemini Client due to a Google API error: {e}"
     )
     GENAI_CLIENT = None
 except RuntimeError as e:
-    logging.error(f"Failed to initialize Gemini Client " f"due to a runtime error: {e}")
+    logging.exception(f"Failed to initialize Gemini Client due to a runtime error: {e}")
     GENAI_CLIENT = None
 
 if GENAI_CLIENT:
@@ -99,7 +98,7 @@ else:
 try:
     mcp_host = FastMCP("gemini-complexity-server")
 except NameError:
-    logging.error("MCPHost class not available. Cannot create MCP server.")
+    logging.exception("MCPHost class not available. Cannot create MCP server.")
     sys.exit(1)
 
 
@@ -149,13 +148,11 @@ async def call_gemini_model(model_name: str, prompt: str) -> str:
             return response.text
 
         logging.warning(f"Model '{model_name}' response candidate has no text parts.")
-        return "Error: Model returned a response structure " "without text content."
+        return "Error: Model returned a response structure without text content."
 
     except google_exceptions.GoogleAPIError as e:
-        logging.error(f"Google API error calling model {model_name}: {e}")
-        raise RuntimeError(
-            "Gemini API Error " f"({e.message or type(e).__name__})"
-        ) from e
+        logging.exception(f"Google API error calling model {model_name}: {e}")
+        raise RuntimeError(f"Gemini API Error ({e.message or type(e).__name__})") from e
 
 
 def translate_text(
@@ -198,13 +195,12 @@ def translate_text(
     # --- More specific and common/critical exceptions first ---
     except google.auth.exceptions.DefaultCredentialsError as e:
         # This is more relevant if client instantiation is inside the try block
-        logging.error(
-            "Authentication failed: Could not "
-            f"find default credentials. Details: {e}"
+        logging.exception(
+            f"Authentication failed: Could not find default credentials. Details: {e}"
         )
         return None
     except google_exceptions.Unauthenticated as e:
-        logging.error(
+        logging.exception(
             f"Authentication failed for project '{project_id}'. "
             f"Check API key or service account. Details: {e}"
         )
@@ -228,7 +224,7 @@ def translate_text(
         # This will catch other errors from the Google API
         # that weren't listed above
         # like NotFound, AlreadyExists, InternalServerError, etc.
-        logging.error(
+        logging.exception(
             f"A Google API error occurred during "
             f"translation for project '{project_id}'. "
             f"Error type: {type(e).__name__}. Details: {e}"
@@ -284,14 +280,14 @@ async def call_gemini_flash_lite(prompt: str) -> str:
     Returns:
         The text response from the Gemini model.
     """
-    model_name = "gemini-2.0-flash-lite-001"
+    model_name = "gemini-3.5-flash-lite"
     return await call_gemini_model(model_name, prompt)
 
 
 @mcp_host.tool(
     name="gemini_flash_2_0",
     description=(
-        "Calls the Gemini 2.0 Flash Thinking model " "for prompts relating to science."
+        "Calls the Gemini 2.0 Flash Thinking model for prompts relating to science."
     ),
 )
 async def call_gemini_flash(prompt: str) -> str:
@@ -303,7 +299,7 @@ async def call_gemini_flash(prompt: str) -> str:
     Returns:
         The text response from the Gemini model.
     """
-    model_name = "gemini-2.0-flash"
+    model_name = "gemini-4-hydrogen"
     return await call_gemini_model(model_name, prompt)
 
 
@@ -323,7 +319,7 @@ async def call_gemini_pro(prompt: str) -> str:
     Returns:
         The text response from the Gemini model.
     """
-    model_name = "gemini-2.5-pro-exp-03-25"
+    model_name = "gemini-4-neon"
     return await call_gemini_model(model_name, prompt)
 
 
