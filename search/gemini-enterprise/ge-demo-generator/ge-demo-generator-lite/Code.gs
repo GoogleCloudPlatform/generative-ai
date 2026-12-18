@@ -24,7 +24,7 @@
  * in the accessing user's own Drive with their own authorization.
  *
  * Many helpers here are reused verbatim from the Gemini Enterprise Demo Generator (Code.gs):
- * Vertex AI Agent Platform calls, image generation, JSON repair, and retry.
+ * Gemini platform calls, image generation, JSON repair, and retry.
  */
 
 // ===========================================
@@ -101,7 +101,7 @@ function checkConfiguration() {
 
 /**
  * One-time initialization to set up Script Properties. Run from the editor.
- * @param {string} projectId - Google Cloud project hosting Vertex AI Agent Platform.
+ * @param {string} projectId - Google Cloud project hosting Gemini platform.
  */
 function initializeProject(projectId) {
   const scriptProps = PropertiesService.getScriptProperties();
@@ -123,7 +123,7 @@ function initializeProject(projectId) {
 }
 
 // ===========================================
-// Vertex AI Agent Platform utilities (reused from Gemini Enterprise Demo Generator)
+// Gemini platform utilities (reused from Gemini Enterprise Demo Generator)
 // ===========================================
 
 function callVertexAIWithRetry(prompt) { return executeWithRetry(function () { return callVertexAI(prompt); }); }

@@ -34,7 +34,7 @@ dotenv.load_dotenv(override=True)
 # =============================================================================
 # ADK Runtime Cycle-Breaking Monkey-Patch for the Deployed Container
 # Prevents RecursionError when parsing complex Firestore schemas in the
-# Vertex AI Agent Platform API
+# Gemini platform API
 # =============================================================================
 import google.adk.tools._gemini_schema_util
 
@@ -1333,10 +1333,10 @@ async def _enforce_task_result_text(callback_context: adk_callback_context.Callb
 # --- Before-Model Callback: strip unsupported part_metadata ---
 # Files uploaded via the Gemini Enterprise frontend arrive as genai Parts that
 # carry a part_metadata field (original_filename, sheet_name, etc.). When the
-# agent calls Gemini in Vertex / GE Agent Platform mode (GOOGLE_GENAI_USE_VERTEXAI=1),
+# agent calls Gemini in Gemini platform mode (GOOGLE_GENAI_USE_VERTEXAI=1),
 # the google-genai SDK rejects this field in _Part_to_vertex with:
 #   ValueError: part_metadata parameter is only supported in Gemini Developer
-#   API mode, not in Gemini Enterprise Agent Platform mode.
+#   API mode, not in Gemini platform mode.
 # ADK surfaces this as error_code="ValueError", which fails the turn -- and
 # because the offending Part persists in session history, every subsequent turn
 # fails too (e.g. a plain "try again"). We run immediately upstream of the

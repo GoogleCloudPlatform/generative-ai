@@ -29,7 +29,7 @@
 #   1. BigQuery Dataset & Tables (Row counts, _id column for DataStores, schema metadata)
 #   2. Firestore Collection & Seeding (Task queue documents >= 3)
 #   3. Data Viewer Dashboard & IAP Security (Status 200, IAP policy bindings)
-#   4. Agent Engine Sandbox (Code executor resource ready)
+#   4. agent runtime Sandbox (Code executor resource ready)
 #   5. Cloud Run Multi-Agent & A2A Routing (/openapi.json, /a2a/app, POST / fallback, /execute_task)
 #   6. Discovery Engine DataStores (BQ & GCS document counts > 0, Engine dataStoreIds binding)
 #   7. Gemini Enterprise Agent Registration (URL ends in /a2a/app, Authorization PROJECT_NUMBER,
@@ -368,9 +368,9 @@ except Exception as e:
     record_check("Data Viewer", "Verification", "WARN", "Error checking viewer", str(e)[:100])
 
 # -----------------------------------------------------------------------------
-# Layer 4: Agent Engine Sandbox Verification & Self-Healing
+# Layer 4: Agent runtime Sandbox Verification & Self-Healing
 # -----------------------------------------------------------------------------
-print("\n🔍 Layer 4: Verifying Agent Engine Sandbox...")
+print("\n🔍 Layer 4: Verifying agent runtime Sandbox...")
 sandbox_res_name = os.environ.get("SANDBOX_RESOURCE_NAME", "")
 if sandbox_res_name:
     record_check("Sandbox", "Code Executor Resource", "PASS", "None", f"Configured: {sandbox_res_name}")

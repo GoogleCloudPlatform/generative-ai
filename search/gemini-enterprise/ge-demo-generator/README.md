@@ -23,7 +23,7 @@ The **Gemini Enterprise Demo Generator** is a low-code web application built on 
 - **Interactive Dashboards**: The agent can dynamically author and publish complete, interactive HTML dashboards (featuring responsive sorting tables, search filtering, Chart.js graphs, light/dark themes, and pure-JS tabs) via the `publish_dashboard` tool, hosted securely on Cloud Storage via signed URLs.
 - **Context Caching**: Gemini 4 models use automatic durable implicit caching (prefixes of 4,096+ tokens); `ContextCacheConfig` explicit caching is automatically enabled only for earlier models such as `gemini-3.8-flash`.
 - **Google Workspace MCP**: Optional integration with Gmail, Drive, Calendar, and People MCP servers via OAuth token passthrough.
-- **Managed Autonomous Agent (Antigravity)**: Optionally provisions a Pre-GA **Managed Agents API** agent (Antigravity harness) the demo agent can delegate long-horizon autonomous tasks to — live web research, code execution in a cloud sandbox, and professional deliverables (presentation decks, documents, PDFs, and web reports) crafted with mounted **SKILL.md** packs, with live progress streamed into the chat. Enabled by default; provisioning adds ~10 minutes (hidden behind the rest of the setup) and requires only the Vertex AI Agent Platform API — no allowlist.
+- **Managed Autonomous Agent (Antigravity)**: Optionally provisions a Pre-GA **Managed Agents API** agent (Antigravity harness) the demo agent can delegate long-horizon autonomous tasks to — live web research, code execution in a cloud sandbox, and professional deliverables (presentation decks, documents, PDFs, and web reports) crafted with mounted **SKILL.md** packs, with live progress streamed into the chat. Enabled by default; provisioning adds ~10 minutes (hidden behind the rest of the setup) and requires only the Gemini platform API — no allowlist.
 - **Workspace Authorization (No MCP)**: A lightweight alternative to Workspace MCP that adds Google sign-in for the demo user without any Developer-Preview allowlist. Combined with the Managed Agent, deliverables are saved to the user's Drive as native Google Slides / Docs / Sheets, and the autonomous agent acts on Gmail / Chat / Calendar via the open-source [Workspace CLI (gws)](https://github.com/googleworkspace/cli) inside its sandbox.
 - **Customer Domain Research**: Gemini-powered company research via Google Search grounding — automatically identifies business challenges and agent-automatable workflows from a customer's domain. The output language is detected from the company itself, or you can pick one from the selector next to the domain box; **Other language...** takes any language you type.
 - **Target Persona Selector**: Pick the demo's primary user (or describe a custom role) in the wizard — the selected persona becomes the protagonist of the generated scenario, demo guide, and agent instruction, keeping every step framed around that role's real workflow.
@@ -60,7 +60,7 @@ The **Gemini Enterprise Demo Generator** is a low-code web application built on 
 - [Clasp](https://github.com/google/clasp) installed globally (`npm install -g @google/clasp`)
 - A Google Cloud Project with **Billing enabled**
 - The following **Google Cloud APIs** enabled on your project:
-  - Vertex AI Agent Platform API (`aiplatform.googleapis.com`)
+  - Gemini platform API (`aiplatform.googleapis.com`)
   - BigQuery API (`bigquery.googleapis.com`)
   - Google Drive API (`drive.googleapis.com`)
   - Sheets API (`sheets.googleapis.com`)
@@ -154,7 +154,7 @@ This script will:
 ### 5.1 Link Apps Script to Your Google Cloud Project
 
 1. In the Apps Script editor, go to **Project Settings** (Gear Icon).
-2. Under **Google Cloud Platform Project**, click **Change project**.
+2. Under **Google Cloud Project**, click **Change project**.
 3. Enter your Google Cloud **Project Number** (not Project ID) and click **Set project**.
 
 ### 5.2 Enable Advanced Services
@@ -207,7 +207,7 @@ A complete setup is **two properties**: `PROJECT_ID` and `LOG_SHEET_URL`. Everyt
 
 | Property | Default | Description |
 |---|---|---|
-| `LOCATION` | `global` | Vertex AI Agent Platform API location (e.g., `us-central1`, `global`) |
+| `LOCATION` | `global` | Gemini platform API location (e.g., `us-central1`, `global`) |
 | `MODEL` | `gemini-4-hydrogen` | Gemini model name for data generation |
 | `GITHUB_TOKEN` | (unset) | GitHub personal access token used for GitHub API calls when importing custom MCP servers from a repository URL. Only needed for private repos or to avoid unauthenticated rate limits |
 
@@ -439,7 +439,7 @@ Use the **Step 4: Run Live Demo** section in your Demo Generator Web UI for tail
 If the setup script could not find an existing Gemini Enterprise App in your project, it will skip automatic registration. You can register the agent manually in the Google Cloud Console:
  
 1. Go to the [Gemini Enterprise Console](https://console.cloud.google.com/gemini-enterprise/overview?project={{project-id}}).
-2. Create or select an **App** (e.g., an Agent Engine/Discovery Engine app).
+2. Create or select an **App** (e.g., an agent runtime/Discovery Engine app).
 3. In the left-hand navigation pane, select **Agents**.
 4. Click **Create Agent** / **Register Agent**.
 5. Set the **Target URL** to your Cloud Run FastAPI app endpoint:
@@ -516,7 +516,7 @@ The sections above cover the documentation, the system architecture, and the dev
 | --- | --- |
 | A bug or a question about **this sample** | [Open an issue](https://github.com/GoogleCloudPlatform/generative-ai/issues/new?template=bug-report.yml) in this repository. Enter `AGENTS.md` in the **File Name** field so the issue is routed to the owner of this sample automatically, and prefix the title with `[ge-demo-generator]`. |
 | A **Google Cloud product** problem (Gemini Enterprise, Cloud Run, BigQuery) | [Google Cloud Support](https://cloud.google.com/support). If you have a support contract, this is faster than GitHub. |
-| An **Agent Platform API** defect | [Google Issue Tracker](https://issuetracker.google.com/issues/new?component=1130925) |
+| A **Gemini platform API** defect | [Google Issue Tracker](https://issuetracker.google.com/issues/new?component=1130925) |
 
 When you open an issue, please include:
 
@@ -575,7 +575,7 @@ A monolithic Google Apps Script file (~17.7k lines, ~952 KB) that contains:
 | **History & Persistence** | `logUsageToSheet`, `saveToDrive`, `restoreDemo`, `getPersonalHistory`, `getGlobalHistory` | Usage logging (Sheets), backup (Drive), and restore |
 | **Usage Statistics** | `getUsageStats` | Aggregated usage data (total/weekly demos, unique users, locations, recent activity feed) from the `Usage_Logs` sheet |
 | **Favorites & Deletion** | `toggleFavorite`, `deleteHistoryItem` | Per-user favorites and owner-only history deletion |
-| **Vertex AI Agent Platform Utilities** | `callVertexAI`, `callVertexAIWithSearch`, `executeWithRetry` | API calls with retry logic and Google Search grounding |
+| **Gemini platform Utilities** | `callVertexAI`, `callVertexAIWithSearch`, `executeWithRetry` | API calls with retry logic and Google Search grounding |
 | **Customer Domain Research** | `researchCompanyByDomain`, `mergeTemplateWithCompanyInfo` | Google Search-grounded company research, challenge identification, and workflow discovery |
 | **MCP Import & Analysis** | `analyzeMcpRepository` | Analyzes GitHub repos via `gemini-3.5-flash-lite` and integrates custom MCP servers as co-located sidecars in the agent container |
 
@@ -1029,7 +1029,7 @@ Then ask for a demo in your own words — "build me a Gemini Enterprise demo for
    documents still reach Cloud Storage but there is no Drive copy.
 4. **Scaffolds the ADK multi-agent project** from `templates/`, filling in only the
    business-context placeholders.
-5. **Provisions in dependency order** — BigQuery and Firestore, the Agent Engine Sandbox, the
+5. **Provisions in dependency order** — BigQuery and Firestore, the agent runtime Sandbox, the
    Data Viewer, the agent on Cloud Run, the background task subscription.
 6. **Registers the agent with Gemini Enterprise**, with Workspace authorization when asked for.
 7. **Verifies the deployment across eight layers and repairs what it can** before reporting.

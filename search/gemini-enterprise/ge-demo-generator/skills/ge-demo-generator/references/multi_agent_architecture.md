@@ -76,7 +76,7 @@ The worker is prohibited from shallow hand-waving. It MUST:
    - **Always use `<variable_name>` or `[VARIABLE_NAME]`.**
 
 3. **Context Caching**:
-   - Configure `ContextCacheConfig(min_tokens=2048, ttl=3600)` on the ADK `App` to keep large system instructions and tool definitions cached in the Vertex AI Agent Platform.
+   - Configure `ContextCacheConfig(min_tokens=2048, ttl=3600)` on the ADK `App` to keep large system instructions and tool definitions cached in the Gemini platform.
 
 4. **Plugins & Callbacks**:
    - `ReflectAndRetryToolPlugin`: Automatically catches tool execution errors (e.g. SQL syntax errors) and feeds them back to Gemini for self-correction.

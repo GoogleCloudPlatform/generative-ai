@@ -26,7 +26,7 @@
  *     Drive, Calendar, Chat, People), plus arbitrary GitHub MCP servers
  *   • A2A (Agent-to-Agent) server with A2UI interactive components
  *   • Imagen-powered image generation for executive-summary visuals
- *   • Agent Engine Sandbox for secure Python code execution
+ *   • Agent runtime Sandbox for secure Python code execution
  *   • Firestore real-time Data Viewer web app (Cloud Run Functions)
  *   • Cloud Run deployment with Secret Manager integration
  *   • One-command cleanup (--cleanup) for all provisioned resources
@@ -4733,7 +4733,7 @@ fi
     echo "  • Gemini Enterprise registration (App): ${dirName}"
     echo "  • Custom MCP Secrets in Secret Manager (if exist)"
     echo "  • Maps API Key Secret: ${dirName}-maps-key"
-    echo "  • Agent Engine (Sandbox): ${dirName}-sandbox"
+    echo "  • Agent runtime (Sandbox): ${dirName}-sandbox"
 ${ enableManagedAgent ? `    echo "  • Managed Agent (Antigravity): ${managedAgentId} (location: global; its sandbox environments expire automatically after 7 idle days)"
 ` : ''}    echo "  • Dashboards GCS Bucket: \$DASH_BUCKET"
     echo "  • Pub/Sub Topics: ${dirName}-sched-tasks, ${dirName}-task-results"
@@ -4920,7 +4920,7 @@ ${ enableManagedAgent ? `
 
 
     echo ""
-    echo "🧪 Deleting Agent Engine (Sandbox) instances..."
+    echo "🧪 Deleting agent runtime (Sandbox) instances..."
     # Find ALL engines whose display name matches this demo, not just the one in
     # .env: setup re-runs can leave orphaned engines behind, and this also works
     # when the local demo directory (and its .env) was already deleted manually.
@@ -4940,7 +4940,7 @@ ${ enableManagedAgent ? `
     done
     _AE_LIST=$(echo "\$_AE_LIST" | xargs -n1 2>/dev/null | sort -u || true)
     if [ -z "\$_AE_LIST" ]; then
-      echo "   ⚠️  No Agent Engine named '${dirName}-sandbox' found (already deleted?)."
+      echo "   ⚠️  No agent runtime named '${dirName}-sandbox' found (already deleted?)."
     else
       for _AE in \$_AE_LIST; do
         _AE_CODE=""
@@ -4958,10 +4958,10 @@ ${ enableManagedAgent ? `
       sleep 5
       _AE_LEFT=$(curl -s -H "Authorization: Bearer \$TOKEN" "\$_AE_API/\$_AE_PARENT/reasoningEngines?pageSize=200" 2>/dev/null | jq -r --arg dn "${dirName}-sandbox" '[.reasoningEngines[]? | select(.displayName == $dn)] | length' 2>/dev/null || true)
       if [ -z "\$_AE_LEFT" ] || [ "\$_AE_LEFT" = "0" ]; then
-        echo "   ✅ Agent Engine cleanup verified (none remaining)."
+        echo "   ✅ Agent runtime cleanup verified (none remaining)."
       else
-        echo "   ⚠️  \$_AE_LEFT Agent Engine(s) still listed (async deletion may be in progress)."
-        echo "       Re-run cleanup or check the Vertex AI Agent Platform console if they persist."
+        echo "   ⚠️  \$_AE_LEFT agent runtime(s) still listed (async deletion may be in progress)."
+        echo "       Re-run cleanup or check the Gemini platform console if they persist."
       fi
     fi
 
@@ -5072,7 +5072,7 @@ while true; do
   echo '📝 Description:   ${safeSummary}'
   echo "📂 Demo Asset Directory: ~/${dirName}"
   echo "🧠 Agent Models:   root_agent: \$AGENT_MODEL_LITE / deep_analysis_agent: \$AGENT_MODEL"
-  echo "🧪 Code Sandbox:   ✅ Enabled (Agent Runtime)"
+  echo "🧪 Code Sandbox:   ✅ Enabled (agent runtime)"
   ${ ragMode ? `echo "🔎 Data Exploration: RAG-preferred (Discovery Engine index reads + SQL for computed figures and writes)"\n` : `echo "🔎 Data Exploration: MCP (Knowledge Catalog + SQL) - default"\n` }${ enableComputerUse ? `echo "🖥️ Computer Use:   ✅ Enabled (Browser Agent)"\n` : ''}${ enableManagedAgent ? `echo "🤖 Managed Agent:  ✅ Enabled (Antigravity autonomous sandbox - provisioned in parallel with setup)"\n` : ''}${ enableWorkspaceMcp ? `echo "🔌 Google Workspace MCP: Enabled"\n` : ''}${ (enableWorkspaceAuth && !enableWorkspaceMcp) ? `echo "🔐 Workspace Auth: ✅ Enabled (user OAuth, no MCP servers)"\n` : ''}${ keepWarm ? 'echo "🔥 Warm Instance:  ✅ Enabled (min-instances 1 - no cold start, billed while idle)"\n' : ''}${ enableCloudTelemetry !== false ? 'echo "📡 Telemetry (Trace): ✅ Enabled (Cloud Trace token tracking & latency waterfall)"\n' : 'echo "📡 Telemetry (Trace): ❌ Disabled"\n' }${ enableModelArmor ? 'echo "🛡️ Model Armor:     ✅ Enabled (Prompt injection & sensitive data protection)"\n' : ''}${mcpBanner}echo "========================================================="
   
   # --yes is advertised as "skip confirmation prompts (non-interactive use)", so
@@ -5650,7 +5650,7 @@ ${ enableManagedAgent ? `
 # Creation takes ~8-10 min, so it is STARTED here (right after the dashboards
 # bucket exists) and awaited in PHASE B after the Cloud Run deployment +
 # Gemini Enterprise registration, hiding most of the wait behind the rest of
-# the setup. No allowlist is needed - just the Vertex AI Agent Platform API + standard IAM.
+# the setup. No allowlist is needed - just the Gemini platform API + standard IAM.
 # VERIFIED live (2026-07-12): the create LRO never reports done:true, so
 # readiness is detected in PHASE B by polling GET on the agent itself.
 echo "🤖 Starting Managed Autonomous Agent provisioning (Antigravity, Preview)..."
@@ -6293,11 +6293,11 @@ warnings.filterwarnings('ignore', message='STATE_RUNNING is not a valid', catego
 
 _MAX_RETRIES = 5
 
-print('  📦 Step 1/3: Initializing Vertex AI Agent Platform client (us-central1)...')
+print('  📦 Step 1/3: Initializing Gemini platform client (us-central1)...')
 sys.stdout.flush()
 client = vertexai.Client(project=os.environ.get('PROJECT_ID', ''), location='us-central1')
 
-print('  📦 Step 2/3: Creating Agent Engine...')
+print('  📦 Step 2/3: Creating agent runtime...')
 sys.stdout.flush()
 agent_engine = None
 for _attempt in range(_MAX_RETRIES):
@@ -6316,7 +6316,7 @@ for _attempt in range(_MAX_RETRIES):
         else:
             raise
 agent_engine_name = agent_engine.api_resource.name
-print('  ✅ Agent Engine: ' + agent_engine_name)
+print('  ✅ Agent runtime: ' + agent_engine_name)
 sys.stdout.flush()
 
 print('  📦 Step 3/3: Creating Sandbox (this may take a few minutes)...')
@@ -7680,7 +7680,7 @@ Output ONLY the scenario text. No JSON, no code blocks, no explanations.`;
 }
 
 // ===========================================
-// Vertex AI Agent Platform & Utilities
+// Gemini platform & Utilities
 // ===========================================
 
 function callVertexAIWithRetry(prompt) { return executeWithRetry(() => callVertexAI(prompt)); }
@@ -7725,13 +7725,13 @@ function describeVertexError_(code, body, context) {
       'Point the PROJECT_ID Script Property at a project with its own quota, or wait for the reset - the scenario box still works by hand.';
   }
   if (code === 429) {
-    return 'Vertex AI Agent Platform rate-limited project "' + (CONFIG.PROJECT_ID || '(PROJECT_ID unset)') + '" (HTTP 429). Wait a few seconds and retry. ' + raw.substring(0, 200);
+    return 'Gemini platform rate-limited project "' + (CONFIG.PROJECT_ID || '(PROJECT_ID unset)') + '" (HTTP 429). Wait a few seconds and retry. ' + raw.substring(0, 200);
   }
   return 'AI Search Error: ' + raw.substring(0, 200);
 }
 
 /**
- * Calls Vertex AI Agent Platform with Google Search grounding enabled.
+ * Calls Gemini platform with Google Search grounding enabled.
  * Used for discovering real BigQuery public dataset IDs.
  */
 function callVertexAIWithSearch(prompt) {

@@ -56,7 +56,7 @@ Phase 4: ADK Multi-Agent Project Scaffolding & A2UI System Prompts
    ↓
 Phase 5: Ordered Cloud Provisioning & Deployment:
    ├── Step 1: BigQuery (with Knowledge Catalog Metadata) & Firestore Initial Data
-   ├── Step 2: Agent Engine Sandbox (Code Execution Environment) [CRITICAL DEPENDENCY]
+   ├── Step 2: Agent runtime Sandbox (Code Execution Environment) [CRITICAL DEPENDENCY]
    ├── Step 3: Data Viewer Dashboard Cloud Run Deployment (Gets VIEWER_URL)
    ├── Step 4: Main Multi-Agent Cloud Run Deployment (Injects SANDBOX_RESOURCE_NAME & VIEWER_URL)
    └── Step 5: Background Task Pub/Sub Push Subscription (/execute_task & SELF_URL)
@@ -353,7 +353,7 @@ afterwards).
 - **Description (`DEMO_DESCRIPTION`)**: Concrete, professional 1–2 sentence mission summary specifying the business domain, core datasets, and operational goals (e.g. `Orchestrates boutique inventory balancing, central commissary replenishment, and plantation harvest orders across Singapore.`). Matches `oneSentenceSummary` in the Web UI (GAS).
 - **Reasoning / orchestration**: **`gemini-4-hydrogen`** for all agent instances (Root Coordinator, Deep Analysis Sub-Agent, Background Worker).
 - **Image generation**: **`gemini-nano-banana-3`** (on `global`, with localized prompt reinforcement and GCS artifact persistence).
-- **Code execution**: Agent Engine Sandbox (`us-central1` — fixed, not `$REGION`).
+- **Code execution**: Agent runtime Sandbox (`us-central1` — fixed, not `$REGION`).
 - **UI**: Gemini Enterprise A2UI v0.9 composite catalog (name the components this demo will actually lean on — `MaterialTable`, `VegaChart`, `MaterialCard`).
 
 ### § Brief section 5 — ⚙️ Deployment Target Environment
@@ -413,9 +413,9 @@ something the agent will do later — nothing after the deploy writes to a Drive
 
    | Option | This demo | Default | What it buys, and what it costs |
    |---|---|---|---|
-   | 🤖 `enableManagedAgent` | `<value>` | **`true`** | Agent Engine Sandbox code execution, asynchronous background delegation (`delegate_autonomous_task`), scheduled tasks and Drive deliverable exports. The delegation prompts in the demo playbook exercise this, which is why it is the one default-on capability. Adds ~8-10 min of provisioning, overlapped with the rest of the deploy. |
+   | 🤖 `enableManagedAgent` | `<value>` | **`true`** | agent runtime Sandbox code execution, asynchronous background delegation (`delegate_autonomous_task`), scheduled tasks and Drive deliverable exports. The delegation prompts in the demo playbook exercise this, which is why it is the one default-on capability. Adds ~8-10 min of provisioning, overlapped with the rest of the deploy. |
    | 📡 `enableCloudTelemetry` | `<value>` | **`true`** | OpenTelemetry Cloud Trace instrumentation. Fully tracks per-turn LLM token consumption (`input_tokens`, `output_tokens`), latency breakdown waterfall, and tool execution. PII-safe via `NO_CONTENT` (zero chat prompt text transmitted), 0ms warm-turn overhead (async background batching), and free under monthly Cloud Trace quota. Set to `false` to opt out. |
-   | 🛡️ `enableModelArmor` | `<value>` | `false` | Vertex AI Agent Platform Model Armor integration. Enforces prompt injection & jailbreak defense, automatic sensitive data protection (SDP credentials/PII masking), and RAI safety filters. Auto-provisions and binds `ge-demo-default-armor` in `us-central1` if no custom template is specified. |
+   | 🛡️ `enableModelArmor` | `<value>` | `false` | Gemini platform Model Armor integration. Enforces prompt injection & jailbreak defense, automatic sensitive data protection (SDP credentials/PII masking), and RAI safety filters. Auto-provisions and binds `ge-demo-default-armor` in `us-central1` if no custom template is specified. |
    | 🔎 `dataExplorationMode` | `<value>` | **`mcp`** | How the agent reads the demo's data. **`mcp`** (default) provisions no search index: the data-asset catalog is already in the agent's system instruction, so a figure question is *one* `execute_sql` call — the four-to-five round trips people blame on "no index" came from the metadata expedition in front of the query, and the mcp routing block overrides exactly that. **`rag`** additionally builds a Discovery Engine index over the BigQuery dataset and the staged files and makes it the read path: lookups and document questions return in one sub-second `search_datastore` call, while computed figures, joins and every write stay on MCP because the index lags the tables. Pick `rag` when the demo turns on documents rather than on numbers, and note it also attaches data stores to the (often shared) Gemini Enterprise app — see `references/datastore_connectors.md`. |
    | 📁 `enableDatastoreFs` | `<value>` | `false` | When `dataExplorationMode=rag`, provisions a semi-structured Discovery Engine DataStore (`ds-${SERVICE_NAME}-fs`) from `FIRESTORE_COLLECTION` via `FirestoreSource` (GCS export staging). Enables semantic search over historical incident tickets, resolved remediation logs, and SOP archives. Note: live task mutations, approvals, and Operations Viewer synchronization continue to use Firestore MCP for sub-100ms real-time state tracking. |
    | 🔑 `enableWorkspaceAuth` | `<value>` | `false` | User-OAuth passthrough — the agent acts as the signed-in user for the Drive handoff and Workspace token plumbing. Commonly wanted, since Workspace is usually available in the target environment, but **not** default-on: some organizations refuse to authorize an OAuth client they have not vetted, and there sign-in fails for every demo user. Confirm the target org permits it before enabling. |
@@ -649,11 +649,11 @@ ge-demo-<domain>-<suffix>/
 │   ├── setup_fs.py            # Firestore seed documents
 │   ├── setup_datastores.py    # Discovery Engine DataStore creation & import
 │   ├── register_agent.py      # Gemini Enterprise agent registration
-│   ├── create_managed_agent.py / warmup_managed_agent.py # Agent Engine managed agent
+│   ├── create_managed_agent.py / warmup_managed_agent.py # agent runtime managed agent
 │   ├── dep_smoke_test.py      # Pinned-dependency import smoke test
 │   ├── preflight_check.py     # Pre-deploy static checks
 │   ├── verify_and_heal.py     # Post-deploy verification & auto-repair
-│   └── cleanup.sh             # One-click teardown (Cloud Run, Agent Engine Sandbox, Managed Agent, BQ, FS, GCS)
+│   └── cleanup.sh             # One-click teardown (Cloud Run, agent runtime Sandbox, Managed Agent, BQ, FS, GCS)
 ├── .env                       # Configuration shared by setup_and_deploy.sh and cleanup.sh
 │                              # (full key reference: references/deployment_and_iam.md §3)
 ├── Dockerfile                 # Multi-stage container build
@@ -698,7 +698,7 @@ Follow the optimized dependency sequence with local pre-flight checks and fast b
    python3 scripts/preflight_check.py
    ```
 
-2. **Step 2/6: Provision Agent Engine Sandbox (Code Execution Environment)**:
+2. **Step 2/6: Provision agent runtime Sandbox (Code Execution Environment)**:
    *Must be executed from a clean temporary directory (`mktemp -d`) to prevent SDK build hangs.*
    *The heredoc runs in a child process, so the variables it reads must be **exported** — a plain
    `source .env` leaves them shell-local and every `os.environ.get()` below silently returns the default.*
@@ -882,7 +882,7 @@ python3 scripts/verify_and_heal.py
 1. **Layer 1: BigQuery Schema & Primary Keys**: Inspects all tables in `${DATASET_ID}`, verifies row counts, and **auto-heals** missing `_id` document columns (`ALTER TABLE ... ADD COLUMN IF NOT EXISTS _id STRING; UPDATE ... SET _id = <PK>`) to guarantee Discovery Engine DataStore ingestion compatibility.
 2. **Layer 2: Firestore Operations Collection**: Verifies operational task documents count >= 3. Auto-seeds initial documents if missing via `setup_fs.py`.
 3. **Layer 3: Data Viewer & IAP**: Verifies Cloud Run dashboard service status and guarantees `roles/run.invoker` binding for `service-${PROJECT_NUMBER}@gcp-sa-iap.iam.gserviceaccount.com`.
-4. **Layer 4: Agent Engine Sandbox**: Confirms Agent Engine Code Sandbox resource accessibility in Vertex AI Agent Platform.
+4. **Layer 4: Agent runtime Sandbox**: Confirms agent runtime Code Sandbox resource accessibility in Gemini platform.
 5. **Layer 5: Cloud Run A2A & Fallback Routing**: Probes `/openapi.json`, `/a2a/app/.well-known/agent-card.json`, and root POST fallback alias `@app_instance.post("/")`.
 6. **Layer 6: Discovery Engine DataStores & Engine Binding**: Inspects indexed document count in `ds-<service>-bq` and `ds-<service>-gcs`, auto-restarts table ingestion if 0 documents, and verifies `dataStoreIds` attachment on the Gemini Enterprise Assistant Engine.
 7. **Layer 7: Agent Registry URL & Authorization**:
@@ -1079,7 +1079,7 @@ For executive roundtables, enterprise security reviews, and AI governance demons
    - Generates distributed trace spans across the entire request lifecycle (`invocation -> agent_run -> call_llm -> execute_tool`).
    - Automatically masks message content on the wire (`OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=NO_CONTENT`) to preserve privacy and prevent PII leakage into trace logs.
 2. **Sensitive Data Protection & Guardrails (Model Armor)**:
-   - Native Vertex AI Agent Platform Model Armor integration via `types.ModelArmorConfig`.
+   - Native Gemini platform Model Armor integration via `types.ModelArmorConfig`.
    - Real-time protection against prompt injection, jailbreak attempts, and sensitive data (PII/financial data) exfiltration.
    - Auditable security logs in Security Command Center (SCC) and Model Armor Console.
 
@@ -1107,7 +1107,7 @@ During an executive presentation:
 
 ## Phase 8: Cleanup & Teardown (On-Demand)
 
-When the demo is concluded, delete all provisioned resources (including the Agent Engine
+When the demo is concluded, delete all provisioned resources (including the agent runtime
 Sandbox and the Managed Autonomous Agent):
 ```bash
 bash scripts/cleanup.sh
@@ -1117,7 +1117,7 @@ Read the per-resource lines, not the closing banner. Every job runs under `||
 true` so that one failure cannot strand the rest, which means the script
 finishes whatever happened: `✅` deleted, `⚠️` already gone or skipped, `❌` still
 there. A `❌`, or a `⚠️` for something you know existed, needs a manual delete —
-an Agent Engine, a bucket or a Firestore collection left behind keeps billing.
+an agent runtime, a bucket or a Firestore collection left behind keeps billing.
 Run it from the demo directory so it picks up `.env`; without
 `DOMAIN_SLUG`/`SUFFIX` it cannot name the two GCS buckets and says so rather
 than guessing. When the project itself was auto-created for the demo

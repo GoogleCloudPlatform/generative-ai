@@ -15,7 +15,7 @@
 
 # =============================================================================
 # High-Speed Parallel Cleanup / Teardown Script for GE Demo Environment
-# Deletes Cloud Run services, Agent Engine Sandbox, BigQuery datasets, Firestore,
+# Deletes Cloud Run services, agent runtime Sandbox, BigQuery datasets, Firestore,
 # Discovery Engine Agent registration, DataStores, Pub/Sub topics, and GCS in parallel.
 # =============================================================================
 
@@ -34,7 +34,7 @@ fi
 # set -a exports every assignment below (and everything sourced from .env), so
 # the inline `python3 - << EOF` heredocs further down can read them via
 # os.environ. Without it they are shell-local, every os.environ.get() returns
-# the default, and the Agent Engine / Firestore / Discovery Engine teardowns
+# the default, and the agent runtime / Firestore / Discovery Engine teardowns
 # no-op while still printing a success line.
 set -a
 
@@ -122,7 +122,7 @@ echo "Project:        $PROJECT_ID"
 echo "Region:         $REGION"
 echo "Service:        $SERVICE_NAME"
 echo "Dataset:        $BIGQUERY_DATASET"
-echo "Agent Engine:   $AGENT_ENGINE_NAME"
+echo "Agent runtime:   $AGENT_ENGINE_NAME"
 echo "========================================================"
 
 if [ "$FORCE_CONFIRM" != "1" ]; then
@@ -157,7 +157,7 @@ if [ -n "$SERVICE_NAME" ]; then
   PIDS+=($!)
 fi
 
-# 3. Delete Agent Engine & Sandboxes (Parallel)
+# 3. Delete agent runtime & Sandboxes (Parallel)
 # Pure REST (curl + jq): a bare `python3` here has no vertexai installed - the
 # runtime deps live in the container, not on the deployer's machine - so the
 # previous SDK heredoc died with ModuleNotFoundError, which `|| true` swallowed
@@ -167,7 +167,7 @@ fi
 # and works when AGENT_ENGINE_NAME never made it into .env.
 if [ -n "$AGENT_ENGINE_NAME" ] || [ -n "$SERVICE_NAME" ]; then
   (
-    echo "🧪 [Parallel] Deleting Agent Engine & Sandboxes..."
+    echo "🧪 [Parallel] Deleting agent runtime & Sandboxes..."
     if ! command -v jq >/dev/null 2>&1; then
       echo "   ⚠️  jq not found - the display-name scan is skipped, so only AGENT_ENGINE_NAME from .env is deleted. Orphaned engines from earlier re-runs will survive."
     fi
@@ -190,7 +190,7 @@ if [ -n "$AGENT_ENGINE_NAME" ] || [ -n "$SERVICE_NAME" ]; then
     if [ -n "$AGENT_ENGINE_NAME" ]; then AE_LIST="$AE_LIST $AGENT_ENGINE_NAME"; fi
     AE_LIST=$(echo "$AE_LIST" | xargs -n1 2>/dev/null | sort -u || true)
     if [ -z "$AE_LIST" ]; then
-      echo "   ⚠️  No Agent Engine named '${AE_DISPLAY}' found (already deleted?)."
+      echo "   ⚠️  No agent runtime named '${AE_DISPLAY}' found (already deleted?)."
     else
       for AE in $AE_LIST; do
         AE_CODE=""
@@ -199,7 +199,7 @@ if [ -n "$AGENT_ENGINE_NAME" ] || [ -n "$SERVICE_NAME" ]; then
           if [ "$AE_CODE" = "429" ]; then sleep $((AE_TRY * 10)); else break; fi
         done
         if [ "$AE_CODE" = "200" ] || [ "$AE_CODE" = "404" ]; then
-          echo "   ✅ Agent Engine delete requested: ${AE} (HTTP ${AE_CODE})"
+          echo "   ✅ Agent runtime delete requested: ${AE} (HTTP ${AE_CODE})"
         else
           echo "   ⚠️  Failed to delete ${AE} (HTTP ${AE_CODE}). Delete it manually from the console."
         fi

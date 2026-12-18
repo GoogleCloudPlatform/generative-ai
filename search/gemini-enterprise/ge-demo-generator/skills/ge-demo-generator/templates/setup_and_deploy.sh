@@ -977,9 +977,9 @@ echo "⚡ [1/4] Launching Parallel Infrastructure & Data Pre-requisites..."
 ) &
 PID_CATALOG=$!
 
-# Job 1.2: Provision Agent Engine Sandbox
+# Job 1.2: Provision agent runtime Sandbox
 (
-  echo "  🧪 [Parallel] Provisioning Agent Engine Sandbox..."
+  echo "  🧪 [Parallel] Provisioning agent runtime Sandbox..."
   SANDBOX_TMPDIR=$(mktemp -d)
   pushd "$SANDBOX_TMPDIR" >/dev/null 2>&1
   GOOGLE_API_USE_CLIENT_CERTIFICATE=false uv run --isolated --no-project --with "google-cloud-aiplatform[agent_engines]>=1.112.0,<2.0.0" python3 - <<'__SANDBOX_PROV_EOF__' 2>/dev/null || true
@@ -1005,9 +1005,9 @@ __SANDBOX_PROV_EOF__
   popd >/dev/null 2>&1
   rm -rf "$SANDBOX_TMPDIR"
   if [ -s /tmp/sandbox_result.txt ]; then
-    echo "  ✅ Agent Engine Sandbox provisioned."
+    echo "  ✅ Agent runtime Sandbox provisioned."
   else
-    echo "  ⚠️  Agent Engine Sandbox provisioning failed - the agent will fall back to no sandbox."
+    echo "  ⚠️  Agent runtime Sandbox provisioning failed - the agent will fall back to no sandbox."
   fi
 ) &
 PID_SANDBOX=$!
@@ -1256,9 +1256,9 @@ AGENT_ENGINE_NAME=$(echo "$SANDBOX_RESULT" | cut -d'|' -f1)
 SANDBOX_RESOURCE_NAME=$(echo "$SANDBOX_RESULT" | cut -d'|' -f2)
 VIEWER_URL=$(cat .viewer_url 2>/dev/null || echo "")
 
-# Persist the provisioned Agent Engine to .env. scripts/cleanup.sh reads
+# Persist the provisioned agent runtime to .env. scripts/cleanup.sh reads
 # AGENT_ENGINE_NAME from there; without this the teardown silently skips the
-# Agent Engine and leaves it billing.
+# agent runtime and leaves it billing.
 if [ -n "$AGENT_ENGINE_NAME" ] && [ -f .env ] && ! grep -q '^AGENT_ENGINE_NAME=' .env; then
   {
     echo "AGENT_ENGINE_NAME=${AGENT_ENGINE_NAME}"
@@ -2188,7 +2188,7 @@ echo "🗄️ Data Resources"
 echo "--------------------------------------------------------------------------------"
 echo "📊 BigQuery Dataset:  ${DATASET_ID}"
 echo "🔥 Firestore:         ${FIRESTORE_COLLECTION}"
-echo "🧪 Agent Engine:      ${AGENT_ENGINE_NAME}"
+echo "🧪 Agent runtime:      ${AGENT_ENGINE_NAME}"
 echo "📦 Sandbox Resource:  ${SANDBOX_RESOURCE_NAME}"
 if [ ! -z "$DRIVE_FOLDER_URL" ]; then
   echo ""
