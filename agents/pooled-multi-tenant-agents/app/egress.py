@@ -24,7 +24,7 @@ from google import genai
 
 from app import config
 
-DEFAULT_FAST_MODEL = "gemini-helium"
+DEFAULT_FAST_MODEL = "gemini-4-hydrogen"
 ESCALATION_REASONING_MODEL = "gemini-4-carbon"
 
 IMMUTABLE_PROVIDER_SYSTEM_PREFIX = (
@@ -188,7 +188,7 @@ class ModelTurnDecision:
 
 
 class GovernedGeminiRouter:
-    """Routes turns to Gemini Helium or Gemini 4 Carbon with tier-clamped budgets."""
+    """Routes turns to Gemini 4 Hydrogen or Carbon with tier-clamped budgets."""
 
     def __init__(self, use_live_gemini: bool | None = None) -> None:
         """Initializes the router.
@@ -221,7 +221,7 @@ class GovernedGeminiRouter:
         sandbox_stdout: str,
         jira_ticket_id: str | None = None,
     ) -> ModelTurnDecision:
-        """Routes a turn to Gemini Helium or Gemini 4 Carbon post-prefix.
+        """Routes a turn to Gemini 4 Hydrogen or Carbon post-prefix.
 
         Args:
           policy: Active TenantPolicy governing tier thinking budget.
