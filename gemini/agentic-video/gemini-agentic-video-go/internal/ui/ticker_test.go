@@ -75,7 +75,7 @@ func TestBenchmarkTrackerFormatElapsed(t *testing.T) {
 }
 
 func TestMultiModelTrackerLifecycle(t *testing.T) {
-	models := []string{"gemini-3.6-flash", "gemini-3.7-flash", "gemini-3.8-flash", "gemini-4-argon"}
+	models := []string{"gemini-3.5-flash", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-4-argon"}
 	tracker := NewMultiModelTracker(models)
 	if tracker == nil {
 		t.Fatalf("NewMultiModelTracker(%v) = nil, want valid tracker", models)
@@ -103,8 +103,8 @@ func TestMultiModelTrackerLifecycle(t *testing.T) {
 	}, nil)
 
 	// Update third model
-	tracker.Update("gemini-3.7-flash", true, &runner.Result{
-		Title:    "gemini-3.7-flash",
+	tracker.Update("gemini-4-hydrogen", true, &runner.Result{
+		Title:    "gemini-4-hydrogen",
 		Duration: 18 * time.Second,
 		Usage: &genai.GenerateContentResponseUsageMetadata{
 			TotalTokenCount: 8200,
@@ -112,7 +112,7 @@ func TestMultiModelTrackerLifecycle(t *testing.T) {
 	}, nil)
 
 	// Update fourth model with nil result & error
-	tracker.Update("gemini-3.6-flash", true, nil, errors.New("deadline exceeded"))
+	tracker.Update("gemini-3.5-flash", true, nil, errors.New("deadline exceeded"))
 
 	tracker.Stop()
 }

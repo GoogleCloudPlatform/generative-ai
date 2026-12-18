@@ -62,8 +62,8 @@ You can copy `internal/runner`, `internal/client`, and `internal/telemetry` dire
 ## 2. Client Initialization & Authentication
 
 The Google Gen AI SDK supports three client backends:
-1. **Enterprise Agent Platform (`genai.BackendEnterprise`)**: Google Cloud enterprise environments.
-2. **Vertex AI / Agent Platform (`genai.BackendVertexAI`)**: Google Cloud Agent Platform and Vertex AI workloads.
+1. **Gemini platform Enterprise (`genai.BackendEnterprise`)**: Enterprise workloads on Google Cloud.
+2. **Gemini platform (`genai.BackendVertexAI`)**: Standard Gemini platform workloads on Google Cloud.
 3. **Gemini Developer API (`genai.BackendGeminiAPI`)**: API-key driven developer access.
 
 ### Production Client Factory
@@ -101,7 +101,7 @@ func New(ctx context.Context, cfg Config) (*genai.Client, error) {
 		clientCfg.Location = cfg.Location
 	case "vertex":
 		if cfg.Project == "" {
-			return nil, fmt.Errorf("project ID is required for Vertex AI / Agent Platform backend; set --project or GOOGLE_CLOUD_PROJECT")
+			return nil, fmt.Errorf("project ID is required for Gemini platform backend; set --project or GOOGLE_CLOUD_PROJECT")
 		}
 		clientCfg.Backend = genai.BackendVertexAI
 		clientCfg.Project = cfg.Project
@@ -228,7 +228,7 @@ func CompareVideos(ctx context.Context, client *genai.Client, video1URI, video2U
 		},
 	}
 
-	return client.Models.GenerateContent(ctx, "gemini-3.7-flash", contents, config)
+	return client.Models.GenerateContent(ctx, "gemini-4-hydrogen", contents, config)
 }
 ```
 
@@ -266,7 +266,7 @@ func RunVideoChat(ctx context.Context, client *genai.Client, videoURI string, qu
 		}
 		history = append(history, userTurn)
 
-		resp, err := client.Models.GenerateContent(ctx, "gemini-3.7-flash", history, config)
+		resp, err := client.Models.GenerateContent(ctx, "gemini-4-hydrogen", history, config)
 		if err != nil {
 			return fmt.Errorf("turn %d: %w", i+1, err)
 		}
@@ -305,7 +305,7 @@ func StreamVideoResponse(ctx context.Context, client *genai.Client, videoURI, pr
 		},
 	}
 
-	for chunk, err := range client.Models.GenerateContentStream(ctx, "gemini-3.7-flash", contents, config) {
+	for chunk, err := range client.Models.GenerateContentStream(ctx, "gemini-4-hydrogen", contents, config) {
 		if err != nil {
 			return fmt.Errorf("stream chunk: %w", err)
 		}

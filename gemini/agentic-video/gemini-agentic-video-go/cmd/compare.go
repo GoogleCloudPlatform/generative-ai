@@ -37,12 +37,12 @@ var (
 var compareCmd = &cobra.Command{
 	Use:     "compare",
 	GroupID: groupBenchmarking,
-	Short:   "Benchmark processing modes (Agentic vs. Static) or models (3.6 vs 3.7 vs 3.8 vs 4-argon)",
+	Short:   "Benchmark processing modes (Agentic vs. Static) or models (3.8 vs 4-hydrogen vs 4-argon)",
 	Long: `Executes side-by-side performance comparisons on the same video:
 
 1. Mode Comparison (Default): Compares Agentic timeline navigation vs. Static 1 FPS
-   frame ingestion on a single model (gemini-3.7-flash by default).
-2. Model Comparison (--models): Compares multiple model generations (e.g. 3.6, 3.7, 3.8, 4-argon)
+   frame ingestion on a single model (gemini-4-hydrogen by default).
+2. Model Comparison (--models): Compares multiple model generations (e.g. 3.8, 4-hydrogen, 4-argon)
    running Agentic video understanding concurrently in parallel goroutines.`,
 	Example: `  # Benchmark Agentic vs. Static 1-FPS concurrently on the default 54m earnings call
   gemini-agentic-video-go compare
@@ -50,7 +50,7 @@ var compareCmd = &cobra.Command{
   # Benchmark Agentic vs. Static on Gemini 4 Argon using a YouTube Short
   gemini-agentic-video-go compare --model gemini-4-argon --video "https://www.youtube.com/shorts/y-mrGw1wW8E"
 
-  # Multi-model shootout across all generations (3.6, 3.7, 3.8, 4-argon)
+  # Multi-model shootout across all generations (3.8, 4-hydrogen, 4-argon)
   gemini-agentic-video-go compare --models all --video "https://www.youtube.com/shorts/y-mrGw1wW8E"
 
   # Multi-model shootout comparing 3.8 Flash vs. 4 Argon on GCS Trailcam
@@ -222,13 +222,11 @@ func resolveModelsList(flagVal string) []string {
 		}
 		switch strings.ToLower(item) {
 		case "flash":
-			return []string{"gemini-3.6-flash", "gemini-3.7-flash", "gemini-3.8-flash"}
+			return []string{"gemini-3.8-flash", "gemini-4-hydrogen"}
 		case "all", "generations":
-			return []string{"gemini-3.6-flash", "gemini-3.7-flash", "gemini-3.8-flash", "gemini-4-argon"}
-		case "3.6", "gemini-3.6":
-			resolved = append(resolved, "gemini-3.6-flash")
-		case "3.7", "gemini-3.7":
-			resolved = append(resolved, "gemini-3.7-flash")
+			return []string{"gemini-3.8-flash", "gemini-4-hydrogen", "gemini-4-argon"}
+		case "hydrogen", "4-hydrogen", "gemini-4-hydrogen":
+			resolved = append(resolved, "gemini-4-hydrogen")
 		case "3.8", "gemini-3.8":
 			resolved = append(resolved, "gemini-3.8-flash")
 		case "4", "argon", "4-argon", "gemini-4", "gemini-4-argon":
@@ -247,5 +245,5 @@ func init() {
 	compareCmd.Flags().StringVar(&comparePrompt, "prompt", "What were the key revenue figures mentioned by the presenter, and at what timestamp do they appear?", "Prompt for comparison benchmark")
 	compareCmd.Flags().StringVar(&compareThinking, "thinking", "medium", "Thinking level: 'low', 'medium', or 'high'")
 	compareCmd.Flags().BoolVar(&compareConcurrent, "concurrent", true, "Execute Agentic and Static benchmarks concurrently in parallel goroutines with live telemetry")
-	compareCmd.Flags().StringVar(&compareModels, "models", "", "Compare across multiple models (e.g. 'all', 'flash', or '3.7,3.8,argon')")
+	compareCmd.Flags().StringVar(&compareModels, "models", "", "Compare across multiple models (e.g. 'all', 'flash', or '3.8,hydrogen,argon')")
 }

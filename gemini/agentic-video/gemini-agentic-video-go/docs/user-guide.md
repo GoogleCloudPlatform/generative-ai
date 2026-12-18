@@ -181,16 +181,16 @@ When enabling Agentic Video (`media_processing="agentic"`), token reporting shif
 | Mode | Description | Supported Models | Token Efficiency | When to Use |
 | :--- | :--- | :--- | :--- | :--- |
 | **Static**<br>*(default)* | Single-pass ingestion at fixed **1 FPS** and **1 Kbps audio** with 1s timestamps. | All Gemini models | Baseline (~300 tokens/sec). Full ingestion required upfront. | • Clips < 2 min<br>• Requires simultaneous full audio & video<br>• Deterministic sampling<br>• Custom clipping (`start_offset`, `end_offset`) |
-| **Agentic** | Iterative timeline navigation; dynamically loads frames and audio on-demand. | `gemini-4-argon`<br>`gemini-3.8-flash`<br>`gemini-3.7-flash`<br>`gemini-3.6-flash`<br>`gemini-3.5-flash-lite` | **70%–95% reduction** on long footage; seconds TTFB for transcript queries. | • Videos > 2 min (lectures, meetings, calls)<br>• Verbal / audio-first queries<br>• Localized visual search<br>• Fast-action clips needing high FPS<br>• Cross-video comparisons |
+| **Agentic** | Iterative timeline navigation; dynamically loads frames and audio on-demand. | `gemini-4-argon`<br>`gemini-4-hydrogen`<br>`gemini-3.8-flash`<br>`gemini-3.5-flash-lite` | **70%–95% reduction** on long footage; seconds TTFB for transcript queries. | • Videos > 2 min (lectures, meetings, calls)<br>• Verbal / audio-first queries<br>• Localized visual search<br>• Fast-action clips needing high FPS<br>• Cross-video comparisons |
 
 ### Multi-Model Shootout (`compare --models`)
-Compare cross-generation performance (3.6 vs 3.7 vs 3.8 vs 4-argon) concurrently on the same video:
+Compare cross-generation performance (3.8 vs 4-hydrogen vs 4-argon) concurrently on the same video:
 
 ```bash
-# Benchmark all supported generations (3.6, 3.7, 3.8, 4-argon) in parallel goroutines:
+# Benchmark all supported generations (3.8, 4-hydrogen, 4-argon) in parallel goroutines:
 ./bin/gemini-agentic-video-go compare --models="all"
 
-# Or compare only Flash generations (3.6, 3.7, 3.8):
+# Or compare Flash/Hydrogen generations (3.8, 4-hydrogen):
 ./bin/gemini-agentic-video-go compare --models="flash"
 ```
 
@@ -306,7 +306,7 @@ gemini-agentic-video-go [command] [flags]
 ```
 
 ### Global Flags
-- `-m, --model string`: Model ID (default `"gemini-3.7-flash"`; supports `"gemini-4-argon"`, `"gemini-3.8-flash"`, `"gemini-3.7-flash"`, `"gemini-3.6-flash"`, `"gemini-3.5-flash-lite"`).
+- `-m, --model string`: Model ID (default `"gemini-4-hydrogen"`; supports `"gemini-4-argon"`, `"gemini-3.8-flash"`, `"gemini-4-hydrogen"`, `"gemini-3.5-flash-lite"`).
 - `-p, --project string`: Google Cloud project ID (defaults to `GOOGLE_CLOUD_PROJECT` or active `gcloud` config).
 - `-l, --location string`: Location / region (defaults to `GOOGLE_CLOUD_LOCATION` or `"global"`).
 - `-b, --backend string`: Backend: `"enterprise"` (default), `"vertex"`, or `"gemini"` (API key).
@@ -383,7 +383,7 @@ import (
 func main() {
 	ctx := context.Background()
 
-	// 1. Initialize client with Enterprise Agent Platform or Vertex AI backend
+	// 1. Initialize client with the Gemini platform backend
 	client, err := genai.NewClient(ctx, &genai.ClientConfig{
 		Backend:  genai.BackendEnterprise,
 		Project:  os.Getenv("GOOGLE_CLOUD_PROJECT"),
@@ -413,7 +413,7 @@ func main() {
 	}
 
 	// 5. Generate content
-	resp, err := client.Models.GenerateContent(ctx, "gemini-3.7-flash", contents, genConfig)
+	resp, err := client.Models.GenerateContent(ctx, "gemini-4-hydrogen", contents, genConfig)
 	if err != nil {
 		panic(err)
 	}
