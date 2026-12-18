@@ -27,7 +27,7 @@ export UV_ISOLATED=1
 export PYTHONNOUSERSITE=1
 unset PYTHONPATH
 if [ -z "$UV_EXCLUDE_NEWER" ]; then
-  export UV_EXCLUDE_NEWER="2026-09-25T00:00:00Z"
+  export UV_EXCLUDE_NEWER="2026-12-18T00:00:00Z"
 fi
 
 # Load environment variables.

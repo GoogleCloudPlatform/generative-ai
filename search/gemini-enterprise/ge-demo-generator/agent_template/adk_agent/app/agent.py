@@ -1198,17 +1198,17 @@ _RETRY_OPTIONS = types.HttpRetryOptions(
 
 # Pro model — used by deep_analysis_agent for complex multi-step reasoning
 gemini_pro_model = Gemini(
-    model=os.environ.get("AGENT_MODEL", "gemini-3.8-flash"),
+    model=os.environ.get("AGENT_MODEL", "gemini-4-hydrogen"),
     retry_options=_RETRY_OPTIONS
 )
 
-# Flash-Lite model — used by root_agent (coordinator) for most interactions
+# Coordinator model — used by root_agent for most interactions
 gemini_lite_model = Gemini(
-    model=os.environ.get("AGENT_MODEL_LITE", "gemini-3.8-flash"),
+    model=os.environ.get("AGENT_MODEL_LITE", "gemini-4-hydrogen"),
     retry_options=_RETRY_OPTIONS
 )
 
-# Configure validated tool config to prevent MALFORMED_FUNCTION_CALL on Flash
+# Configure validated tool config to prevent MALFORMED_FUNCTION_CALL
 _validated_tool_config = types.ToolConfig(
     function_calling_config=types.FunctionCallingConfig(
         mode=types.FunctionCallingConfigMode.VALIDATED
@@ -1216,6 +1216,16 @@ _validated_tool_config = types.ToolConfig(
 )
 _validated_generate_config = types.GenerateContentConfig(
     tool_config=_validated_tool_config
+)
+# Gemini 4 defaults to HIGH thinking; use MEDIUM on root_agent for lower latency.
+_root_is_gemini4 = os.environ.get("AGENT_MODEL_LITE", "gemini-4-hydrogen").lower().startswith("gemini-4")
+_root_generate_config = types.GenerateContentConfig(
+    tool_config=_validated_tool_config,
+    **(
+        {"thinking_config": types.ThinkingConfig(thinking_level="MEDIUM")}
+        if _root_is_gemini4
+        else {}
+    ),
 )
 
 async def inject_image_callback(callback_context: adk_callback_context.CallbackContext, llm_response: adk_llm_response.LlmResponse) -> adk_llm_response.LlmResponse | None:
@@ -3431,7 +3441,7 @@ root_agent = LlmAgent(
     instruction=_static_instruction(_ROOT_INSTRUCTION),
     tools=_all_tools,
     code_executor=_code_executor,
-    generate_content_config=_validated_generate_config,
+    generate_content_config=_root_generate_config,
     sub_agents=[deep_analysis_agent],
     before_model_callback=_strip_part_metadata,
     after_model_callback=[inject_image_callback, a2ui_metadata_callback, _enforce_task_result_text, _log_cache_and_model_telemetry],
@@ -3670,6 +3680,13 @@ You MUST NEVER claim to have performed an action that you do not have a tool for
     after_tool_callback=[_record_workspace_write, _log_bq_activity, _bq_track_sql_errors],
 )
 
+# Gemini 4 uses automatic durable implicit caching (>=4,096 tokens) and does not
+# support explicit ContextCacheConfig / caches.create.
+_supports_explicit_cache = not (
+    os.environ.get("AGENT_MODEL", "gemini-4-hydrogen").lower().startswith("gemini-4")
+    or os.environ.get("AGENT_MODEL_LITE", "gemini-4-hydrogen").lower().startswith("gemini-4")
+)
+
 app = App(
     name="app",
     root_agent=root_agent,
@@ -3685,7 +3702,7 @@ app = App(
         min_tokens=2048,       # Lower threshold for more aggressive caching
         ttl_seconds=3600,      # Keep cache warm for 1 hour
         cache_intervals=20,    # Less frequent cache recreation for stability
-    ),
+    ) if _supports_explicit_cache else None,
 )
 
 __all__ = ["root_agent", "app", "background_agent"]

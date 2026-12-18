@@ -35,10 +35,10 @@ const SCRIPT_PROPS = PropertiesService.getScriptProperties();
 const CONFIG = {
   PROJECT_ID: SCRIPT_PROPS.getProperty('PROJECT_ID'),
   LOCATION: SCRIPT_PROPS.getProperty('LOCATION') || 'global',
-  MODEL: SCRIPT_PROPS.getProperty('MODEL') || 'gemini-3.8-flash',
+  MODEL: SCRIPT_PROPS.getProperty('MODEL') || 'gemini-4-hydrogen',
   MAX_RETRIES: 3,
   RETRY_DELAY_MS: 1000,
-  APP_VERSION: 'v1.9-public',
+  APP_VERSION: 'v1.10-public',
   MY_DEMOS_FOLDER: 'My Demos'
 };
 
@@ -68,7 +68,7 @@ function doGet(e) {
   template.appVersion = CONFIG.APP_VERSION;
   template.projectId = CONFIG.PROJECT_ID;
   template.userEmail = Session.getActiveUser().getEmail();
-  template.generatorModel = CONFIG.MODEL || 'gemini-3.8-flash';
+  template.generatorModel = CONFIG.MODEL || 'gemini-4-hydrogen';
 
   let webAppUrl = '';
   try {
@@ -115,7 +115,7 @@ function initializeProject(projectId) {
   const newProps = {
     PROJECT_ID: projectId,
     LOCATION: currentProps.LOCATION || 'global',
-    MODEL: currentProps.MODEL || 'gemini-3.8-flash'
+    MODEL: currentProps.MODEL || 'gemini-4-hydrogen'
   };
 
   scriptProps.setProperties(newProps);
@@ -134,18 +134,24 @@ function callVertexAI(prompt) {
   const url = 'https://' + host + '/v1/projects/' + CONFIG.PROJECT_ID + '/locations/' + location +
     '/publishers/google/models/' + CONFIG.MODEL + ':generateContent';
 
-  const payload = { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0.4, maxOutputTokens: 65535 } };
+  const isGemini4 = String(CONFIG.MODEL || '').toLowerCase().indexOf('gemini-4') === 0;
+  const generationConfig = isGemini4
+    ? { maxOutputTokens: 65535, thinkingConfig: { thinkingLevel: 'MEDIUM' } }
+    : { temperature: 0.4, maxOutputTokens: 65535 };
+  const payload = { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: generationConfig };
   const response = UrlFetchApp.fetch(url, {
     method: 'POST', contentType: 'application/json',
     headers: { 'Authorization': 'Bearer ' + ScriptApp.getOAuthToken() },
     payload: JSON.stringify(payload), muteHttpExceptions: true
   });
   if (response.getResponseCode() !== 200) throw new Error('AI Error: ' + response.getContentText());
-  return JSON.parse(response.getContentText()).candidates[0].content.parts[0].text;
+  const parts = JSON.parse(response.getContentText()).candidates[0].content.parts;
+  const answer = parts.find(function (p) { return p.text && !p.thought; }) || parts[0];
+  return answer.text;
 }
 
 /**
- * Calls Vertex AI Agent Platform gemini-3-pro-image in the global region to generate an image.
+ * Calls Gemini platform gemini-nano-banana-3 in the global region to generate an image.
  * Returns { base64Data, mimeType }.
  */
 function generateImageBase64WithRetry(prompt) { return executeWithRetry(function () { return generateImageBase64(prompt); }); }
@@ -178,7 +184,7 @@ function buildImagePromptWithRows_(spec) {
 function generateImageBase64(prompt) {
   const host = 'aiplatform.googleapis.com';
   const url = 'https://' + host + '/v1/projects/' + CONFIG.PROJECT_ID +
-    '/locations/global/publishers/google/models/gemini-3-pro-image:generateContent';
+    '/locations/global/publishers/google/models/gemini-nano-banana-3:generateContent';
 
   const payload = {
     contents: [{ role: 'user', parts: [{ text: prompt }] }],
@@ -204,7 +210,7 @@ function generateImageBase64(prompt) {
   let mimeType = 'image/jpeg';
   const parts = json.candidates[0].content.parts;
   for (let i = 0; i < parts.length; i++) {
-    if (parts[i].inlineData) {
+    if (parts[i].inlineData && !parts[i].thought) {
       base64Data = parts[i].inlineData.data;
       mimeType = parts[i].inlineData.mimeType || mimeType;
       break;

@@ -24,7 +24,7 @@
 # ruff: noqa
 
 # =============================================================================
-# Autonomous Post-Deployment Verification & Self-Healing Engine (v2.30.1)
+# Autonomous Post-Deployment Verification & Self-Healing Engine (v2.31.0)
 # Automatically audits 9 infrastructure layers and heals discrepancies in real time:
 #   1. BigQuery Dataset & Tables (Row counts, _id column for DataStores, schema metadata)
 #   2. Firestore Collection & Seeding (Task queue documents >= 3)
@@ -308,7 +308,7 @@ try:
             _heal_env.pop("PYTHONPATH", None)
             _heal_env["PYTHONNOUSERSITE"] = "1"
             _heal_env["UV_ISOLATED"] = "1"
-            _heal_env.setdefault("UV_EXCLUDE_NEWER", "2026-09-25T00:00:00Z")
+            _heal_env.setdefault("UV_EXCLUDE_NEWER", "2026-12-18T00:00:00Z")
             _heal_cmd = (
                 [
                     "uv", "run", "--isolated", "--no-project",
