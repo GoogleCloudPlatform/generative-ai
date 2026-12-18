@@ -280,13 +280,16 @@ Execute the steps below to install AlloyDB Omni on the GKE cluster. See the [All
     ON user_profiles USING hnsw (bio_embedding vector_cosine_ops)
     WITH (m = 16, ef_construction = 64);
 
+    -- NOTE: gemini-embedding-001 outputs 3072 dimensions by default; VECTOR(768) is kept for HNSW
+    -- (2000-dim limit on vector) and precomputed sample CSV compatibility. Configure output_dimensionality=768
+    -- or migrate to vector(3072)/halfvec(3072) and regenerate embeddings.
     CREATE TABLE IF NOT EXISTS conversation_history (
         id SERIAL PRIMARY KEY,  
         user_id INTEGER, 
         user_prompt TEXT, 
-    user_prompt_embedding VECTOR(768) GENERATED ALWAYS AS (google_ml.embedding('text-embedding-005', user_prompt)::vector) STORED,
+    user_prompt_embedding VECTOR(768) GENERATED ALWAYS AS (google_ml.embedding('gemini-embedding-001', user_prompt)::vector) STORED,
         ai_response TEXT,
-    ai_response_embedding VECTOR(768) GENERATED ALWAYS AS (google_ml.embedding('text-embedding-005', ai_response)::vector) STORED,
+    ai_response_embedding VECTOR(768) GENERATED ALWAYS AS (google_ml.embedding('gemini-embedding-001', ai_response)::vector) STORED,
         datetime TIMESTAMP DEFAULT CURRENT_TIMESTAMP 
     );
 
@@ -376,7 +379,7 @@ Execute the steps below to install AlloyDB Omni on the GKE cluster. See the [All
     sql=$( cat <<EOF
     CREATE OR REPLACE FUNCTION update_overview_embedding() RETURNS trigger AS \$\$
     BEGIN
-      NEW.overview_embedding := google_ml.text-embedding-005', NEW.overview)::vector;
+      NEW.overview_embedding := google_ml.embedding('gemini-embedding-001', NEW.overview)::vector;
       RETURN NEW;
     END;
     \$\$ LANGUAGE plpgsql;
@@ -389,7 +392,7 @@ Execute the steps below to install AlloyDB Omni on the GKE cluster. See the [All
     -- Analysis overview and function
     CREATE OR REPLACE FUNCTION update_analysis_embedding() RETURNS trigger AS \$\$
     BEGIN
-      NEW.analysis_embedding := google_ml.embedding('text-embedding-005', NEW.analysis)::vector;
+      NEW.analysis_embedding := google_ml.embedding('gemini-embedding-001', NEW.analysis)::vector;
       RETURN NEW;
     END;
     \$\$ LANGUAGE plpgsql;
