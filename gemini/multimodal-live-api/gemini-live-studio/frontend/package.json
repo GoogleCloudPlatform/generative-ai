@@ -39,7 +39,7 @@
     "vitest": "^5.0.5"
   },
   "overrides": {
-    "postcss-selector-parser": "^7.1.7"
+    "postcss-selector-parser": "^7.2.1"
   },
   "engines": {
     "node": ">=22.23.4"
