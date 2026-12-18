@@ -139,9 +139,13 @@ func initDebugLogger() error {
 
 	var out io.Writer = os.Stderr
 	if logFileFlag != "" {
-		f, err := os.OpenFile(logFileFlag, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+		f, err := os.Create(logFileFlag)
 		if err != nil {
 			return fmt.Errorf("opening log file %q: %w", logFileFlag, err)
+		}
+		if err := f.Chmod(0o600); err != nil {
+			_ = f.Close()
+			return fmt.Errorf("setting permissions on log file %q: %w", logFileFlag, err)
 		}
 		logFileCloser = f
 		out = f

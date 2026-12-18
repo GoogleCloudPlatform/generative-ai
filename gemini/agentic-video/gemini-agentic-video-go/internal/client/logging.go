@@ -25,7 +25,7 @@ import (
 	"time"
 )
 
-// loggingTransport wraps an http.RoundTripper to emit structured debug logs
+// loggingTransport wraps a standard HTTP RoundTripper to emit structured debug logs
 // for Gen AI API requests, response headers (TTFB), and full stream completion.
 type loggingTransport struct {
 	base   http.RoundTripper

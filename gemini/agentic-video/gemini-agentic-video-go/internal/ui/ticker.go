@@ -500,10 +500,10 @@ func formatProgressStatus(p runner.StreamProgress, fallback string) string {
 			prefix = fmt.Sprintf("hop %d • ", p.ToolHops)
 		}
 		if p.LatestThought != "" {
-			return fmt.Sprintf("%sthinking: %s", prefix, p.LatestThought)
+			return prefix + fmt.Sprintf("thinking: %s", p.LatestThought)
 		}
 		if p.ThoughtChars > 0 {
-			return fmt.Sprintf("%sthinking (%d chars)...", prefix, p.ThoughtChars)
+			return prefix + fmt.Sprintf("thinking (%d chars)...", p.ThoughtChars)
 		}
 		return prefix + "thinking..."
 	case "streaming":
