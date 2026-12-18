@@ -25,6 +25,8 @@ import (
 	"time"
 
 	"github.com/GoogleCloudPlatform/generative-ai/gemini/agentic-video/gemini-agentic-video-go/internal/client"
+	"github.com/GoogleCloudPlatform/generative-ai/gemini/agentic-video/gemini-agentic-video-go/internal/models"
+	"github.com/GoogleCloudPlatform/generative-ai/gemini/agentic-video/gemini-agentic-video-go/internal/runner"
 	"github.com/GoogleCloudPlatform/generative-ai/gemini/agentic-video/gemini-agentic-video-go/internal/ui"
 	"github.com/spf13/cobra"
 	"google.golang.org/genai"
@@ -57,25 +59,30 @@ Think ➔ Act ➔ Observe dynamic timeline navigation, sub-second precision,
 and up to 96% token reduction compared to static frame ingestion.
 
 Powered by Google Gen AI SDK (google.golang.org/genai) and the Gemini 4 series
-(Hydrogen, Argon, Carbon, Neon) alongside Gemini 3.8 Flash.`,
-	Example: `  # List all built-in tutorial scenarios
+(Hydrogen, Argon, Carbon, Neon) alongside Gemini Helium and Gemini 3.8 Flash.`,
+	Example: `  # List built-in tutorial scenarios or registered models
   gemini-agentic-video-go example list
+  gemini-agentic-video-go models
 
   # Run Scenario 4 (YouTube Shorts) with Gemini 4 Argon and X-Ray thought trace
-  gemini-agentic-video-go example 4 --model gemini-4-argon --show-thoughts
+  gemini-agentic-video-go example 4 --model argon --show-thoughts
 
   # Run an ad-hoc query with streaming output
   gemini-agentic-video-go run --video "https://www.youtube.com/shorts/y-mrGw1wW8E" --stream
 
-  # Benchmark the Gemini 4 series (hydrogen, argon, carbon, neon) in parallel
+  # Probe any model ID for live Agentic Video capabilities
+  gemini-agentic-video-go probe --model gemini-4-hydrogen
+
+  # Run the full 3-scenario benchmark matrix across all registered generations
+  gemini-agentic-video-go matrix --models all --markdown
+
+  # Compare models on a single video in parallel
   gemini-agentic-video-go compare --models 4 --video "https://www.youtube.com/shorts/y-mrGw1wW8E"
 
-  # Benchmark all supported models (3.8-flash + Gemini 4 series) in parallel
-  gemini-agentic-video-go compare --models all --video "https://www.youtube.com/shorts/y-mrGw1wW8E"
-
   # Emit structured JSON for automated pipelines / agents
-  gemini-agentic-video-go example list --json`,
+  gemini-agentic-video-go models --json`,
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+		modelFlag = models.CanonicalID(modelFlag)
 		return initDebugLogger()
 	},
 	PersistentPostRunE: func(cmd *cobra.Command, args []string) error {
@@ -91,10 +98,10 @@ func Execute() error {
 func init() {
 	RootCmd.AddGroup(
 		&cobra.Group{ID: groupExecution, Title: "Execution Commands:"},
-		&cobra.Group{ID: groupBenchmarking, Title: "Benchmarking & Shootout Commands:"},
+		&cobra.Group{ID: groupBenchmarking, Title: "Benchmarking & Diagnostics Commands:"},
 	)
 
-	RootCmd.PersistentFlags().StringVarP(&modelFlag, "model", "m", "gemini-4-hydrogen", "Gemini model ID (e.g. gemini-4-hydrogen, gemini-4-argon, gemini-4-carbon, gemini-4-neon, gemini-3.8-flash, gemini-3.5-flash-lite)")
+	RootCmd.PersistentFlags().StringVarP(&modelFlag, "model", "m", models.DefaultID, fmt.Sprintf("Gemini model ID or alias (registered: %s; any ad-hoc ID accepted)", models.SupportedIDsSummary()))
 	RootCmd.PersistentFlags().StringVarP(&projectFlag, "project", "p", "", "Google Cloud project ID (defaults to GOOGLE_CLOUD_PROJECT or active gcloud config)")
 	RootCmd.PersistentFlags().StringVarP(&locationFlag, "location", "l", "global", "Google Cloud location / region (defaults to GOOGLE_CLOUD_LOCATION or 'global')")
 	RootCmd.PersistentFlags().StringVarP(&backendFlag, "backend", "b", "enterprise", "Client backend: 'enterprise', 'vertex', or 'gemini'")
@@ -106,6 +113,10 @@ func init() {
 
 // InitClient initializes and returns the Gen AI client with resolved project configuration.
 func InitClient(ctx context.Context) (*genai.Client, error) {
+	return initClient(ctx, jsonFlag)
+}
+
+func initClient(ctx context.Context, quiet bool) (*genai.Client, error) {
 	proj := client.ResolveProject(projectFlag)
 	loc := client.ResolveLocation(locationFlag)
 
@@ -119,7 +130,7 @@ func InitClient(ctx context.Context) (*genai.Client, error) {
 		return nil, fmt.Errorf("initializing Gen AI client: %w", err)
 	}
 
-	if !jsonFlag {
+	if !quiet {
 		fmt.Println(ui.RenderBanner(modelFlag, backendFlag, proj, loc))
 		if logFileFlag != "" {
 			fmt.Printf("%s %s\n\n", ui.MutedStyle.Render("Debug log:"), ui.CyanStyle.Render(logFileFlag))
@@ -188,4 +199,11 @@ func writeJSON(v any) error {
 	encoder := json.NewEncoder(os.Stdout)
 	encoder.SetIndent("", "  ")
 	return encoder.Encode(v)
+}
+
+func thoughtTokens(result *runner.Result) int32 {
+	if result != nil && result.Usage != nil {
+		return result.Usage.ThoughtsTokenCount
+	}
+	return 0
 }

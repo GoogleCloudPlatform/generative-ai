@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/GoogleCloudPlatform/generative-ai/gemini/agentic-video/gemini-agentic-video-go/internal/catalog"
+	"github.com/GoogleCloudPlatform/generative-ai/gemini/agentic-video/gemini-agentic-video-go/internal/models"
 	"github.com/GoogleCloudPlatform/generative-ai/gemini/agentic-video/gemini-agentic-video-go/internal/runner"
 	"google.golang.org/genai"
 )
@@ -115,6 +116,11 @@ func TestRenderThoughtsCard(t *testing.T) {
 			t.Errorf("RenderThoughtsCard(...) output missing %q; output:\n%s", want, card)
 		}
 	}
+
+	silentCard := RenderThoughtsCardWithUsage(nil, 2, 407)
+	if !strings.Contains(silentCard, "407 reasoning tokens") {
+		t.Errorf("RenderThoughtsCardWithUsage(nil, 2, 407) output missing token count notice; output:\n%s", silentCard)
+	}
 }
 
 func TestRenderBadges(t *testing.T) {
@@ -200,5 +206,94 @@ func TestRenderMultiModelTable(t *testing.T) {
 	emptyOut := RenderMultiModelTable(nil)
 	if emptyOut != "" {
 		t.Errorf("RenderMultiModelTable(nil) = %q, want empty string", emptyOut)
+	}
+}
+
+func TestRenderModelsTable(t *testing.T) {
+	out := RenderModelsTable(models.All())
+	for _, want := range []string{"gemini-4-hydrogen (default)", "gemini-4-argon", "gemini-3.8-flash"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("RenderModelsTable(models.All()) output missing %q; output:\n%s", want, out)
+		}
+	}
+	emptyOut := RenderModelsTable(nil)
+	if !strings.Contains(emptyOut, "No models matched") {
+		t.Errorf("RenderModelsTable(nil) = %q, want empty-state notice", emptyOut)
+	}
+}
+
+func TestRenderProbeReport(t *testing.T) {
+	report := runner.ProbeReport{
+		ModelID:        "gemini-4-hydrogen",
+		VideoURI:       "https://www.youtube.com/shorts/y-mrGw1wW8E",
+		TotalWallClock: 18 * time.Second,
+		Capabilities: runner.ProbeCapabilities{
+			AgenticVideo:    true,
+			StaticVideo:     true,
+			Streaming:       true,
+			MinimalThinking: true,
+		},
+		Checks: []runner.ProbeCheck{
+			{
+				Name:     "agentic_stream",
+				Passed:   true,
+				Duration: 6 * time.Second,
+				TTFB:     1500 * time.Millisecond,
+				Usage:    &genai.GenerateContentResponseUsageMetadata{TotalTokenCount: 4200},
+				Detail:   "2 tool hop(s)",
+			},
+		},
+	}
+
+	out := RenderProbeReport(report)
+	for _, want := range []string{"gemini-4-hydrogen", "agentic_stream", "4,200", "2 tool hop(s)", "skipped"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("RenderProbeReport(...) output missing %q; output:\n%s", want, out)
+		}
+	}
+}
+
+func TestRenderMatrixMarkdown(t *testing.T) {
+	report := runner.MatrixReport{
+		Models:          []string{"gemini-4-hydrogen"},
+		RunsPerScenario: 1,
+		Scenarios: []runner.MatrixScenarioRun{
+			{
+				Scenario: runner.MatrixScenario{
+					ID:            4,
+					Name:          "shorts",
+					ThinkingLevel: genai.ThinkingLevelMedium,
+				},
+				RunIndex: 1,
+				Results: []runner.ModelBenchmarkResult{
+					{
+						ModelID:  "gemini-4-hydrogen",
+						Duration: 15400 * time.Millisecond,
+						Result: &runner.Result{
+							ToolHops: 2,
+							Usage: &genai.GenerateContentResponseUsageMetadata{
+								TotalTokenCount:         6073,
+								PromptTokenCount:        418,
+								ToolUsePromptTokenCount: 3752,
+								CachedContentTokenCount: 735,
+								ThoughtsTokenCount:      1487,
+								CandidatesTokenCount:    416,
+								ToolUsePromptTokensDetails: []*genai.ModalityTokenCount{
+									{Modality: genai.MediaModalityVideo, TokenCount: 2406},
+									{Modality: genai.MediaModalityText, TokenCount: 1346},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+
+	md := RenderMatrixMarkdown(report)
+	for _, want := range []string{"Scenario 4: shorts", "`gemini-4-hydrogen`", "`15.4s`", "`6,073`", "VIDEO: 2.4K, TEXT: 1.3K", "2 hops", "`735` cached"} {
+		if !strings.Contains(md, want) {
+			t.Errorf("RenderMatrixMarkdown(...) missing %q; got:\n%s", want, md)
+		}
 	}
 }

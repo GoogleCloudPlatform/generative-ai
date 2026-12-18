@@ -102,34 +102,40 @@ with customizable processing mode ('agentic' or 'static') and thinking level.`,
 		}
 
 		var result *runner.Result
-		if runStream && !jsonFlag {
+		if runStream {
 			thoughtsStarted := false
 			answerStarted := false
-			result, err = runner.ExecuteStream(ctx, genaiClient, req, func(chunk string, isThought bool) {
-				if isThought {
-					if !runShowThoughts {
+			var onChunk runner.StreamCallback
+			if !jsonFlag {
+				onChunk = func(chunk string, isThought bool) {
+					if isThought {
+						if !runShowThoughts {
+							return
+						}
+						if !thoughtsStarted {
+							fmt.Println("--- Streaming Thoughts (Think ➔ Act) ---")
+							thoughtsStarted = true
+						}
+						fmt.Print(ui.MutedStyle.Render(chunk))
 						return
 					}
-					if !thoughtsStarted {
-						fmt.Println("--- Streaming Thoughts (Think ➔ Act) ---")
-						thoughtsStarted = true
+					if !answerStarted {
+						if thoughtsStarted {
+							fmt.Println("\n----------------------------------------")
+						}
+						fmt.Println("--- Streaming Model Response ---")
+						answerStarted = true
 					}
-					fmt.Print(ui.MutedStyle.Render(chunk))
-					return
+					fmt.Print(chunk)
 				}
-				if !answerStarted {
-					if thoughtsStarted {
-						fmt.Println("\n----------------------------------------")
-					}
-					fmt.Println("--- Streaming Model Response ---")
-					answerStarted = true
+			}
+			result, err = runner.ExecuteStream(ctx, genaiClient, req, onChunk)
+			if !jsonFlag {
+				if answerStarted {
+					fmt.Println("\n--------------------------------")
+				} else if thoughtsStarted {
+					fmt.Println("\n----------------------------------------")
 				}
-				fmt.Print(chunk)
-			})
-			if answerStarted {
-				fmt.Println("\n--------------------------------")
-			} else if thoughtsStarted {
-				fmt.Println("\n----------------------------------------")
 			}
 		} else {
 			result, err = runner.Execute(ctx, genaiClient, req)
@@ -143,7 +149,7 @@ with customizable processing mode ('agentic' or 'static') and thinking level.`,
 		}
 
 		if runShowThoughts {
-			if card := ui.RenderThoughtsCard(result.Thoughts, result.ToolHops); card != "" {
+			if card := ui.RenderThoughtsCardWithUsage(result.Thoughts, result.ToolHops, thoughtTokens(result)); card != "" {
 				fmt.Println(card)
 			}
 		}

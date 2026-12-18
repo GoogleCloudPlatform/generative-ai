@@ -16,8 +16,12 @@ package runner
 
 import (
 	"bytes"
+	"encoding/json"
+	"errors"
 	"testing"
+	"time"
 
+	"github.com/google/go-cmp/cmp"
 	"google.golang.org/genai"
 )
 
@@ -165,12 +169,17 @@ func TestExtractModelTurnContentAndDetails(t *testing.T) {
 		},
 	}
 
-	thoughts, hops := extractResponseDetails(resp)
+	thoughts, hops := extractResponseDetails(resp, genai.MediaProcessingAgentic)
 	if len(thoughts) != 2 {
-		t.Fatalf("len(thoughts) = %d, want 2", len(thoughts))
+		t.Fatalf("extractResponseDetails(resp, AGENTIC) len(thoughts) = %d, want 2", len(thoughts))
 	}
 	if hops != 1 {
-		t.Errorf("toolHops = %d, want 1", hops)
+		t.Errorf("extractResponseDetails(resp, AGENTIC) toolHops = %d, want 1", hops)
+	}
+
+	_, staticHops := extractResponseDetails(resp, genai.MediaProcessingStatic)
+	if staticHops != 0 {
+		t.Errorf("extractResponseDetails(resp, STATIC) toolHops = %d, want 0", staticHops)
 	}
 
 	turnContent := ExtractModelTurnContent(resp)
@@ -239,5 +248,114 @@ func TestExtractThoughtHeadline(t *testing.T) {
 				t.Errorf("extractThoughtHeadline(%q) = %q, want %q", tt.input, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestStreamAccumulator_TrailingThoughtSignatureNotCountedAsHop(t *testing.T) {
+	sigChunk := func(sig string) *genai.GenerateContentResponse {
+		return &genai.GenerateContentResponse{
+			Candidates: []*genai.Candidate{{
+				Content: &genai.Content{
+					Parts: []*genai.Part{{ThoughtSignature: []byte(sig)}},
+				},
+			}},
+		}
+	}
+	textChunk := func(text string, thought bool) *genai.GenerateContentResponse {
+		return &genai.GenerateContentResponse{
+			Candidates: []*genai.Candidate{{
+				Content: &genai.Content{
+					Parts: []*genai.Part{{Text: text, Thought: thought}},
+				},
+			}},
+		}
+	}
+
+	t.Run("agentic_ignores_post_answer_signature", func(t *testing.T) {
+		var phases []string
+		acc := newStreamAccumulator("gemini-4-hydrogen", genai.MediaProcessingAgentic, func(p StreamProgress) {
+			phases = append(phases, p.Phase)
+		}, nil)
+
+		// Two real load_video hops (4 signature parts: call+result x 2)
+		acc.consume(sigChunk("call-1"), nil)
+		acc.consume(sigChunk("result-1"), nil)
+		acc.consume(textChunk("**Inspecting clips**\nReviewing timestamps.", true), nil)
+		acc.consume(sigChunk("call-2"), nil)
+		acc.consume(sigChunk("result-2"), nil)
+		// Final answer followed by turn-closing ThoughtSignature chunk
+		acc.consume(textChunk("Revenue was $119.8B.", false), nil)
+		acc.consume(sigChunk("closing-signature"), nil)
+
+		result := acc.finish()
+		if result.ToolHops != 2 {
+			t.Errorf("streamAccumulator(AGENTIC).ToolHops = %d, want 2", result.ToolHops)
+		}
+		if result.Text != "Revenue was $119.8B." {
+			t.Errorf("streamAccumulator(AGENTIC).Text = %q, want %q", result.Text, "Revenue was $119.8B.")
+		}
+		if len(phases) == 0 || phases[len(phases)-1] != "streaming" {
+			t.Errorf("streamAccumulator(AGENTIC) final progress phase = %v, want last phase %q", phases, "streaming")
+		}
+	})
+
+	t.Run("static_never_counts_tool_hops", func(t *testing.T) {
+		var phases []string
+		acc := newStreamAccumulator("gemini-4-hydrogen", genai.MediaProcessingStatic, func(p StreamProgress) {
+			phases = append(phases, p.Phase)
+		}, nil)
+
+		acc.consume(textChunk("**Analyzing video**\nFull 1 FPS frames.", true), nil)
+		acc.consume(textChunk("Summary text.", false), nil)
+		acc.consume(sigChunk("closing-signature"), nil)
+
+		result := acc.finish()
+		if result.ToolHops != 0 {
+			t.Errorf("streamAccumulator(STATIC).ToolHops = %d, want 0", result.ToolHops)
+		}
+		for _, phase := range phases {
+			if phase == "loading_video" {
+				t.Errorf("streamAccumulator(STATIC) emitted %q phase, want none; phases = %v", "loading_video", phases)
+			}
+		}
+	})
+}
+
+func TestBenchmarkResultsMarshalJSONErrors(t *testing.T) {
+	modelRes := ModelBenchmarkResult{
+		ModelID:  "gemini-test",
+		Error:    errors.New("404 model not found"),
+		Duration: 2 * time.Second,
+	}
+	modelBytes, err := json.Marshal(modelRes)
+	if err != nil {
+		t.Fatalf("json.Marshal(ModelBenchmarkResult) error = %v, want nil", err)
+	}
+	var gotModel map[string]any
+	if err := json.Unmarshal(modelBytes, &gotModel); err != nil {
+		t.Fatalf("json.Unmarshal(modelBytes) error = %v, want nil", err)
+	}
+	if diff := cmp.Diff("404 model not found", gotModel["Error"]); diff != "" {
+		t.Errorf("ModelBenchmarkResult JSON Error field diff (-want +got):\n%s", diff)
+	}
+
+	benchRes := BenchmarkResult{
+		AgenticResult:  &Result{Mode: genai.MediaProcessingAgentic},
+		StaticError:    errors.New("context deadline exceeded"),
+		TotalWallClock: 5 * time.Second,
+	}
+	benchBytes, err := json.Marshal(benchRes)
+	if err != nil {
+		t.Fatalf("json.Marshal(BenchmarkResult) error = %v, want nil", err)
+	}
+	var gotBench map[string]any
+	if err := json.Unmarshal(benchBytes, &gotBench); err != nil {
+		t.Fatalf("json.Unmarshal(benchBytes) error = %v, want nil", err)
+	}
+	if gotBench["AgenticError"] != nil {
+		t.Errorf("BenchmarkResult JSON AgenticError = %v, want nil", gotBench["AgenticError"])
+	}
+	if diff := cmp.Diff("context deadline exceeded", gotBench["StaticError"]); diff != "" {
+		t.Errorf("BenchmarkResult JSON StaticError diff (-want +got):\n%s", diff)
 	}
 }

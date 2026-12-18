@@ -17,10 +17,10 @@ package ui
 import (
 	"fmt"
 	"os"
-	"strings"
 	"sync"
 	"time"
 
+	"github.com/GoogleCloudPlatform/generative-ai/gemini/agentic-video/gemini-agentic-video-go/internal/models"
 	"github.com/GoogleCloudPlatform/generative-ai/gemini/agentic-video/gemini-agentic-video-go/internal/runner"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/mattn/go-isatty"
@@ -417,6 +417,13 @@ func (mt *MultiModelTracker) redraw(isFinal bool) {
 		return
 	}
 
+	nameWidth := 21
+	for _, m := range mt.models {
+		if len(m.ModelID) > nameWidth {
+			nameWidth = len(m.ModelID)
+		}
+	}
+
 	var outputLines []string
 	for _, m := range mt.models {
 		var status, details string
@@ -442,21 +449,8 @@ func (mt *MultiModelTracker) redraw(isFinal bool) {
 			)
 		}
 
-		icon := "🔷"
-		switch {
-		case strings.Contains(m.ModelID, "neon"):
-			icon = "✨"
-		case strings.Contains(m.ModelID, "carbon"):
-			icon = "💎"
-		case strings.Contains(m.ModelID, "argon"):
-			icon = "✦"
-		case strings.Contains(m.ModelID, "hydrogen"):
-			icon = "⚡"
-		case strings.Contains(m.ModelID, "3.8"):
-			icon = "🚀"
-		}
-
-		line := fmt.Sprintf("  %s %-21s %s  %s", icon, m.ModelID, status, details)
+		icon := models.Icon(m.ModelID)
+		line := fmt.Sprintf("  %s %-*s %s  %s", icon, nameWidth, m.ModelID, status, details)
 		outputLines = append(outputLines, line)
 	}
 

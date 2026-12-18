@@ -154,7 +154,13 @@ func executeScenario(ctx context.Context, genaiClient *genai.Client, sc catalog.
 				fmt.Println(ui.RenderTelemetryCard(result.Usage, result.Mode, result.Duration))
 			}
 		}
-		results, err := runner.ExecuteMultiTurnWithCallback(ctx, genaiClient, modelFlag, sc.VideoURI, sc.MultiTurns, sc.ThinkingLevel, turnCallback)
+		results, err := runner.ExecuteMultiTurnRequest(ctx, genaiClient, runner.MultiTurnRequest{
+			ModelID:       modelFlag,
+			VideoURI:      sc.VideoURI,
+			Turns:         sc.MultiTurns,
+			ThinkingLevel: sc.ThinkingLevel,
+			Logger:        debugLogger,
+		}, turnCallback)
 		if err != nil {
 			return nil, fmt.Errorf("executing multi-turn scenario %d (%d turns): %w", sc.ID, totalTurns, err)
 		}
@@ -176,13 +182,14 @@ func executeScenario(ctx context.Context, genaiClient *genai.Client, sc catalog.
 			Prompt:          sc.Prompt,
 			ThinkingLevel:   sc.ThinkingLevel,
 			IncludeThoughts: exampleShowThoughts,
+			Logger:          debugLogger,
 		})
 		if err != nil {
 			return nil, err
 		}
 		if !jsonFlag {
 			if exampleShowThoughts {
-				if card := ui.RenderThoughtsCard(result.Thoughts, result.ToolHops); card != "" {
+				if card := ui.RenderThoughtsCardWithUsage(result.Thoughts, result.ToolHops, thoughtTokens(result)); card != "" {
 					fmt.Println(card)
 				}
 			}
@@ -210,7 +217,7 @@ func executeScenario(ctx context.Context, genaiClient *genai.Client, sc catalog.
 
 	if !jsonFlag {
 		if exampleShowThoughts {
-			if card := ui.RenderThoughtsCard(result.Thoughts, result.ToolHops); card != "" {
+			if card := ui.RenderThoughtsCardWithUsage(result.Thoughts, result.ToolHops, thoughtTokens(result)); card != "" {
 				fmt.Println(card)
 			}
 		}

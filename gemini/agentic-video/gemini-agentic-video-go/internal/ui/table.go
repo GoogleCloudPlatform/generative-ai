@@ -17,9 +17,11 @@ package ui
 import (
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/GoogleCloudPlatform/generative-ai/gemini/agentic-video/gemini-agentic-video-go/internal/catalog"
+	"github.com/GoogleCloudPlatform/generative-ai/gemini/agentic-video/gemini-agentic-video-go/internal/models"
 	"github.com/GoogleCloudPlatform/generative-ai/gemini/agentic-video/gemini-agentic-video-go/internal/runner"
 	"github.com/GoogleCloudPlatform/generative-ai/gemini/agentic-video/gemini-agentic-video-go/internal/telemetry"
 	"github.com/charmbracelet/lipgloss"
@@ -352,8 +354,292 @@ func RenderMultiModelTable(results []runner.ModelBenchmarkResult) string {
 	}
 	tbl.Row(thoughtTokRow...)
 
+	// Row 8: Tool Hops
+	hopsRow := []string{"Timeline Hops (load_video)"}
+	for _, r := range results {
+		if r.Result != nil {
+			hopsRow = append(hopsRow, fmt.Sprintf("%d", r.Result.ToolHops))
+		} else {
+			hopsRow = append(hopsRow, "—")
+		}
+	}
+	tbl.Row(hopsRow...)
+
 	title := SectionHeader.Render("🏎️  MULTI-MODEL BENCHMARK MATRIX (Agentic Video Understanding)")
-	footer := MutedStyle.Render("💡 Cross-Model Analysis: Newer generations (Gemini 3.8 Flash and the Gemini 4 series) optimize timeline\n   exploration efficiency, reducing tool-use and thoughts token budgets while improving answer accuracy.")
+	footer := MutedStyle.Render("💡 Cross-Model Analysis: Compare wall-clock latency, tool-use token budgets, implicit cache reuse,\n   and timeline hops across models running the identical Agentic Video query in parallel.")
 
 	return lipgloss.JoinVertical(lipgloss.Left, title, tbl.Render(), footer)
+}
+
+// RenderModelsTable renders the central model registry as a styled Lipgloss table.
+func RenderModelsTable(specs []models.Spec) string {
+	if len(specs) == 0 {
+		return MutedStyle.Render("No models matched the selected filter.")
+	}
+
+	headerStyle := lipgloss.NewStyle().
+		Bold(true).
+		Foreground(ColorWhite).
+		Background(ColorGeminiBlue).
+		Align(lipgloss.Center).
+		Padding(0, 1)
+
+	baseCellStyle := lipgloss.NewStyle().Padding(0, 1)
+	zebraStyle := baseCellStyle.Background(ColorZebraBg)
+
+	tbl := table.New().
+		Border(lipgloss.RoundedBorder()).
+		BorderStyle(lipgloss.NewStyle().Foreground(ColorGeminiBlue)).
+		Headers("Model ID", "Aliases", "Groups", "Minimal", "Role & Capabilities").
+		StyleFunc(func(row, col int) lipgloss.Style {
+			if row == table.HeaderRow {
+				return headerStyle
+			}
+			style := baseCellStyle
+			if row%2 == 0 {
+				style = zebraStyle
+			}
+			switch col {
+			case 0:
+				return style.Foreground(ColorGeminiCyan).Bold(true)
+			case 3:
+				return style.Align(lipgloss.Center).Foreground(ColorWhite)
+			default:
+				return style.Foreground(ColorWhite)
+			}
+		})
+
+	for _, spec := range specs {
+		idLabel := fmt.Sprintf("%s %s", spec.Icon, spec.ID)
+		if spec.ID == models.DefaultID {
+			idLabel += " (default)"
+		}
+		minimalCell := "—"
+		if spec.SupportsMinimalThinking {
+			minimalCell = "✅"
+		}
+		tbl.Row(
+			idLabel,
+			strings.Join(spec.Aliases, ", "),
+			strings.Join(spec.Groups, ", "),
+			minimalCell,
+			spec.Summary,
+		)
+	}
+
+	header := SectionHeader.Render("🧭 Registered Gemini Models (Any ad-hoc model ID is also accepted via --model)")
+	return lipgloss.JoinVertical(lipgloss.Left, header, tbl.Render())
+}
+
+// RenderProbeReport formats a model capability probe report into a Lipgloss table and summary card.
+func RenderProbeReport(report runner.ProbeReport) string {
+	headerStyle := lipgloss.NewStyle().
+		Bold(true).
+		Foreground(ColorWhite).
+		Background(ColorGeminiBlue).
+		Align(lipgloss.Center).
+		Padding(0, 1)
+
+	baseCellStyle := lipgloss.NewStyle().Padding(0, 1)
+	zebraStyle := baseCellStyle.Background(ColorZebraBg)
+
+	tbl := table.New().
+		Border(lipgloss.RoundedBorder()).
+		BorderStyle(lipgloss.NewStyle().Foreground(ColorGeminiBlue)).
+		Headers("Capability Check", "Status", "Wall-Clock", "TTFB", "Tokens", "Details / Error").
+		StyleFunc(func(row, col int) lipgloss.Style {
+			if row == table.HeaderRow {
+				return headerStyle
+			}
+			style := baseCellStyle
+			if row%2 == 0 {
+				style = zebraStyle
+			}
+			switch col {
+			case 0:
+				return style.Bold(true).Foreground(ColorWhite)
+			case 1:
+				return style.Align(lipgloss.Center)
+			case 2, 3, 4:
+				return style.Align(lipgloss.Right).Foreground(ColorGeminiCyan)
+			default:
+				return style.Foreground(ColorWhite)
+			}
+		})
+
+	for _, check := range report.Checks {
+		status := "❌ Fail"
+		if check.Passed {
+			status = "✅ Pass"
+		}
+		ttfbStr := "—"
+		if check.TTFB > 0 {
+			ttfbStr = check.TTFB.Round(time.Millisecond).String()
+		}
+		tokStr := "—"
+		if check.Usage != nil {
+			tokStr = formatCommaInt(int64(check.Usage.TotalTokenCount))
+		}
+		detail := check.Detail
+		if check.Error != "" {
+			detail = check.Error
+		}
+		tbl.Row(
+			check.Name,
+			status,
+			check.Duration.Round(time.Millisecond).String(),
+			ttfbStr,
+			tokStr,
+			detail,
+		)
+	}
+
+	caps := report.Capabilities
+	boolMark := func(ok bool) string {
+		if ok {
+			return GreenStyle.Render("yes")
+		}
+		return WarnStyle.Render("no")
+	}
+	multiTurnChecked := false
+	for _, check := range report.Checks {
+		if check.Name == "multiturn_reuse" {
+			multiTurnChecked = true
+			break
+		}
+	}
+	multiTurnMark := MutedStyle.Render("skipped")
+	if multiTurnChecked {
+		multiTurnMark = boolMark(caps.MultiTurnReuse)
+	}
+
+	summary := CardBox.Render(lipgloss.JoinVertical(lipgloss.Left,
+		SubtitleStyle.Render(fmt.Sprintf("🔎 Capability Profile: %s (Total: %v)", report.ModelID, report.TotalWallClock.Round(time.Millisecond))),
+		fmt.Sprintf("  • Agentic Video: %s   • Static 1-FPS: %s   • Streaming: %s",
+			boolMark(caps.AgenticVideo), boolMark(caps.StaticVideo), boolMark(caps.Streaming)),
+		fmt.Sprintf("  • Minimal Thinking: %s   • Thought Summaries: %s   • Multi-Turn Reuse: %s",
+			boolMark(caps.MinimalThinking), boolMark(caps.ThoughtSummaries), multiTurnMark),
+	))
+
+	title := SectionHeader.Render(fmt.Sprintf("🧪 MODEL CAPABILITY PROBE: %s", report.ModelID))
+	return lipgloss.JoinVertical(lipgloss.Left, title, tbl.Render(), summary)
+}
+
+// RenderMatrixMarkdown renders a multi-scenario MatrixReport as a GitHub-flavored Markdown table
+// suitable for pasting directly into documentation or benchmark logs.
+func RenderMatrixMarkdown(report runner.MatrixReport) string {
+	var b strings.Builder
+	b.WriteString("| Scenario | Model | Mode | Wall-Clock | Total Tokens | Prompt | Tool-Use (`load_video`) | Thoughts | Output |\n")
+	b.WriteString("| :--- | :--- | :--- | ---: | ---: | ---: | :--- | ---: | ---: |\n")
+
+	for _, run := range report.Scenarios {
+		scLabel := fmt.Sprintf("**Scenario %d: %s**", run.Scenario.ID, run.Scenario.Name)
+		if report.RunsPerScenario > 1 {
+			scLabel = fmt.Sprintf("**Scenario %d: %s** (run %d/%d)", run.Scenario.ID, run.Scenario.Name, run.RunIndex, report.RunsPerScenario)
+		}
+		modeLabel := fmt.Sprintf("Agentic (`%s`)", string(run.Scenario.ThinkingLevel))
+		for _, res := range run.Results {
+			if res.Error != nil || res.Result == nil || res.Result.Usage == nil {
+				errMsg := "failed"
+				if res.Error != nil {
+					errMsg = strings.ReplaceAll(res.Error.Error(), "|", "/")
+				}
+				fmt.Fprintf(&b, "| %s | `%s` | %s | — | — | — | ❌ %s | — | — |\n", scLabel, res.ModelID, modeLabel, errMsg)
+				continue
+			}
+			u := res.Result.Usage
+			toolSummary := formatToolUseMarkdown(u, res.Result.ToolHops)
+			fmt.Fprintf(&b, "| %s | `%s` | %s | `%s` | `%s` | `%s` | %s | `%s` | `%s` |\n",
+				scLabel,
+				res.ModelID,
+				modeLabel,
+				formatDurationCompact(res.Duration),
+				formatCommaInt(int64(u.TotalTokenCount)),
+				formatCommaInt(int64(u.PromptTokenCount)),
+				toolSummary,
+				formatCommaInt(int64(u.ThoughtsTokenCount)),
+				formatCommaInt(int64(u.CandidatesTokenCount)),
+			)
+		}
+	}
+	return b.String()
+}
+
+func formatToolUseMarkdown(usage *genai.GenerateContentResponseUsageMetadata, hops int) string {
+	if usage == nil {
+		return "—"
+	}
+	var annotations []string
+	if len(usage.ToolUsePromptTokensDetails) > 0 {
+		var modParts []string
+		for _, d := range usage.ToolUsePromptTokensDetails {
+			if d == nil || d.TokenCount <= 0 {
+				continue
+			}
+			modParts = append(modParts, fmt.Sprintf("%s: %s", string(d.Modality), formatCompactTokens(int64(d.TokenCount))))
+		}
+		if len(modParts) > 0 {
+			annotations = append(annotations, strings.Join(modParts, ", "))
+		}
+	}
+	if hops > 0 {
+		unit := "hops"
+		if hops == 1 {
+			unit = "hop"
+		}
+		annotations = append(annotations, fmt.Sprintf("%d %s", hops, unit))
+	}
+	if usage.CachedContentTokenCount > 0 {
+		annotations = append(annotations, fmt.Sprintf("`%s` cached", formatCompactTokens(int64(usage.CachedContentTokenCount))))
+	}
+	base := fmt.Sprintf("`%s`", formatCommaInt(int64(usage.ToolUsePromptTokenCount)))
+	if len(annotations) == 0 {
+		return base
+	}
+	return fmt.Sprintf("%s (%s)", base, strings.Join(annotations, ", "))
+}
+
+func formatDurationCompact(d time.Duration) string {
+	sec := d.Seconds()
+	if sec >= 60 {
+		mins := int(sec) / 60
+		rem := sec - float64(mins*60)
+		return fmt.Sprintf("%dm %04.1fs", mins, rem)
+	}
+	return fmt.Sprintf("%.1fs", sec)
+}
+
+func formatCompactTokens(n int64) string {
+	if n >= 1000 {
+		return fmt.Sprintf("%.1fK", float64(n)/1000.0)
+	}
+	return strconv.FormatInt(n, 10)
+}
+
+func formatCommaInt(n int64) string {
+	neg := n < 0
+	if neg {
+		n = -n
+	}
+	raw := strconv.FormatInt(n, 10)
+	if len(raw) <= 3 {
+		if neg {
+			return "-" + raw
+		}
+		return raw
+	}
+	var parts []string
+	for len(raw) > 3 {
+		parts = append(parts, raw[len(raw)-3:])
+		raw = raw[:len(raw)-3]
+	}
+	parts = append(parts, raw)
+	for i, j := 0, len(parts)-1; i < j; i, j = i+1, j-1 {
+		parts[i], parts[j] = parts[j], parts[i]
+	}
+	joined := strings.Join(parts, ",")
+	if neg {
+		return "-" + joined
+	}
+	return joined
 }
