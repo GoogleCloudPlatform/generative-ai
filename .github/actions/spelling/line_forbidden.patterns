@@ -202,20 +202,24 @@
 # Should be DeepSeek
 \b(?!DeepSeek\b)(?!deepseek\b)[Dd]eep\s?[Ss]eek?\b
 
-# Should be Agent Platform
-^(?!.*Agent Platform).*\b[Vv]ertex[-\s][Aa][Ii]\b
+# Should be Gemini platform (or Gemini after first mention)
+^(?!.*Gemini platform).*\b[Vv]ertex[-\s][Aa][Ii]\b
+^(?!.*Gemini platform).*\bGemini\s+Enterprise\s+Agent\s+Platform\b
+^(?!.*Gemini platform).*\bAgent\s+Platform\b
 
 # Should be Gemini
 \sgemini\s\w
+\bDuet\s?AI\b
+\bGoogle\s+Bard\b
 
-# Should be `Gemini Version Size` (e.g. `Gemini 3 Flash`)
-\bGemini\s(Pro|Flash|Ultra)\s?\d\.\d\b
+# Should be `Gemini Version Size` (e.g. `Gemini 4 Neon`, `Gemini 3 Flash`)
+\bGemini\s(Pro|Flash|Ultra|Neon|Hydrogen|Carbon|Argon)\s?\d(?:\.\d)?\b
 
-# Gemini Size should be capitalized (e.g. `Gemini 3 Flash`)
-\bGemini\s?\d\.\d\s(pro|flash|ultra)\b
+# Gemini Size should be capitalized (e.g. `Gemini 4 Neon`, `Gemini 3 Flash`)
+\bGemini\s?\d(?:\.\d)?\s(pro|flash|ultra|neon|hydrogen|carbon|argon)\b
 
-# Don't say "Google Gemini" or "Google Gemini"
-\b[Gg]oogle(?: [Cc]loud| [Dd]eep[Mm]ind)?'s [Gg]emini\b
+# Don't say "Google Gemini" or "Google's Gemini"
+\b[Gg]oogle(?: [Cc]loud| [Dd]eep[Mm]ind)?(?:'s)? [Gg]emini\b
 
 # Don't say "Powered by Gemini", instead say "with Gemini"
 \b[Pp]owered\s[Bb]y\s[Gg]emini\b
@@ -223,10 +227,26 @@
 # Should be Gemini Enterprise
 [Aa]gent\s?[Ss]pace
 
+# Should be Google AI Studio
+\bMakerSuite\b
+
+# Should be studio (or Studio) on the Gemini platform
+\b(?:Vertex\s+AI|Agent|Generative\s+AI)\s+Studio\b
+
+# Should be agent runtime (or Agent runtime at start of sentence)
+\b(?:Vertex\s+AI\s+)?Agent\s+Engine\b
+\bAgent\s+Runtime\b
+
+# Should be agent retrieval (or Agent retrieval at start of sentence)
+\bAgent\s+Retrieval\b
+
+# Should be Firebase AI Logic
+\b(?:Vertex\s+AI|Gemini\s+Enterprise\s+Agent\s+Platform|Agent\s+Platform)\s+in\s+Firebase\b
+
 # Should be Imagen
 \simagen\s\w
 
-# Should be Imagen 2 or Imagen 3
+# Should be Imagen 3 or Imagen 4
 \bImagen\d\b
 
 # Should be BigQuery
@@ -237,6 +257,10 @@
 
 # Should be Google Cloud
 \s[Gg][Cc][Pp]\s
+\bGoogle\s+Cloud\s+Platform\b
+
+# Should be Cloud Run functions
+\bCloud\s+Functions\s*\((?:2nd|gen\s*2)\b
 
 # Should be Google Cloud
 \b(?!Google\sCloud\b)[Gg]oogle\s?[Cc]loud\b
@@ -268,11 +292,11 @@
 # Should be Document AI
 \bDoc\s?AI\b
 
-# Should be Agent Search
-\bVertex\s?Search\b
+# Should be agent search (or Agent search at start of sentence)
+\b(?:Vertex\s?(?:AI\s+)?Search|Agent\s+Search|Vertex\s+AI\s+Agent\s+Builder|Generative\s+AI\s+App\s+Builder)\b
 
-# Should be Vector Search
-\bVertex\sVector\sSearch\b
+# Should be vector search in Gemini (or vector search)
+\b(?:Vertex\s+(?:AI\s+)?Vector\s+Search|Vertex\s+AI\s+Matching\s+Engine|Matching\s+Engine)\b
 
 # Should be Colab
 \s(?!Colab)Co[Ll][Ll]?abs?\b
@@ -304,8 +328,15 @@
 # "an" should only be before vowels.
 \ban\s+(?![FHLMNRSX][A-Z0-9]+\b)(?!hour\b)(?!honest\b)([b-df-hj-np-tv-zB-DF-HJ-NP-TV-Z]{1}\w*)
 
-# Don't use Google internal links
-((corp|prod|sandbox).google.com|googleplex.com|https?://[0-9a-z][0-9a-z-]+/|(?:^|[^/.-])\b(?:go|b|cl|cr)/[a-z0-9_.-]+\b)
+# Don't use Google internal links or domains
+((?:corp|prod|sandbox|borg|internal)\.google\.com|\.corp\.goog\b|\.c\.googlers\.com\b|googleplex\.com|https?://[0-9a-z][0-9a-z-]+/|(?:^|[^/.-])\b(?:go|b|cl|cr|g3doc|moma|yaqs|xid|sponge2?|fusion2?)/[a-z0-9_.-]+\b)
+
+# Don't use internal Google API endpoints
+\b(?:autopush|staging|test)-[a-z0-9-]+\.(?:sandbox\.)?googleapis\.com\b
+\.sandbox\.googleapis\.com\b
+
+# Don't use Google internal terminology or tools
+\b(?i:google3|g3doc|citc|buganizer|yaqs|googleplex|googlers?|dooglers?|nooglers?|xooglers?|mewglers?|fishfood(?:ing)?|teamfood(?:ing)?|argolis)\b
 
 # Use `%pip` instead of `!pip` or `!pip3`
 !\s?pip3?
@@ -320,4 +351,7 @@ gemini-1\.[05]
 google-generativeai
 from google import generativeai
 
-cloud-llm-preview[1-4]
+# Don't use Google internal GCP projects or paths
+\bcloud-llm-preview\d*\b
+\bgoogle\.com:[a-z0-9][a-z0-9-]*\b
+(?://depot/google3/|/google/(?:src|bin|data)/)

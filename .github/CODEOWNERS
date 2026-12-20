@@ -9,7 +9,6 @@
 
 *                                                                                                                                @GoogleCloudPlatform/generative-ai-devrel
 /generative-ai/embeddings                                                                                                        @GoogleCloudPlatform/generative-ai-devrel @kazunori279
-/generative-ai/embeddings/vector-search-2-quickstart.ipynb                                                                       @GoogleCloudPlatform/generative-ai-devrel @ericgribkoff
 /generative-ai/gemini                                                                                                            @GoogleCloudPlatform/generative-ai-devrel @polong-lin
 /generative-ai/gemini/agent-engine                                                                                               @GoogleCloudPlatform/generative-ai-devrel @koverholt
 /generative-ai/gemini/agent-engine/tutorial_ag2_on_agent_engine.ipynb                                                            @GoogleCloudPlatform/generative-ai-devrel @awaemmanuel
@@ -90,3 +89,4 @@
 /generative-ai/agents/self-evolving-ai                                                                                           @GoogleCloudPlatform/generative-ai-devrel @anantnawal
 /generative-ai/agents/agent_engine/tutorial_agent_anomaly_detection.ipynb                                                        @GoogleCloudPlatform/generative-ai-devrel @derekluan
 /generative-ai/agents/pooled-multi-tenant-agents                                                                                 @GoogleCloudPlatform/generative-ai-devrel @jigyasujuneja
+/generative-ai/gemini/evaluation/evaluate_agent_skill_with_harbor.ipynb                                                          @GoogleCloudPlatform/generative-ai-devrel @jonahtang @melnykdima

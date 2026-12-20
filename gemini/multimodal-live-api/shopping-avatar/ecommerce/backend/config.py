@@ -54,7 +54,7 @@ class Settings(BaseModel):
     google_cloud_location: str = os.getenv("GOOGLE_CLOUD_LOCATION", "global")
     spanner_instance: str = os.getenv("SPANNER_INSTANCE", "ecommerce-instance")
     spanner_database: str = os.getenv("SPANNER_DATABASE", "catalog-db")
-    gemini_live_model: str = os.getenv("GEMINI_LIVE_MODEL", "gemini-3.5-live-preview")
+    gemini_live_model: str = os.getenv("GEMINI_LIVE_MODEL", "gemini-3.8-live")
     multimodal_embedding_model: str = os.getenv(
         "MULTIMODAL_EMBEDDING_MODEL", "gemini-embedding-2"
     )
@@ -65,9 +65,9 @@ class Settings(BaseModel):
         "GCS_BUCKET_NAME", "gen-ai-4all-live-retail-images"
     )
     image_generation_model: str = os.getenv(
-        "IMAGE_GENERATION_MODEL", "gemini-2.5-flash-image"
+        "IMAGE_GENERATION_MODEL", "gemini-3.1-flash-image"
     )
-    vqa_model: str = os.getenv("VQA_MODEL", "gemini-2.5-flash")
+    vqa_model: str = os.getenv("VQA_MODEL", "gemini-3.8-flash")
     spanner_location: str = os.getenv("SPANNER_LOCATION", "us-central1")
     retailer: str = os.getenv("RETAILER", "Retail")
 
