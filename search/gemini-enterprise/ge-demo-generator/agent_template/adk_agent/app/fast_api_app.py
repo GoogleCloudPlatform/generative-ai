@@ -1943,7 +1943,7 @@ async def _classify_for_preflight(text, prev_user_text=""):
             vertexai=True, location=_loc, project=project_id,
             http_options={"api_version": "v1"},
         )
-        _model = os.environ.get("AGENT_MODEL_LITE", "gemini-3.8-flash")
+        _model = os.environ.get("AGENT_MODEL_LITE", "gemini-4-hydrogen")
         _prompt = PREFLIGHT_CLASSIFIER_PROMPT + chr(10) + chr(10)
         if prev_user_text:
             _prompt = (_prompt + "PREVIOUS USER MESSAGE (language reference only - NOT the request):"
@@ -1956,8 +1956,8 @@ async def _classify_for_preflight(text, prev_user_text=""):
                 contents=[genai_types.Content(role="user", parts=[genai_types.Part.from_text(text=_prompt)])],
                 config=genai_types.GenerateContentConfig(
                     response_mime_type="application/json",
-                    temperature=0,
                     thinking_config=genai_types.ThinkingConfig(thinking_level="LOW"),
+                    **({} if _model.lower().startswith("gemini-4") else {"temperature": 0}),
                 ),
             ),
             timeout=12,
@@ -2002,7 +2002,7 @@ async def _localize_ui_strings(_defaults, _language_sample):
             vertexai=True, location=_loc, project=project_id,
             http_options={"api_version": "v1"},
         )
-        _model = os.environ.get("AGENT_MODEL_LITE", "gemini-3.8-flash")
+        _model = os.environ.get("AGENT_MODEL_LITE", "gemini-4-hydrogen")
         _prompt = (
             "Rewrite every VALUE of the JSON object below in the SAME LANGUAGE as the SAMPLE MESSAGE, "
             "keeping the meaning, the register and any leading emoji. Keep every {placeholder} "
@@ -2019,8 +2019,8 @@ async def _localize_ui_strings(_defaults, _language_sample):
                 contents=[genai_types.Content(role="user", parts=[genai_types.Part.from_text(text=_prompt)])],
                 config=genai_types.GenerateContentConfig(
                     response_mime_type="application/json",
-                    temperature=0,
                     thinking_config=genai_types.ThinkingConfig(thinking_level="LOW"),
+                    **({} if _model.lower().startswith("gemini-4") else {"temperature": 0}),
                 ),
             ),
             timeout=8,
@@ -2449,13 +2449,13 @@ def _heal_session_events(session, force_aggressive=False):
     #   - force_aggressive=True (emergency, after a token-overflow ClientError)
     #   - the root model is a lightweight model (flash-lite) — always compact
     #   - the measured context size exceeds the char budget. Heavier models
-    #     (3.7-flash / pro) keep FULL context UNTIL near the limit, so normal
+    #     (gemini-4-hydrogen / pro) keep FULL context UNTIL near the limit, so normal
     #     large reports are never trimmed — only runaway contexts are.
     # Char-based by design: generated-image bytes are NOT stored in history
     # (generate_image stashes them in session.state), so the real bloat is
     # text — SQL result sets, MCP payloads, multi-turn accumulation.
     # =========================================================================
-    _root_model = os.environ.get("AGENT_MODEL_LITE", "gemini-3.8-flash").lower()
+    _root_model = os.environ.get("AGENT_MODEL_LITE", "gemini-4-hydrogen").lower()
     _is_lite = "lite" in _root_model
 
     def _event_char_size(_ev):
@@ -3828,8 +3828,8 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
         # Maps agent name → model string for the thinking accordion header.
         # =============================================================================
         _agent_model_map = {
-            'root_agent': os.environ.get("AGENT_MODEL_LITE", "gemini-3.8-flash"),
-            'deep_analysis_agent': os.environ.get("AGENT_MODEL", "gemini-3.8-flash"),
+            'root_agent': os.environ.get("AGENT_MODEL_LITE", "gemini-4-hydrogen"),
+            'deep_analysis_agent': os.environ.get("AGENT_MODEL", "gemini-4-hydrogen"),
         }
         _model_announced = set()  # Track which agents have been announced
 

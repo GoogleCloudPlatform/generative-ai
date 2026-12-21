@@ -21,12 +21,12 @@
  *
  * ── What Gets Generated ──────────────────────────────────────────────
  *   • Synthetic business data (BigQuery tables + optional Firestore docs)
- *   • Dual-model ADK agent (Gemini 3.8 Flash root + deep analysis sub-agent)
+ *   • Dual-model ADK agent (Gemini 4 Hydrogen root + deep analysis sub-agent)
  *   • MCP toolsets — BigQuery, Maps, Firestore, Google Workspace (Gmail,
  *     Drive, Calendar, Chat, People), plus arbitrary GitHub MCP servers
  *   • A2A (Agent-to-Agent) server with A2UI interactive components
  *   • Imagen-powered image generation for executive-summary visuals
- *   • Agent Engine Sandbox for secure Python code execution
+ *   • Agent runtime Sandbox for secure Python code execution
  *   • Firestore real-time Data Viewer web app (Cloud Run Functions)
  *   • Cloud Run deployment with Secret Manager integration
  *   • One-command cleanup (--cleanup) for all provisioned resources
@@ -97,11 +97,11 @@ const SCRIPT_PROPS = PropertiesService.getScriptProperties();
 const CONFIG = {
   PROJECT_ID: SCRIPT_PROPS.getProperty('PROJECT_ID'),
   LOCATION: SCRIPT_PROPS.getProperty('LOCATION') || 'global',
-  MODEL: SCRIPT_PROPS.getProperty('MODEL') || 'gemini-3.8-flash',
+  MODEL: SCRIPT_PROPS.getProperty('MODEL') || 'gemini-4-hydrogen',
   GITHUB_TOKEN: SCRIPT_PROPS.getProperty('GITHUB_TOKEN'),
   MAX_RETRIES: 3,
   RETRY_DELAY_MS: 1000,
-  APP_VERSION: 'v12.26-public',
+  APP_VERSION: 'v12.27-public',
   // Agent-template source: the generated setup script fetches the static
   // Python/JSON template files (agent_template/ in the repo) at run time.
   // TEMPLATE_REF may be a branch name (default 'main'): it is resolved to a
@@ -176,7 +176,7 @@ function doGet() {
 
   template.projectId = CONFIG.PROJECT_ID;
   template.userEmail = Session.getActiveUser().getEmail();
-  template.generatorModel = CONFIG.MODEL || 'gemini-3.8-flash';
+  template.generatorModel = CONFIG.MODEL || 'gemini-4-hydrogen';
   
   return template.evaluate()
     .setTitle('Gemini Enterprise Demo Generator')
@@ -358,7 +358,7 @@ function initializeProject(projectId, logSheetUrl) {
   const newProps = {
     PROJECT_ID: projectId, 
     LOCATION: currentProps.LOCATION || 'global',
-    MODEL: currentProps.MODEL || 'gemini-3.8-flash',
+    MODEL: currentProps.MODEL || 'gemini-4-hydrogen',
     LOG_SHEET_URL: logSheetUrl || currentProps.LOG_SHEET_URL || ''
   };
   
@@ -873,7 +873,7 @@ function planAndGenerateData(userGoal, options) {
   }
   if (options.enableComputerUse) {
     prompt += `\n- **🖥️ COMPUTER USE (BROWSER AGENT) AVAILABLE**:
-    - The agent can operate a real headless web browser (Gemini 3.8 Flash Computer Use) to navigate, click, type, fill forms and extract data from sites that have NO API: competitor public pages, supplier/partner portals, government/regulatory sites, public data sources, and internal web apps. Browser runs happen as autonomous background tasks and the user can watch the live session.
+    - The agent can operate a real headless web browser (Gemini 4 Hydrogen Computer Use) to navigate, click, type, fill forms and extract data from sites that have NO API: competitor public pages, supplier/partner portals, government/regulatory sites, public data sources, and internal web apps. Browser runs happen as autonomous background tasks and the user can watch the live session.
     - You MUST leverage this capability when generating the 'businessInstruction' and 'demoGuide' (prompts).
     - In 'businessInstruction', mention that the agent can autonomously browse external websites via a browser-automation background task to gather or act on data that has no API.
     - You MUST design at least TWO prompts (out of the 7 required) in the 'demoGuide' that explicitly ask the agent to browse an external website or portal to accomplish the goal.
@@ -959,7 +959,7 @@ function planAndGenerateData(userGoal, options) {
   // into the image by buildImagePromptWithRows_.
   validateAndRepairExternalFileBindings_(parsed);
 
-  // Generate in-memory simulated images using Vertex AI Agent Platform gemini-3-pro-image
+  // Generate in-memory simulated images using Gemini platform gemini-nano-banana-3
   if (parsed.externalFiles && parsed.externalFiles.length > 0) {
     console.log('[ImageGen-Pipeline] Scanning externalFiles for dynamic images...');
     for (let i = 0; i < parsed.externalFiles.length; i++) {
@@ -3268,7 +3268,7 @@ function generateSetupScript(params) {
     // extras -- we install google-adk[a2a], so that cap never applies and our
     // floor-only line resolved to 2.0.0. Keep the cap until ADK supports mcp 2.x.
     mcp: 'mcp>=1.24.0,<2.0.0',
-    genai: 'google-genai>=1.27.0,<3.0.0',
+    genai: 'google-genai>=2.34.0,<3.0.0',
     // a2a-sdk <0.4.0 (v11.41). google-adk 2.5.0 (2026-07-16) widened its own
     // bound from `a2a-sdk<0.4` to `a2a-sdk<2`, which let a2a-sdk 1.x into the
     // build for the first time. a2a-sdk 1.x is not backward compatible and
@@ -3318,7 +3318,7 @@ function generateSetupScript(params) {
     pythonImage: 'python:3.11.12-slim',
     uvImage: 'ghcr.io/astral-sh/uv:0.11.17',
     uvVersion: '0.11.17',
-    excludeNewer: '2026-09-25T00:00:00Z',
+    excludeNewer: '2026-12-18T00:00:00Z',
     supergateway: 'supergateway@3.4.3',
 
     // Viewer app
@@ -3334,7 +3334,7 @@ function generateSetupScript(params) {
     // to the version exposing types.ComputerUse/types.Environment for the
     // generate_content computer_use tool config.
     playwright: 'playwright==1.55.0',
-    genaiComputerUse: 'google-genai>=2.7.0,<3.0.0',
+    genaiComputerUse: 'google-genai>=2.34.0,<3.0.0',
     // (v11.36) google-genai>=2.7.0 is only satisfiable with recent
     // google-cloud-aiplatform releases (older ones cap google-genai<2.0.0),
     // and those releases depend on Google Cloud OTel packages whose satisfying
@@ -4466,16 +4466,16 @@ show_usage() {
   echo ""
   echo "Options:"
   echo "  --model-analysis-agent, -m <MODEL>  Set the deep analysis agent model"
-  echo "                                      (default: gemini-3.8-flash)"
+  echo "                                      (default: gemini-4-hydrogen)"
   echo "  --model-root-agent <MODEL>          Set the root orchestration agent model"
-  echo "                                      (default: gemini-3.8-flash)"
+  echo "                                      (default: gemini-4-hydrogen)"
   echo "  --cleanup, -c                       Delete all provisioned demo resources"
   echo "  --yes, -y                           Skip confirmation prompts (non-interactive use)"
   echo "  --help, -h                          Show this help message and exit"
   echo ""
   echo "Examples:"
   echo "  bash $0                                  # Deploy with default models"
-  echo "  bash $0 --model-analysis-agent gemini-3.1-pro-preview       # Use a different analysis model"
+  echo "  bash $0 --model-analysis-agent gemini-4-neon                # Use a different analysis model"
   echo "  bash $0 --model-root-agent gemini-3.5-flash-lite            # Use a different root model"
   echo "  bash $0 --cleanup                         # Remove all demo resources"
   echo "  bash $0 --cleanup --yes                   # Remove all demo resources without prompting"
@@ -4484,8 +4484,8 @@ show_usage() {
 
 
 # --- Argument Parsing ---
-AGENT_MODEL="gemini-3.8-flash"
-AGENT_MODEL_LITE="gemini-3.8-flash"
+AGENT_MODEL="gemini-4-hydrogen"
+AGENT_MODEL_LITE="gemini-4-hydrogen"
 ROOT_MODEL_CLI_OVERRIDE=false
 CLEANUP_MODE=false
 AUTO_CONFIRM=false
@@ -4733,7 +4733,7 @@ fi
     echo "  • Gemini Enterprise registration (App): ${dirName}"
     echo "  • Custom MCP Secrets in Secret Manager (if exist)"
     echo "  • Maps API Key Secret: ${dirName}-maps-key"
-    echo "  • Agent Engine (Sandbox): ${dirName}-sandbox"
+    echo "  • Agent runtime (Sandbox): ${dirName}-sandbox"
 ${ enableManagedAgent ? `    echo "  • Managed Agent (Antigravity): ${managedAgentId} (location: global; its sandbox environments expire automatically after 7 idle days)"
 ` : ''}    echo "  • Dashboards GCS Bucket: \$DASH_BUCKET"
     echo "  • Pub/Sub Topics: ${dirName}-sched-tasks, ${dirName}-task-results"
@@ -4920,7 +4920,7 @@ ${ enableManagedAgent ? `
 
 
     echo ""
-    echo "🧪 Deleting Agent Engine (Sandbox) instances..."
+    echo "🧪 Deleting agent runtime (Sandbox) instances..."
     # Find ALL engines whose display name matches this demo, not just the one in
     # .env: setup re-runs can leave orphaned engines behind, and this also works
     # when the local demo directory (and its .env) was already deleted manually.
@@ -4940,7 +4940,7 @@ ${ enableManagedAgent ? `
     done
     _AE_LIST=$(echo "\$_AE_LIST" | xargs -n1 2>/dev/null | sort -u || true)
     if [ -z "\$_AE_LIST" ]; then
-      echo "   ⚠️  No Agent Engine named '${dirName}-sandbox' found (already deleted?)."
+      echo "   ⚠️  No agent runtime named '${dirName}-sandbox' found (already deleted?)."
     else
       for _AE in \$_AE_LIST; do
         _AE_CODE=""
@@ -4958,10 +4958,10 @@ ${ enableManagedAgent ? `
       sleep 5
       _AE_LEFT=$(curl -s -H "Authorization: Bearer \$TOKEN" "\$_AE_API/\$_AE_PARENT/reasoningEngines?pageSize=200" 2>/dev/null | jq -r --arg dn "${dirName}-sandbox" '[.reasoningEngines[]? | select(.displayName == $dn)] | length' 2>/dev/null || true)
       if [ -z "\$_AE_LEFT" ] || [ "\$_AE_LEFT" = "0" ]; then
-        echo "   ✅ Agent Engine cleanup verified (none remaining)."
+        echo "   ✅ Agent runtime cleanup verified (none remaining)."
       else
-        echo "   ⚠️  \$_AE_LEFT Agent Engine(s) still listed (async deletion may be in progress)."
-        echo "       Re-run cleanup or check the Vertex AI Agent Platform console if they persist."
+        echo "   ⚠️  \$_AE_LEFT agent runtime(s) still listed (async deletion may be in progress)."
+        echo "       Re-run cleanup or check the Gemini platform console if they persist."
       fi
     fi
 
@@ -5072,7 +5072,7 @@ while true; do
   echo '📝 Description:   ${safeSummary}'
   echo "📂 Demo Asset Directory: ~/${dirName}"
   echo "🧠 Agent Models:   root_agent: \$AGENT_MODEL_LITE / deep_analysis_agent: \$AGENT_MODEL"
-  echo "🧪 Code Sandbox:   ✅ Enabled (Agent Runtime)"
+  echo "🧪 Code Sandbox:   ✅ Enabled (agent runtime)"
   ${ ragMode ? `echo "🔎 Data Exploration: RAG-preferred (Discovery Engine index reads + SQL for computed figures and writes)"\n` : `echo "🔎 Data Exploration: MCP (Knowledge Catalog + SQL) - default"\n` }${ enableComputerUse ? `echo "🖥️ Computer Use:   ✅ Enabled (Browser Agent)"\n` : ''}${ enableManagedAgent ? `echo "🤖 Managed Agent:  ✅ Enabled (Antigravity autonomous sandbox - provisioned in parallel with setup)"\n` : ''}${ enableWorkspaceMcp ? `echo "🔌 Google Workspace MCP: Enabled"\n` : ''}${ (enableWorkspaceAuth && !enableWorkspaceMcp) ? `echo "🔐 Workspace Auth: ✅ Enabled (user OAuth, no MCP servers)"\n` : ''}${ keepWarm ? 'echo "🔥 Warm Instance:  ✅ Enabled (min-instances 1 - no cold start, billed while idle)"\n' : ''}${ enableCloudTelemetry !== false ? 'echo "📡 Telemetry (Trace): ✅ Enabled (Cloud Trace token tracking & latency waterfall)"\n' : 'echo "📡 Telemetry (Trace): ❌ Disabled"\n' }${ enableModelArmor ? 'echo "🛡️ Model Armor:     ✅ Enabled (Prompt injection & sensitive data protection)"\n' : ''}${mcpBanner}echo "========================================================="
   
   # --yes is advertised as "skip confirmation prompts (non-interactive use)", so
@@ -5108,14 +5108,14 @@ while true; do
     # --- Model Selection Flow ---
     echo ""
     echo "🧠 Configure Chat & Orchestration Model (root_agent):"
-    echo "   - root_agent (Chat/UI): Uses 'gemini-3.8-flash' by default."
-    echo "   - deep_analysis_agent (Reasoning): Uses 'gemini-3.8-flash'."
+    echo "   - root_agent (Chat/UI): Uses 'gemini-4-hydrogen' by default."
+    echo "   - deep_analysis_agent (Reasoning): Uses 'gemini-4-hydrogen'."
     echo ""
     echo "   You can choose 'gemini-3.5-flash-lite' for the root_agent."
     echo "   While it yields simpler and more concise responses, it provides"
     echo "   much faster and snappier interactions for routine chat."
     echo "   For complex tasks requiring deep analysis, the root_agent can"
-    echo "   still delegate the work to the deep_analysis_agent (3.8-flash)."
+    echo "   still delegate the work to the deep_analysis_agent (gemini-4-hydrogen)."
     echo ""
     read -p "▶ Use lightweight gemini-3.5-flash-lite for root_agent? (Y/n): " CHOOSE_LITE
     CHOOSE_LITE=\$(echo "\$CHOOSE_LITE" | tr -d '\\r\\n\\t ')
@@ -5129,8 +5129,8 @@ while true; do
       AGENT_MODEL_LITE="gemini-3.5-flash-lite"
       echo "   ✅ Configured root_agent to use: gemini-3.5-flash-lite"
     else
-      AGENT_MODEL_LITE="gemini-3.8-flash"
-      echo "   ℹ️  Keeping default root_agent: gemini-3.8-flash"
+      AGENT_MODEL_LITE="gemini-4-hydrogen"
+      echo "   ℹ️  Keeping default root_agent: gemini-4-hydrogen"
     fi
     echo ""
     # Directly proceed to deployment steps after configuration is complete
@@ -5650,7 +5650,7 @@ ${ enableManagedAgent ? `
 # Creation takes ~8-10 min, so it is STARTED here (right after the dashboards
 # bucket exists) and awaited in PHASE B after the Cloud Run deployment +
 # Gemini Enterprise registration, hiding most of the wait behind the rest of
-# the setup. No allowlist is needed - just the Vertex AI Agent Platform API + standard IAM.
+# the setup. No allowlist is needed - just the Gemini platform API + standard IAM.
 # VERIFIED live (2026-07-12): the create LRO never reports done:true, so
 # readiness is detected in PHASE B by polling GET on the agent itself.
 echo "🤖 Starting Managed Autonomous Agent provisioning (Antigravity, Preview)..."
@@ -6293,11 +6293,11 @@ warnings.filterwarnings('ignore', message='STATE_RUNNING is not a valid', catego
 
 _MAX_RETRIES = 5
 
-print('  📦 Step 1/3: Initializing Vertex AI Agent Platform client (us-central1)...')
+print('  📦 Step 1/3: Initializing Gemini platform client (us-central1)...')
 sys.stdout.flush()
 client = vertexai.Client(project=os.environ.get('PROJECT_ID', ''), location='us-central1')
 
-print('  📦 Step 2/3: Creating Agent Engine...')
+print('  📦 Step 2/3: Creating agent runtime...')
 sys.stdout.flush()
 agent_engine = None
 for _attempt in range(_MAX_RETRIES):
@@ -6316,7 +6316,7 @@ for _attempt in range(_MAX_RETRIES):
         else:
             raise
 agent_engine_name = agent_engine.api_resource.name
-print('  ✅ Agent Engine: ' + agent_engine_name)
+print('  ✅ Agent runtime: ' + agent_engine_name)
 sys.stdout.flush()
 
 print('  📦 Step 3/3: Creating Sandbox (this may take a few minutes)...')
@@ -7680,7 +7680,7 @@ Output ONLY the scenario text. No JSON, no code blocks, no explanations.`;
 }
 
 // ===========================================
-// Vertex AI Agent Platform & Utilities
+// Gemini platform & Utilities
 // ===========================================
 
 function callVertexAIWithRetry(prompt) { return executeWithRetry(() => callVertexAI(prompt)); }
@@ -7690,10 +7690,16 @@ function callVertexAI(prompt) {
   const host = location === 'global' ? 'aiplatform.googleapis.com' : `${location}-aiplatform.googleapis.com`;
   const url = `https://${host}/v1/projects/${CONFIG.PROJECT_ID}/locations/${location}/publishers/google/models/${CONFIG.MODEL}:generateContent`;
   
-  const payload = { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0.4, maxOutputTokens: 65535 } };
+  const isGemini4 = String(CONFIG.MODEL || '').toLowerCase().indexOf('gemini-4') === 0;
+  const generationConfig = isGemini4
+    ? { maxOutputTokens: 65535, thinkingConfig: { thinkingLevel: 'MEDIUM' } }
+    : { temperature: 0.4, maxOutputTokens: 65535 };
+  const payload = { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig };
   const response = UrlFetchApp.fetch(url, { method: 'POST', contentType: 'application/json', headers: { 'Authorization': 'Bearer ' + ScriptApp.getOAuthToken() }, payload: JSON.stringify(payload), muteHttpExceptions: true });
   if (response.getResponseCode() !== 200) throw new Error(`AI Error: ${response.getContentText()}`);
-  return JSON.parse(response.getContentText()).candidates[0].content.parts[0].text;
+  const parts = JSON.parse(response.getContentText()).candidates[0].content.parts;
+  const answer = parts.find(p => p.text && !p.thought) || parts[0];
+  return answer.text;
 }
 
 /**
@@ -7719,13 +7725,13 @@ function describeVertexError_(code, body, context) {
       'Point the PROJECT_ID Script Property at a project with its own quota, or wait for the reset - the scenario box still works by hand.';
   }
   if (code === 429) {
-    return 'Vertex AI Agent Platform rate-limited project "' + (CONFIG.PROJECT_ID || '(PROJECT_ID unset)') + '" (HTTP 429). Wait a few seconds and retry. ' + raw.substring(0, 200);
+    return 'Gemini platform rate-limited project "' + (CONFIG.PROJECT_ID || '(PROJECT_ID unset)') + '" (HTTP 429). Wait a few seconds and retry. ' + raw.substring(0, 200);
   }
   return 'AI Search Error: ' + raw.substring(0, 200);
 }
 
 /**
- * Calls Vertex AI Agent Platform with Google Search grounding enabled.
+ * Calls Gemini platform with Google Search grounding enabled.
  * Used for discovering real BigQuery public dataset IDs.
  */
 function callVertexAIWithSearch(prompt) {
@@ -7754,7 +7760,7 @@ function callVertexAIWithSearch(prompt) {
 
 
 /**
- * Calls Vertex AI Agent Platform gemini-3-pro-image-preview model in global region to generate an image.
+ * Calls Gemini platform gemini-nano-banana-3 model in global region to generate an image.
  * Returns an object containing base64Data and mimeType.
  * @param {string} prompt Highly detailed image generation prompt in English.
  * @returns {object} { base64Data: string, mimeType: string }
@@ -7794,7 +7800,7 @@ function buildImagePromptWithRows_(file) {
 
 function generateImageBase64(prompt) {
   const host = 'aiplatform.googleapis.com';
-  const url = `https://${host}/v1/projects/${CONFIG.PROJECT_ID}/locations/global/publishers/google/models/gemini-3-pro-image:generateContent`;
+  const url = `https://${host}/v1/projects/${CONFIG.PROJECT_ID}/locations/global/publishers/google/models/gemini-nano-banana-3:generateContent`;
   
   const payload = {
     contents: [
@@ -7810,7 +7816,7 @@ function generateImageBase64(prompt) {
     }
   };
   
-  console.log('[ImageGen] Calling global gemini-3-pro-image. Prompt length: ' + prompt.length);
+  console.log('[ImageGen] Calling global gemini-nano-banana-3. Prompt length: ' + prompt.length);
   
   const response = UrlFetchApp.fetch(url, {
     method: 'POST',
@@ -7834,7 +7840,7 @@ function generateImageBase64(prompt) {
   let mimeType = 'image/jpeg';
   
   for (const part of json.candidates[0].content.parts) {
-    if (part.inlineData) {
+    if (part.inlineData && !part.thought) {
       base64Data = part.inlineData.data;
       mimeType = part.inlineData.mimeType || mimeType;
       break;
