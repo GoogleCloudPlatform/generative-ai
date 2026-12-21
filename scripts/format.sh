@@ -74,9 +74,10 @@ if [ "${#LINT_PATHS_NB[@]}" -eq 0 ] && [ "${#LINT_PATHS_PY[@]}" -eq 0 ] && [ "${
     )
   else
     TARGET_BRANCH="main"
+    BASE_COMMIT=$(git merge-base "$TARGET_BRANCH" HEAD)
     while IFS= read -r f; do
       [ -f "$f" ] && add_file "$f"
-    done < <(git diff --name-only --diff-filter=ACMRTUXB "$TARGET_BRANCH" -- '*.ipynb' '*.py' '.github/workflows/*.yml' '.github/workflows/*.yaml' '.github/actions/*/action.yml' '.github/actions/*/action.yaml')
+    done < <(git diff --name-only --diff-filter=ACMRTUXB "$BASE_COMMIT" -- '*.ipynb' '*.py' '.github/workflows/*.yml' '.github/workflows/*.yaml' '.github/actions/*/action.yml' '.github/actions/*/action.yaml')
   fi
 fi
 
