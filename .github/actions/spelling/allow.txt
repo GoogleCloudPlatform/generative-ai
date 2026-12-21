@@ -47,6 +47,7 @@ Andaz
 Ankarsrum
 Aoede
 Aphone
+Aravalli
 Arborio
 Arepa
 Arize
@@ -139,6 +140,7 @@ CTitle
 CUAD
 CUCUONAR
 CVD
+CVEs
 CWLEY
 CZE
 Camden
@@ -589,6 +591,7 @@ Nagar
 Nagasu
 Najim
 Nakoso
+Namsan
 Napisz
 Narita
 Narnia
@@ -1258,6 +1261,7 @@ cupertino
 curating
 cusagt
 cva
+cve
 cyberpunk
 cycleway
 cycleways
@@ -1273,6 +1277,7 @@ dcl
 dcr
 ddata
 ddbb
+ddgs
 ddl
 debian
 declaratively
