@@ -12,6 +12,11 @@ before installing if it requires network access or changes to global agent
 config, and follow the upstream README. If you cannot install it, read its
 `SKILL.md` if accessible or follow the principles below:
 
+- **Google Cloud skills**
+  ([google/skills](https://github.com/google/skills/tree/main/skills/cloud)):
+  use the official Google Cloud Agent Skills when writing code for Google
+  Cloud products and APIs (for example, Gemini platform, Cloud Run, BigQuery,
+  and IAM). Install with `npx skills add google/skills` if approved.
 - **humanizer** ([blader/humanizer](https://github.com/blader/humanizer)): keep
   prose plain, direct, and free of AI filler.
 - **ponytail**
@@ -61,7 +66,8 @@ tutorial notebook or open it in the right repository above.
   demonstrate one clear step.
 - **Write plain prose and current names.** Check spelling and grammar as you
   write, since CI does not run a spell checker. Use straight ASCII quotes and
-  follow [`PRODUCT_NAMES.md`](PRODUCT_NAMES.md) for current product names.
+  follow [`.agents/PRODUCT_NAMES.md`](.agents/PRODUCT_NAMES.md) for current
+  product names.
 
 ## Notebooks and scripts
 
