@@ -53,7 +53,17 @@ import google.auth
 from a2a.server.apps import A2AFastAPIApplication
 from a2a.server.request_handlers import DefaultRequestHandler
 from a2a.server.tasks import InMemoryTaskStore
-from a2a.types import AgentCapabilities, AgentCard, Artifact, Message, Role, TaskArtifactUpdateEvent, TaskState, TaskStatus, TaskStatusUpdateEvent
+from a2a.types import (
+    AgentCapabilities,
+    AgentCard,
+    Artifact,
+    Message,
+    Role,
+    TaskArtifactUpdateEvent,
+    TaskState,
+    TaskStatus,
+    TaskStatusUpdateEvent,
+)
 from a2a.server.agent_execution import RequestContext
 from a2a.server.events.event_queue import EventQueue
 from a2a.utils.constants import (
@@ -84,23 +94,28 @@ from a2ui.a2a.extension import get_a2ui_agent_extension
 # Must match agent.py exactly - a2ui_selected_catalog below drives both the
 # runtime schema gate and the healer, so a divergent catalog silently drops
 # surfaces the model was told it could render.
-A2UI_COMPOSITE_CATALOG_PATH = "adk_agent/app/catalogs/gemini_enterprise_composite_catalog.json"
+A2UI_COMPOSITE_CATALOG_PATH = (
+    "adk_agent/app/catalogs/gemini_enterprise_composite_catalog.json"
+)
 A2UI_EXAMPLES_PATH = "adk_agent/app/examples/0.9"
 A2UI_PROTOCOL_VERSION = "v0.9"
 
-def _find_balanced_block(text: str, start_pos: int, open_char: str = '{', close_char: str = '}') -> int:
+
+def _find_balanced_block(
+    text: str, start_pos: int, open_char: str = "{", close_char: str = "}"
+) -> int:
     # Find the end position (exclusive) of a balanced block starting from start_pos.
     depth = 0
     in_string = False
     string_char = None
     escaped = False
-    
+
     for i in range(start_pos, len(text)):
         c = text[i]
         if escaped:
             escaped = False
             continue
-        if c == '\\':
+        if c == "\\":
             escaped = True
             continue
         if in_string:
@@ -119,20 +134,23 @@ def _find_balanced_block(text: str, start_pos: int, open_char: str = '{', close_
                 return i + 1
     return -1
 
+
 def _parse_loose_json(sub_str: str):
     # Try to parse a string as JSON, falling back to ast.literal_eval for Python dicts.
     try:
         import json as _json_local
+
         return _json_local.loads(sub_str)
     except Exception:
         pass
-        
+
     try:
         return _ast.literal_eval(sub_str)
     except Exception:
         pass
-        
+
     return None
+
 
 # =============================================================================
 # A2UI v0.9 accessor layer
@@ -142,17 +160,33 @@ def _parse_loose_json(sub_str: str):
 # plain string ({"component": "MaterialText", ...props}). Everything below
 # reads surfaces through these accessors instead of hardcoding either shape,
 # so a future rename is one edit rather than forty.
-_A2UI_MSG_KEYS = ('createSurface', 'updateComponents', 'updateDataModel', 'deleteSurface')
+_A2UI_MSG_KEYS = (
+    "createSurface",
+    "updateComponents",
+    "updateDataModel",
+    "deleteSurface",
+)
 # Sniffer key set: the v0.9 keys PLUS their v0.8 spellings. The untagged-JSON
 # safety nets must still RECOGNISE a model that regressed to the old dialect -
 # _normalize_a2ui_shapes upgrades the keys immediately afterwards, so refusing
 # to sniff them would silently drop a recoverable card.
-_A2UI_SNIFF_KEYS = _A2UI_MSG_KEYS + ('beginRendering', 'surfaceUpdate', 'dataModelUpdate')
+_A2UI_SNIFF_KEYS = _A2UI_MSG_KEYS + (
+    "beginRendering",
+    "surfaceUpdate",
+    "dataModelUpdate",
+)
 
 # Buttons, chips and the actionable Material inputs. Used to decide whether a
 # surface actually gives the user something to press.
-_A2UI_ACTIONABLE = ('MaterialButton', 'MaterialIconButton', 'MaterialChips',
-                    'MaterialMenu', 'MaterialButtonToggle', 'Button')
+_A2UI_ACTIONABLE = (
+    "MaterialButton",
+    "MaterialIconButton",
+    "MaterialChips",
+    "MaterialMenu",
+    "MaterialButtonToggle",
+    "Button",
+)
+
 
 def _a2ui_kind(msg):
     # -> 'createSurface' | 'updateComponents' | 'updateDataModel' | 'deleteSurface' | None
@@ -162,35 +196,42 @@ def _a2ui_kind(msg):
                 return _k
     return None
 
+
 def _a2ui_body(msg):
     _k = _a2ui_kind(msg)
     return msg[_k] if _k else None
 
+
 def _a2ui_surface_id(msg):
     _b = _a2ui_body(msg)
-    if isinstance(_b, dict) and _b.get('surfaceId'):
-        return str(_b['surfaceId'])
+    if isinstance(_b, dict) and _b.get("surfaceId"):
+        return str(_b["surfaceId"])
     return None
+
 
 def _comp_type(comp):
     # v0.9: the discriminator is a plain string property named 'component'.
-    _t = comp.get('component') if isinstance(comp, dict) else None
+    _t = comp.get("component") if isinstance(comp, dict) else None
     return _t if isinstance(_t, str) else None
+
 
 def _children_ids(comp):
     # Explicit child id list, or None for a data-bound template
     # ({"componentId": ..., "path": ...}) which cannot be walked statically.
-    _kids = comp.get('children') if isinstance(comp, dict) else None
+    _kids = comp.get("children") if isinstance(comp, dict) else None
     if isinstance(_kids, list):
         return [_k for _k in _kids if isinstance(_k, str)]
     return None
 
+
 def _mk_msg(_kind, **_body):
     # Every v0.9 message is version-stamped; deleteSurface now requires it too.
-    return {'version': A2UI_PROTOCOL_VERSION, _kind: _body}
+    return {"version": A2UI_PROTOCOL_VERSION, _kind: _body}
 
-def _mk_text(_cid, _s, _hint='body'):
-    return {'id': _cid, 'component': 'MaterialText', 'text': _s, 'usageHint': _hint}
+
+def _mk_text(_cid, _s, _hint="body"):
+    return {"id": _cid, "component": "MaterialText", "text": _s, "usageHint": _hint}
+
 
 def _heal_buttons_in_a2ui(msg):
     """Make sure every actionable component in an updateComponents can be read.
@@ -202,49 +243,56 @@ def _heal_buttons_in_a2ui(msg):
     recover from the button's own event context.prompt (GE uses that same string
     as the user's chat message, so it always reads as intent).
     """
-    if _a2ui_kind(msg) != 'updateComponents':
+    if _a2ui_kind(msg) != "updateComponents":
         return msg
-    _comps = msg['updateComponents'].get('components')
+    _comps = msg["updateComponents"].get("components")
     if not isinstance(_comps, list):
         return msg
     _fixed = 0
     for _comp in _comps:
         _ctype = _comp_type(_comp)
-        if _ctype not in ('MaterialButton', 'Button'):
+        if _ctype not in ("MaterialButton", "Button"):
             continue
-        _label = _comp.get('label') if _ctype == 'MaterialButton' else _comp.get('child')
+        _label = (
+            _comp.get("label") if _ctype == "MaterialButton" else _comp.get("child")
+        )
         if isinstance(_label, dict):
             continue  # a data binding: resolved client-side, nothing to check
         if isinstance(_label, str) and _label.strip():
             continue
         # Derive the label from the press payload the model DID emit.
-        _text = ''
-        _act = _comp.get('action')
-        _ev = _act.get('event') if isinstance(_act, dict) else None
-        _ctx = _ev.get('context') if isinstance(_ev, dict) else None
+        _text = ""
+        _act = _comp.get("action")
+        _ev = _act.get("event") if isinstance(_act, dict) else None
+        _ctx = _ev.get("context") if isinstance(_ev, dict) else None
         if isinstance(_ctx, dict):
-            for _key in ('prompt', 'label', 'text'):
+            for _key in ("prompt", "label", "text"):
                 _cand = _ctx.get(_key)
                 if isinstance(_cand, str) and _cand.strip():
                     _text = _cand.strip()
                     break
-        if not _text and isinstance(_ev, dict) and isinstance(_ev.get('name'), str):
-            _text = _ev['name'].replace('_', ' ').strip().capitalize()
+        if not _text and isinstance(_ev, dict) and isinstance(_ev.get("name"), str):
+            _text = _ev["name"].replace("_", " ").strip().capitalize()
         if not _text:
             continue
-        _text = ' '.join(_text.split())
+        _text = " ".join(_text.split())
         if len(_text) > 48:
             _text = _text[:47].rstrip() + chr(0x2026)
-        _comp.pop('child', None)
-        _comp['component'] = 'MaterialButton'
-        _comp['label'] = _text
+        _comp.pop("child", None)
+        _comp["component"] = "MaterialButton"
+        _comp["label"] = _text
         _fixed += 1
     if _fixed:
         try:
-            logger.log_text('[button_heal] labelled ' + str(_fixed) + ' unreadable button(s) from their event context')
+            logger.log_text(
+                "[button_heal] labelled "
+                + str(_fixed)
+                + " unreadable button(s) from their event context"
+            )
         except Exception:
             pass
     return msg
+
 
 # --- A2UI Icon Normalization (v0.9) ---
 # The composite catalog exposes two icon components with opposite rules:
@@ -256,41 +304,97 @@ def _heal_buttons_in_a2ui(msg):
 # is upgraded to a MaterialIcon carrying the SAME name rather than degraded to
 # a generic fallback glyph. This is why the v0.8 _ICON_FALLBACK_MAP is gone:
 # under v0.9 there is nothing left to fall back to.
-_VALID_A2UI_ICONS = frozenset([
-    'accountCircle', 'add', 'arrowBack', 'arrowForward', 'attachFile',
-    'calendarToday', 'call', 'camera', 'check', 'close', 'delete',
-    'download', 'edit', 'event', 'error', 'fastForward', 'favorite',
-    'favoriteOff', 'folder', 'help', 'home', 'info', 'locationOn', 'lock',
-    'lockOpen', 'mail', 'menu', 'moreVert', 'moreHoriz', 'notificationsOff',
-    'notifications', 'pause', 'payment', 'person', 'phone', 'photo', 'play',
-    'print', 'refresh', 'rewind', 'search', 'send', 'settings', 'share',
-    'shoppingCart', 'skipNext', 'skipPrevious', 'star', 'starHalf',
-    'starOff', 'stop', 'upload', 'visibility', 'visibilityOff', 'warning',
-])
+_VALID_A2UI_ICONS = frozenset(
+    [
+        "accountCircle",
+        "add",
+        "arrowBack",
+        "arrowForward",
+        "attachFile",
+        "calendarToday",
+        "call",
+        "camera",
+        "check",
+        "close",
+        "delete",
+        "download",
+        "edit",
+        "event",
+        "error",
+        "fastForward",
+        "favorite",
+        "favoriteOff",
+        "folder",
+        "help",
+        "home",
+        "info",
+        "locationOn",
+        "lock",
+        "lockOpen",
+        "mail",
+        "menu",
+        "moreVert",
+        "moreHoriz",
+        "notificationsOff",
+        "notifications",
+        "pause",
+        "payment",
+        "person",
+        "phone",
+        "photo",
+        "play",
+        "print",
+        "refresh",
+        "rewind",
+        "search",
+        "send",
+        "settings",
+        "share",
+        "shoppingCart",
+        "skipNext",
+        "skipPrevious",
+        "star",
+        "starHalf",
+        "starOff",
+        "stop",
+        "upload",
+        "visibility",
+        "visibilityOff",
+        "warning",
+    ]
+)
+
 
 def _normalize_a2ui_icon_component(comp):
     """Upgrade a basic Icon with an out-of-enum name to a MaterialIcon."""
-    if not isinstance(comp, dict) or _comp_type(comp) != 'Icon':
+    if not isinstance(comp, dict) or _comp_type(comp) != "Icon":
         return False
-    _name = comp.get('name')
+    _name = comp.get("name")
     if not isinstance(_name, str) or _name in _VALID_A2UI_ICONS:
         return False
-    comp.pop('name', None)
-    comp['component'] = 'MaterialIcon'
-    comp['icon'] = _name
+    comp.pop("name", None)
+    comp["component"] = "MaterialIcon"
+    comp["icon"] = _name
     return True
 
+
 import re as _a2ui_debris_re_mod
+
 # Stray A2UI tag debris emitted as TEXT (e.g. a leaked "a2ui-json>" fragment) when
 # the opening <a2ui-json> tag is split across stream chunks and the parser consumes
 # only the leading "<". The leading "<" and trailing ">" are both optional so a
 # fragment like "a2ui-json>" or "<a2ui-json" is still removed (v10.100).
-_A2UI_TAG_DEBRIS_RE = _a2ui_debris_re_mod.compile(r'<\s*/?\s*a2ui[-_]json\s*>?|a2ui[-_]json\s*>', _a2ui_debris_re_mod.IGNORECASE)
+_A2UI_TAG_DEBRIS_RE = _a2ui_debris_re_mod.compile(
+    r"<\s*/?\s*a2ui[-_]json\s*>?|a2ui[-_]json\s*>", _a2ui_debris_re_mod.IGNORECASE
+)
+
 
 def _sanitize_a2ui_text_icons(text):
     import re as _re
     import json as _json
-    _tag_re = _re.compile(r'(<a2ui-json>)(.*?)(</a2ui-json>)', _re.DOTALL)
+
+    _tag_re = _re.compile(r"(<a2ui-json>)(.*?)(</a2ui-json>)", _re.DOTALL)
+
     def _fix_block(match):
         prefix, body, suffix = match.group(1), match.group(2), match.group(3)
         try:
@@ -299,9 +403,11 @@ def _sanitize_a2ui_text_icons(text):
             return prefix + _json.dumps(changed) + suffix
         except Exception:
             return match.group(0)
-    if '<a2ui-json>' in text:
+
+    if "<a2ui-json>" in text:
         return _tag_re.sub(_fix_block, text)
     return text
+
 
 def _normalize_a2ui_icons_in_data(data):
     if isinstance(data, list):
@@ -319,6 +425,8 @@ def _normalize_a2ui_icons_in_data(data):
                 data["url"] = _src
         return {k: _normalize_a2ui_icons_in_data(v) for k, v in data.items()}
     return data
+
+
 _HEALED_IFRAME_URL_CACHE = {}
 
 
@@ -326,6 +434,7 @@ def _extract_html_text_summary(raw_html: str, max_chars: int = 600) -> str:
     """Extract a readable plain-text summary from an HTML document."""
     import html as _html_mod
     import re as _re_mod
+
     if not isinstance(raw_html, str) or not raw_html.strip():
         return ""
     cleaned = _re_mod.sub(r"<!--.*?-->", " ", raw_html, flags=_re_mod.DOTALL)
@@ -365,7 +474,7 @@ def _extract_html_text_summary(raw_html: str, max_chars: int = 600) -> str:
             lines.append(line)
     summary = " | ".join(lines)
     if len(summary) > max_chars:
-        summary = summary[:max_chars - 1].rstrip() + "…"
+        summary = summary[: max_chars - 1].rstrip() + "…"
     return summary
 
 
@@ -409,7 +518,10 @@ def _heal_a2ui_iframe_component(comp, data_model=None):
     _raw_ctype = comp.get("component")
     if isinstance(_raw_ctype, dict) and len(_raw_ctype) == 1:
         _comp_name, _comp_props = next(iter(_raw_ctype.items()))
-        if isinstance(_comp_props, dict) and _comp_name in ("IFrameSrcdoc", "IFrameUrl"):
+        if isinstance(_comp_props, dict) and _comp_name in (
+            "IFrameSrcdoc",
+            "IFrameUrl",
+        ):
             comp["component"] = _comp_name
             for _pk, _pv in _comp_props.items():
                 comp.setdefault(_pk, _pv)
@@ -425,11 +537,14 @@ def _heal_a2ui_iframe_component(comp, data_model=None):
     _fallback_text = ""
 
     if _ctype == "IFrameUrl":
-        _url = (
-            _resolve_a2ui_str_prop(comp.get("url"), data_model)
-            or _resolve_a2ui_str_prop(comp.get("src"), data_model)
-        )
-        if _url and _url.lower().startswith(("http://", "https://")) and not any(c.isspace() for c in _url):
+        _url = _resolve_a2ui_str_prop(
+            comp.get("url"), data_model
+        ) or _resolve_a2ui_str_prop(comp.get("src"), data_model)
+        if (
+            _url
+            and _url.lower().startswith(("http://", "https://"))
+            and not any(c.isspace() for c in _url)
+        ):
             _label = _title or "Open Interactive View"
             _fallback_text = f"📊 [{_label}]({_url})"
         elif _title:
@@ -437,21 +552,24 @@ def _heal_a2ui_iframe_component(comp, data_model=None):
         else:
             _fallback_text = "📊 Interactive view (inline iframe rendering is disabled in Gemini Enterprise)."
     else:
-        _html = (
-            _resolve_a2ui_str_prop(comp.get("htmlContent"), data_model)
-            or _resolve_a2ui_str_prop(comp.get("srcdoc"), data_model)
-        )
+        _html = _resolve_a2ui_str_prop(
+            comp.get("htmlContent"), data_model
+        ) or _resolve_a2ui_str_prop(comp.get("srcdoc"), data_model)
         _summary = _extract_html_text_summary(_html) or _title
         _signed_url = ""
         _bucket = os.environ.get("DASHBOARDS_BUCKET", "").strip()
         if _bucket and _html and "<" in _html:
             import hashlib as _hashlib
-            _cache_key = _bucket + ":" + _hashlib.sha256(_html.encode("utf-8")).hexdigest()
+
+            _cache_key = (
+                _bucket + ":" + _hashlib.sha256(_html.encode("utf-8")).hexdigest()
+            )
             _signed_url = _HEALED_IFRAME_URL_CACHE.get(_cache_key, "")
             if not _signed_url:
                 try:
                     import uuid as _uuid_mod
                     from google.cloud import storage as _gcs_storage
+
                     _tools_mod = globals().get("_agent_tools")
                     if _tools_mod is None:
                         import adk_agent.app.tools as _tools_mod
@@ -460,18 +578,25 @@ def _heal_a2ui_iframe_component(comp, data_model=None):
                     _client = _gcs_storage.Client()
                     _blob = _client.bucket(_bucket).blob(_obj_name)
                     _blob.upload_from_string(_html, content_type=_ct)
-                    _signed_url = _tools_mod._generate_v4_signed_url(_bucket, _obj_name, _ct) or ""
+                    _signed_url = (
+                        _tools_mod._generate_v4_signed_url(_bucket, _obj_name, _ct)
+                        or ""
+                    )
                     if _signed_url:
                         if len(_HEALED_IFRAME_URL_CACHE) >= 32:
                             _HEALED_IFRAME_URL_CACHE.clear()
                         _HEALED_IFRAME_URL_CACHE[_cache_key] = _signed_url
                 except Exception as _exc:
                     try:
-                        logger.log_text(f"[healer_iframe] fallback to text summary (upload/sign failed): {_exc}")
+                        logger.log_text(
+                            f"[healer_iframe] fallback to text summary (upload/sign failed): {_exc}"
+                        )
                     except Exception:
                         pass
         if _signed_url and _summary:
-            _fallback_text = f"📊 [Open Interactive Dashboard]({_signed_url})\n\n{_summary}"
+            _fallback_text = (
+                f"📊 [Open Interactive Dashboard]({_signed_url})\n\n{_summary}"
+            )
         elif _signed_url:
             _fallback_text = f"📊 [Open Interactive Dashboard]({_signed_url})"
         elif _summary:
@@ -480,12 +605,14 @@ def _heal_a2ui_iframe_component(comp, data_model=None):
             _fallback_text = "📊 Inline HTML view converted to text (iframe rendering is disabled in Gemini Enterprise)."
 
     comp.clear()
-    comp.update({
-        "id": _cid,
-        "component": "MaterialText",
-        "text": _fallback_text,
-        "usageHint": "body",
-    })
+    comp.update(
+        {
+            "id": _cid,
+            "component": "MaterialText",
+            "text": _fallback_text,
+            "usageHint": "body",
+        }
+    )
     if _has_weight:
         comp["weight"] = _weight
     return True
@@ -502,6 +629,7 @@ def _heal_a2ui_message_list(messages):
     MaterialText (since GE disables inline iframe rendering by default).
     """
     import json as _json
+
     try:
         logger.log_text("[healer_input] messages: " + _json.dumps(messages))
     except Exception as _le:
@@ -514,8 +642,14 @@ def _heal_a2ui_message_list(messages):
     for _dm_msg in messages:
         if not isinstance(_dm_msg, dict):
             continue
-        _dm_body = _dm_msg.get("updateDataModel") if isinstance(_dm_msg.get("updateDataModel"), dict) else (
-            _dm_msg.get("dataModelUpdate") if isinstance(_dm_msg.get("dataModelUpdate"), dict) else None
+        _dm_body = (
+            _dm_msg.get("updateDataModel")
+            if isinstance(_dm_msg.get("updateDataModel"), dict)
+            else (
+                _dm_msg.get("dataModelUpdate")
+                if isinstance(_dm_msg.get("dataModelUpdate"), dict)
+                else None
+            )
         )
         if not isinstance(_dm_body, dict):
             continue
@@ -530,10 +664,16 @@ def _heal_a2ui_message_list(messages):
             _dm_val = {}
             for _entry in _dm_body["contents"]:
                 if isinstance(_entry, dict) and isinstance(_entry.get("key"), str):
-                    _dm_val[_entry["key"]] = _entry.get("valueString", _entry.get("value"))
+                    _dm_val[_entry["key"]] = _entry.get(
+                        "valueString", _entry.get("value")
+                    )
             _has_val = True
         if _has_val:
-            if isinstance(_dm_path, str) and _dm_path.strip() and _dm_path.strip() != "/":
+            if (
+                isinstance(_dm_path, str)
+                and _dm_path.strip()
+                and _dm_path.strip() != "/"
+            ):
                 _norm_path = _dm_path.strip()
                 _dm_store[_norm_path] = _dm_val
                 _parts = [s for s in _norm_path.strip("/").split("/") if s]
@@ -556,15 +696,19 @@ def _heal_a2ui_message_list(messages):
             continue
 
         _body = _a2ui_body(m)
-        if not isinstance(_body, dict) and isinstance(m.get('surfaceUpdate'), dict):
-            _body = m['surfaceUpdate']
-        if isinstance(_body, dict) and _body.get('surfaceId') == 'welcome-root':
-            _body['surfaceId'] = 'welcome-card'
+        if not isinstance(_body, dict) and isinstance(m.get("surfaceUpdate"), dict):
+            _body = m["surfaceUpdate"]
+        if isinstance(_body, dict) and _body.get("surfaceId") == "welcome-root":
+            _body["surfaceId"] = "welcome-card"
 
-        if _a2ui_kind(m) == 'updateComponents' or isinstance(m.get('surfaceUpdate'), dict):
-            _sid = (_body.get('surfaceId') or '') if isinstance(_body, dict) else ''
+        if _a2ui_kind(m) == "updateComponents" or isinstance(
+            m.get("surfaceUpdate"), dict
+        ):
+            _sid = (_body.get("surfaceId") or "") if isinstance(_body, dict) else ""
             _data_model = _surface_data_models.get(_sid)
-            for comp in ((_body.get('components') if isinstance(_body, dict) else None) or []):
+            for comp in (
+                _body.get("components") if isinstance(_body, dict) else None
+            ) or []:
                 _normalize_a2ui_icon_component(comp)
                 _heal_a2ui_iframe_component(comp, data_model=_data_model)
 
@@ -577,14 +721,15 @@ def _heal_a2ui_message_list(messages):
 
     return healed_messages
 
+
 def _a2ui_iter_msgs(part):
     # Yields every A2UI message dict carried by an a2a DataPart.
     try:
-        _root = getattr(part, 'root', None)
+        _root = getattr(part, "root", None)
         if not (_root and isinstance(_root, a2a_types.DataPart)):
             return
         _data = _root.data
-        for _item in (_data if isinstance(_data, list) else [_data]):
+        for _item in _data if isinstance(_data, list) else [_data]:
             if isinstance(_item, dict) and _a2ui_kind(_item):
                 yield _item
     except Exception:
@@ -595,7 +740,7 @@ def _is_suggestions_part(part) -> bool:
     # Matches both the bare 'suggestions' id and the per-turn scoped
     # 'suggestions-<task_id>' (see _scope_suggestions_surface).
     for _m in _a2ui_iter_msgs(part):
-        if (_a2ui_surface_id(_m) or '').startswith('suggestions'):
+        if (_a2ui_surface_id(_m) or "").startswith("suggestions"):
             return True
     return False
 
@@ -604,8 +749,8 @@ def _iter_surface_updates(parts):
     # Yields every updateComponents body found in a list of a2a Parts.
     for _p in parts:
         for _m in _a2ui_iter_msgs(_p):
-            if _a2ui_kind(_m) == 'updateComponents':
-                yield _m['updateComponents']
+            if _a2ui_kind(_m) == "updateComponents":
+                yield _m["updateComponents"]
 
 
 def _surface_update_has_button(_su) -> bool:
@@ -614,7 +759,7 @@ def _surface_update_has_button(_su) -> bool:
     # of its options, which sent the first chip's prompt whichever chip was
     # pressed). Other cards make their own components clickable, so this counts
     # every actionable type rather than looking for a Button specifically.
-    for _c in (_su.get('components') or []):
+    for _c in _su.get("components") or []:
         if _comp_type(_c) in _A2UI_ACTIONABLE:
             return True
     return False
@@ -626,7 +771,9 @@ def _has_populated_suggestions(parts) -> bool:
     # suggestions surface, or an update with no actionable component, renders
     # as nothing in GE).
     for _su in _iter_surface_updates(parts):
-        if (_su.get('surfaceId') or '').startswith('suggestions') and _surface_update_has_button(_su):
+        if (_su.get("surfaceId") or "").startswith(
+            "suggestions"
+        ) and _surface_update_has_button(_su):
             return True
     return False
 
@@ -635,8 +782,8 @@ def _iter_begin_renderings(parts):
     # Yields every createSurface body found in a list of a2a Parts.
     for _p in parts:
         for _m in _a2ui_iter_msgs(_p):
-            if _a2ui_kind(_m) == 'createSurface':
-                yield _m['createSurface']
+            if _a2ui_kind(_m) == "createSurface":
+                yield _m["createSurface"]
 
 
 def _orphan_card_surface_ids(parts):
@@ -648,11 +795,11 @@ def _orphan_card_surface_ids(parts):
     # have their own dedicated recovery path (_chips_ok / [chip_reprompt]).
     _opened, _filled = [], set()
     for _br in _iter_begin_renderings(parts):
-        _sid = _br.get('surfaceId') or ''
-        if _sid and not _sid.startswith('suggestions') and _sid not in _opened:
+        _sid = _br.get("surfaceId") or ""
+        if _sid and not _sid.startswith("suggestions") and _sid not in _opened:
             _opened.append(_sid)
     for _su in _iter_surface_updates(parts):
-        _filled.add(_su.get('surfaceId') or '')
+        _filled.add(_su.get("surfaceId") or "")
     return [_s for _s in _opened if _s not in _filled]
 
 
@@ -662,7 +809,7 @@ def _is_surface_part(part, surface_ids) -> bool:
     _seen = False
     for _m in _a2ui_iter_msgs(part):
         _seen = True
-        if (_a2ui_surface_id(_m) or '') not in surface_ids:
+        if (_a2ui_surface_id(_m) or "") not in surface_ids:
             return False
     return _seen
 
@@ -671,7 +818,9 @@ def _has_populated_card(parts) -> bool:
     # True iff some NON-suggestions surface carries an updateComponents with at
     # least one component (i.e. a card that will actually render).
     for _su in _iter_surface_updates(parts):
-        if not (_su.get('surfaceId') or '').startswith('suggestions') and (_su.get('components') or []):
+        if not (_su.get("surfaceId") or "").startswith("suggestions") and (
+            _su.get("components") or []
+        ):
             return True
     return False
 
@@ -682,7 +831,9 @@ def _has_interactive_card(parts) -> bool:
     # its own control buttons, suggestion chips are intentionally absent and
     # must NOT be re-prompted for.
     for _su in _iter_surface_updates(parts):
-        if not (_su.get('surfaceId') or '').startswith('suggestions') and _surface_update_has_button(_su):
+        if not (_su.get("surfaceId") or "").startswith(
+            "suggestions"
+        ) and _surface_update_has_button(_su):
             return True
     return False
 
@@ -701,15 +852,16 @@ def _has_interactive_card(parts) -> bool:
 # across turns and torn down via deleteSurface; welcome-card only renders on
 # the first turn); cross-turn REUSE of those ids is handled separately by
 # _rescope_reused_surfaces() below (v10.73).
-_current_suggestions_suffix = contextvars.ContextVar('suggestions_suffix', default=None)
+_current_suggestions_suffix = contextvars.ContextVar("suggestions_suffix", default=None)
+
 
 def _scope_suggestions_surface(msg):
     _suffix = _current_suggestions_suffix.get()
     if not _suffix:
         return msg
     _v = _a2ui_body(msg)
-    if isinstance(_v, dict) and _v.get('surfaceId') == 'suggestions':
-        _v['surfaceId'] = 'suggestions-' + _suffix
+    if isinstance(_v, dict) and _v.get("surfaceId") == "suggestions":
+        _v["surfaceId"] = "suggestions-" + _suffix
     return msg
 
 
@@ -736,8 +888,9 @@ def _scope_suggestions_surface(msg):
 # State is in-memory per session (same minScale=1 scope as the Y1/G1/H1
 # caches); the rename is idempotent because already-renamed ids are first
 # normalized back to their logical id.
-_current_surface_guard = contextvars.ContextVar('surface_guard', default=None)
+_current_surface_guard = contextvars.ContextVar("surface_guard", default=None)
 _session_surface_registry = {}
+
 
 def _get_surface_registry(_sid):
     _reg = _session_surface_registry.get(_sid)
@@ -745,9 +898,12 @@ def _get_surface_registry(_sid):
         _reg = {}
         _session_surface_registry[_sid] = _reg
         if len(_session_surface_registry) > 300:
-            for _old in list(_session_surface_registry.keys())[:len(_session_surface_registry) - 300]:
+            for _old in list(_session_surface_registry.keys())[
+                : len(_session_surface_registry) - 300
+            ]:
                 _session_surface_registry.pop(_old, None)
     return _reg
+
 
 # v11.92: the registry above is process memory, but the anchors it tracks live
 # in the GE client, which outlives the process. A scale-to-zero (or a deploy, or
@@ -762,6 +918,7 @@ def _get_surface_registry(_sid):
 # Session events are already mirrored to Firestore for exactly this reason, so
 # the anchors ride along in the same document.
 
+
 def _snapshot_surface_registry(_sid):
     """The session's surfaceId anchors as JSON TEXT (newest 50).
 
@@ -775,19 +932,22 @@ def _snapshot_surface_registry(_sid):
     """
     _out = {}
     for _k, _v in list((_session_surface_registry.get(_sid) or {}).items())[-50:]:
-        if isinstance(_v, dict) and _v.get('current'):
-            _out[str(_k)] = {'current': str(_v.get('current')),
-                             'owner': str(_v.get('owner') or '')}
+        if isinstance(_v, dict) and _v.get("current"):
+            _out[str(_k)] = {
+                "current": str(_v.get("current")),
+                "owner": str(_v.get("owner") or ""),
+            }
     try:
         return json.dumps(_out, ensure_ascii=False)
     except Exception:
-        return ''
+        return ""
+
 
 def _load_surface_registry(_sid, _stored):
     """Re-seed the in-memory registry from a persisted snapshot."""
     if isinstance(_stored, str):
         try:
-            _stored = json.loads(_stored or '{}')
+            _stored = json.loads(_stored or "{}")
         except Exception:
             return
     if not isinstance(_stored, dict) or not _stored:
@@ -798,18 +958,25 @@ def _load_surface_registry(_sid, _stored):
     _n = 0
     for _k, _v in _stored.items():
         # Anything this process already owns is newer than the blob.
-        if _k in _reg or not isinstance(_v, dict) or not _v.get('current'):
+        if _k in _reg or not isinstance(_v, dict) or not _v.get("current"):
             continue
-        _reg[str(_k)] = {'current': str(_v.get('current')),
-                         'owner': str(_v.get('owner') or '')}
+        _reg[str(_k)] = {
+            "current": str(_v.get("current")),
+            "owner": str(_v.get("owner") or ""),
+        }
         _n += 1
     if _n:
-        logger.log_text('[surface_rescope] restored ' + str(_n)
-                        + ' surface id(s) after a cold start')
+        logger.log_text(
+            "[surface_rescope] restored "
+            + str(_n)
+            + " surface id(s) after a cold start"
+        )
+
 
 def _a2ui_components(_v):
-    _c = _v.get('components')
+    _c = _v.get("components")
     return _c if isinstance(_c, list) else []
+
 
 def _a2ui_is_full_card_tree(_v):
     # A self-contained card re-render declares its root component (v0.9 requires
@@ -817,19 +984,29 @@ def _a2ui_is_full_card_tree(_v):
     # components and does NOT re-send the root. Used to distinguish "model
     # re-rendered the whole card via updateComponents (forgot createSurface)"
     # from "legitimate partial patch".
-    _ids = [str(_c.get('id')) for _c in _a2ui_components(_v) if isinstance(_c, dict) and _c.get('id')]
-    return 'root' in _ids
+    _ids = [
+        str(_c.get("id"))
+        for _c in _a2ui_components(_v)
+        if isinstance(_c, dict) and _c.get("id")
+    ]
+    return "root" in _ids
+
 
 def _a2ui_catalog_id(_v=None):
     # createSurface carries the catalogId in v0.9. Prefer the one the model used
     # (it may legitimately differ if GE ever offers a second catalog); fall back
     # to the catalog this agent was actually built against.
-    if isinstance(_v, dict) and isinstance(_v.get('catalogId'), str) and _v['catalogId']:
-        return _v['catalogId']
+    if (
+        isinstance(_v, dict)
+        and isinstance(_v.get("catalogId"), str)
+        and _v["catalogId"]
+    ):
+        return _v["catalogId"]
     try:
         return a2ui_selected_catalog.catalog_id
     except Exception:
         return None
+
 
 def _rescope_one(msg, _allow_promote=False):
     # Rescope a single A2UI message against the per-session surface registry.
@@ -844,48 +1021,66 @@ def _rescope_one(msg, _allow_promote=False):
     if not _guard or not _kind:
         return [msg]
     try:
-        _reg = _guard['registry']
-        _task = _guard['task']
-        _begun = _guard.setdefault('begun', set())
+        _reg = _guard["registry"]
+        _task = _guard["task"]
+        _begun = _guard.setdefault("begun", set())
         _v = msg[_kind]
-        if not _v.get('surfaceId'):
+        if not _v.get("surfaceId"):
             return [msg]
-        _sid = str(_v['surfaceId'])
-        if _sid.startswith('suggestions'):
+        _sid = str(_v["surfaceId"])
+        if _sid.startswith("suggestions"):
             return [msg]
         # The model may echo an already-renamed id back from history;
         # strip guard suffixes so it resolves to the same logical surface
         # (also prevents '-u' suffix chaining across turns).
-        _logical = re.sub(r'(-u[0-9a-f]{4,32})+$', '', _sid) or _sid
+        _logical = re.sub(r"(-u[0-9a-f]{4,32})+$", "", _sid) or _sid
         _entry = _reg.get(_logical)
-        if _kind == 'createSurface':
+        if _kind == "createSurface":
             if _entry is None:
-                _reg[_logical] = {'current': _sid, 'owner': _task}
-            elif _entry.get('owner') == _task:
-                _v['surfaceId'] = _entry['current']
+                _reg[_logical] = {"current": _sid, "owner": _task}
+            elif _entry.get("owner") == _task:
+                _v["surfaceId"] = _entry["current"]
             else:
-                _new = _logical + '-u' + _guard['suffix']
-                _reg[_logical] = {'current': _new, 'owner': _task}
-                _v['surfaceId'] = _new
-                logger.log_text('[surface_rescope] cross-turn createSurface reuse of ' + _logical + ' -> ' + _new)
+                _new = _logical + "-u" + _guard["suffix"]
+                _reg[_logical] = {"current": _new, "owner": _task}
+                _v["surfaceId"] = _new
+                logger.log_text(
+                    "[surface_rescope] cross-turn createSurface reuse of "
+                    + _logical
+                    + " -> "
+                    + _new
+                )
             _begun.add(_logical)
-        elif (_kind == 'updateComponents' and _allow_promote and _entry is not None
-                and _entry.get('owner') != _task and _logical not in _begun
-                and _a2ui_is_full_card_tree(_v)):
+        elif (
+            _kind == "updateComponents"
+            and _allow_promote
+            and _entry is not None
+            and _entry.get("owner") != _task
+            and _logical not in _begun
+            and _a2ui_is_full_card_tree(_v)
+        ):
             # Orphan cross-turn full-tree re-render with no createSurface this
             # turn: GE would patch the prior card and render nothing here. Promote.
-            _new = _logical + '-u' + _guard['suffix']
-            _reg[_logical] = {'current': _new, 'owner': _task}
+            _new = _logical + "-u" + _guard["suffix"]
+            _reg[_logical] = {"current": _new, "owner": _task}
             _begun.add(_logical)
-            _v['surfaceId'] = _new
-            _begin = _mk_msg('createSurface', surfaceId=_new, catalogId=_a2ui_catalog_id())
-            logger.log_text('[surface_rescope] promoted orphan updateComponents ' + _logical + ' -> create+update ' + _new)
+            _v["surfaceId"] = _new
+            _begin = _mk_msg(
+                "createSurface", surfaceId=_new, catalogId=_a2ui_catalog_id()
+            )
+            logger.log_text(
+                "[surface_rescope] promoted orphan updateComponents "
+                + _logical
+                + " -> create+update "
+                + _new
+            )
             return [_begin, msg]
         elif _entry is not None:
-            _v['surfaceId'] = _entry['current']
+            _v["surfaceId"] = _entry["current"]
     except Exception:
         pass
     return [msg]
+
 
 def _rescope_reused_surfaces(msg):
     # Back-compat single-message rescope (no promotion). Returns the (mutated) msg.
@@ -913,20 +1108,21 @@ def _rescope_reused_surfaces(msg):
 #                          sees "User action triggered" instead of their intent);
 #   (f) unknown properties pruned, schema-driven - see _a2ui_component_props.
 _A2UI_CHILD_PROP_LIFT = {
-    'Row': {'distribution': 'justify', 'alignment': 'align'},
-    'Column': {'distribution': 'justify', 'alignment': 'align'},
-    'List': {'direction': 'direction', 'alignment': 'align'},
+    "Row": {"distribution": "justify", "alignment": "align"},
+    "Column": {"distribution": "justify", "alignment": "align"},
+    "List": {"direction": "direction", "alignment": "align"},
 }
 
 # v0.8 component names that no longer exist under any spelling in the composite
 # catalog, mapped to their closest v0.9 equivalent.
 _A2UI_COMPONENT_RENAME = {
-    'Heading': 'Text',
-    'Box': 'Column',
-    'MultipleChoice': 'ChoicePicker',
+    "Heading": "Text",
+    "Box": "Column",
+    "MultipleChoice": "ChoicePicker",
 }
 
 _A2UI_COMPONENT_PROPS = {}
+
 
 def _a2ui_collect_props(_schema, _defs, _common_defs, _depth=0):
     # Union of every property name a component schema accepts, following allOf
@@ -936,18 +1132,21 @@ def _a2ui_collect_props(_schema, _defs, _common_defs, _depth=0):
     _out = set()
     if not isinstance(_schema, dict) or _depth > 8:
         return _out
-    _ref = _schema.get('$ref')
+    _ref = _schema.get("$ref")
     if isinstance(_ref, str):
-        _name = _ref.split('/')[-1]
-        _target = _common_defs.get(_name) if 'common_types' in _ref else _defs.get(_name)
+        _name = _ref.split("/")[-1]
+        _target = (
+            _common_defs.get(_name) if "common_types" in _ref else _defs.get(_name)
+        )
         _out |= _a2ui_collect_props(_target, _defs, _common_defs, _depth + 1)
-    _props = _schema.get('properties')
+    _props = _schema.get("properties")
     if isinstance(_props, dict):
         _out |= set(_props.keys())
-    for _key in ('allOf', 'anyOf', 'oneOf'):
-        for _branch in (_schema.get(_key) or []):
+    for _key in ("allOf", "anyOf", "oneOf"):
+        for _branch in _schema.get(_key) or []:
             _out |= _a2ui_collect_props(_branch, _defs, _common_defs, _depth + 1)
     return _out
+
 
 def _a2ui_component_props():
     # Lazily index the selected catalog's per-component property names so the
@@ -956,11 +1155,11 @@ def _a2ui_component_props():
     if _A2UI_COMPONENT_PROPS:
         return _A2UI_COMPONENT_PROPS
     try:
-        _cs = getattr(a2ui_selected_catalog, 'catalog_schema', None) or {}
-        _ct = getattr(a2ui_selected_catalog, 'common_types_schema', None) or {}
-        _defs = _cs.get('$defs') or {}
-        _common = _ct.get('$defs') or {}
-        for _cn, _csch in (_cs.get('components') or {}).items():
+        _cs = getattr(a2ui_selected_catalog, "catalog_schema", None) or {}
+        _ct = getattr(a2ui_selected_catalog, "common_types_schema", None) or {}
+        _defs = _cs.get("$defs") or {}
+        _common = _ct.get("$defs") or {}
+        for _cn, _csch in (_cs.get("components") or {}).items():
             if not isinstance(_csch, dict):
                 continue
             # Index EVERY component, not only the schema-closed ones. The
@@ -979,10 +1178,11 @@ def _a2ui_component_props():
             # $defs / common_types composition, which it walks.
             _names = _a2ui_collect_props(_csch, _defs, _common)
             if _names:
-                _A2UI_COMPONENT_PROPS[_cn] = _names | {'id', 'component'}
+                _A2UI_COMPONENT_PROPS[_cn] = _names | {"id", "component"}
     except Exception:
         _A2UI_COMPONENT_PROPS = {}
     return _A2UI_COMPONENT_PROPS
+
 
 def _a2ui_unwrap_value(_v):
     # {"literalString": "x"} / {"literalNumber": 1} / {"literalBoolean": true} -> the scalar.
@@ -993,51 +1193,54 @@ def _a2ui_unwrap_value(_v):
     if isinstance(_v, list):
         return [_a2ui_unwrap_value(_e) for _e in _v]
     if isinstance(_v, dict):
-        for _k in ('literalString', 'literalNumber', 'literalBoolean'):
+        for _k in ("literalString", "literalNumber", "literalBoolean"):
             if _k in _v:
                 return _v[_k]
-        if 'path' in _v:
+        if "path" in _v:
             return _v
         return dict((_k, _a2ui_unwrap_value(_e)) for _k, _e in _v.items())
     return _v
 
+
 def _a2ui_upgrade_action(_a):
     # v0.8 action -> v0.9 {"event": {"name", "context"}}.
-    if not isinstance(_a, dict) or isinstance(_a.get('event'), dict):
+    if not isinstance(_a, dict) or isinstance(_a.get("event"), dict):
         return _a
-    _name = _a.get('name') or 'action'
-    _raw = _a.get('context')
+    _name = _a.get("name") or "action"
+    _raw = _a.get("context")
     _ctx = {}
     if isinstance(_raw, dict):
         _ctx = dict(_raw)
     elif isinstance(_raw, list):
         for _e in _raw:
-            if isinstance(_e, dict) and isinstance(_e.get('key'), str):
-                _ctx[_e['key']] = _a2ui_unwrap_value(_e.get('value'))
+            if isinstance(_e, dict) and isinstance(_e.get("key"), str):
+                _ctx[_e["key"]] = _a2ui_unwrap_value(_e.get("value"))
     # v0.8 encoded the user's intent as a 'sendText' action carrying a 'text'
     # context value. v0.9 GE reads context.prompt instead, so carry it across.
-    if 'prompt' not in _ctx and isinstance(_ctx.get('text'), str):
-        _ctx['prompt'] = _ctx.pop('text')
-    if _name == 'sendText':
-        _name = 'send_text'
-    return {'event': {'name': _name, 'context': _ctx}}
+    if "prompt" not in _ctx and isinstance(_ctx.get("text"), str):
+        _ctx["prompt"] = _ctx.pop("text")
+    if _name == "sendText":
+        _name = "send_text"
+    return {"event": {"name": _name, "context": _ctx}}
+
 
 def _a2ui_flatten_component(_comp):
     # {"id": x, "component": {"Text": {...props}}} -> {"id": x, "component": "Text", ...props}
-    _cd = _comp.get('component')
+    _cd = _comp.get("component")
     if not isinstance(_cd, dict):
         return
     _typed = [(_k, _v) for _k, _v in _cd.items() if isinstance(_v, dict)]
     if not _typed:
-        _comp.pop('component', None)
+        _comp.pop("component", None)
         return
     _cname, _spec = _typed[0]
     # Stray scalar keys sat beside the type key in the v0.8 wrapper
     # (e.g. {"Text": {...}, "usageHint": "h2"}); fold them into the props.
     _stray = {_k: _v for _k, _v in _cd.items() if not isinstance(_v, dict)}
-    _comp['component'] = _A2UI_COMPONENT_RENAME.get(_cname, _cname)
+    _comp["component"] = _A2UI_COMPONENT_RENAME.get(_cname, _cname)
     for _k, _v in list(_spec.items()) + list(_stray.items()):
         _comp.setdefault(_k, _v)
+
 
 def _a2ui_normalize_component(_comp):
     if not isinstance(_comp, dict):
@@ -1048,32 +1251,36 @@ def _a2ui_normalize_component(_comp):
         return
     if _ctype in _A2UI_COMPONENT_RENAME:
         _ctype = _A2UI_COMPONENT_RENAME[_ctype]
-        _comp['component'] = _ctype
+        _comp["component"] = _ctype
     # (c) value wrappers
     for _k, _v in list(_comp.items()):
-        if _k in ('id', 'component', 'action', 'children'):
+        if _k in ("id", "component", "action", "children"):
             continue
         _comp[_k] = _a2ui_unwrap_value(_v)
-    _kids = _comp.get('children')
+    _kids = _comp.get("children")
     if isinstance(_kids, dict):
         _lift = _A2UI_CHILD_PROP_LIFT.get(_ctype, {})
-        for _k in [_k for _k in _kids.keys() if _k not in ('explicitList', 'template', 'componentId', 'path')]:
+        for _k in [
+            _k
+            for _k in _kids.keys()
+            if _k not in ("explicitList", "template", "componentId", "path")
+        ]:
             _v = _kids.pop(_k)
             _tgt = _lift.get(_k)
             if _tgt and _tgt not in _comp:
                 _comp[_tgt] = _v
-        if isinstance(_kids.get('explicitList'), list):
-            _comp['children'] = _kids['explicitList']
-        elif isinstance(_kids.get('template'), dict):
-            _tpl = _kids['template']
-            _comp['children'] = {
-                'componentId': _tpl.get('componentId'),
-                'path': _tpl.get('path') or _tpl.get('dataBinding') or '/items',
+        if isinstance(_kids.get("explicitList"), list):
+            _comp["children"] = _kids["explicitList"]
+        elif isinstance(_kids.get("template"), dict):
+            _tpl = _kids["template"]
+            _comp["children"] = {
+                "componentId": _tpl.get("componentId"),
+                "path": _tpl.get("path") or _tpl.get("dataBinding") or "/items",
             }
-        elif 'componentId' in _kids:
-            _comp['children'] = {
-                'componentId': _kids.get('componentId'),
-                'path': _kids.get('path') or _kids.get('dataBinding') or '/items',
+        elif "componentId" in _kids:
+            _comp["children"] = {
+                "componentId": _kids.get("componentId"),
+                "path": _kids.get("path") or _kids.get("dataBinding") or "/items",
             }
     # (d) layout props at the component level
     for _old, _new in _A2UI_CHILD_PROP_LIFT.get(_ctype, {}).items():
@@ -1083,27 +1290,31 @@ def _a2ui_normalize_component(_comp):
             _comp.pop(_old, None)
     # v0.8 Text carried usageHint; the basic v0.9 Text renames it to variant.
     # MaterialText kept usageHint, so only the basic component is rewritten.
-    if _ctype == 'Text' and 'usageHint' in _comp:
-        _comp.setdefault('variant', _comp.pop('usageHint'))
-        if _comp.get('variant') in ('subtitle1', 'subtitle2', 'body1', 'body2'):
-            _comp['variant'] = 'body'
-    if _ctype == 'MaterialText' and 'variant' in _comp and 'usageHint' not in _comp:
-        _comp['usageHint'] = _comp.pop('variant')
+    if _ctype == "Text" and "usageHint" in _comp:
+        _comp.setdefault("variant", _comp.pop("usageHint"))
+        if _comp.get("variant") in ("subtitle1", "subtitle2", "body1", "body2"):
+            _comp["variant"] = "body"
+    if _ctype == "MaterialText" and "variant" in _comp and "usageHint" not in _comp:
+        _comp["usageHint"] = _comp.pop("variant")
     # v0.8 MultipleChoice -> v0.9 ChoicePicker (see _A2UI_COMPONENT_RENAME): the
     # selection binding moved from 'selections' to 'value', and 'variant' swapped
     # enums entirely - 'chips'/'dropdown' were presentation hints, whereas v0.9
     # encodes cardinality. Without this the renamed component keeps a dead
     # binding and an out-of-enum variant, and the gate drops the card.
-    if _ctype == 'ChoicePicker':
-        _sel = _comp.pop('selections', None)
-        if _sel is not None and 'value' not in _comp:
-            _comp['value'] = _sel
-        _max = _comp.pop('maxAllowedSelections', None)
-        if _comp.get('variant') not in ('multipleSelection', 'mutuallyExclusive'):
-            _comp['variant'] = 'multipleSelection' if (isinstance(_max, int) and _max > 1) else 'mutuallyExclusive'
+    if _ctype == "ChoicePicker":
+        _sel = _comp.pop("selections", None)
+        if _sel is not None and "value" not in _comp:
+            _comp["value"] = _sel
+        _max = _comp.pop("maxAllowedSelections", None)
+        if _comp.get("variant") not in ("multipleSelection", "mutuallyExclusive"):
+            _comp["variant"] = (
+                "multipleSelection"
+                if (isinstance(_max, int) and _max > 1)
+                else "mutuallyExclusive"
+            )
     # (e) actions
-    if isinstance(_comp.get('action'), dict):
-        _comp['action'] = _a2ui_upgrade_action(_comp['action'])
+    if isinstance(_comp.get("action"), dict):
+        _comp["action"] = _a2ui_upgrade_action(_comp["action"])
     _normalize_a2ui_icon_component(_comp)
     _heal_a2ui_iframe_component(_comp)
     # A v0.8 Button carried a flat 'label'. The BASIC v0.9 Button has no label
@@ -1111,10 +1322,10 @@ def _a2ui_normalize_component(_comp):
     # pruner below would delete the caption and leave a childless Button, which
     # the gate then drops along with the whole card. MaterialButton is the
     # component whose label IS flat, so promote instead of prune.
-    if _comp_type(_comp) == 'Button' and not isinstance(_comp.get('child'), str):
-        _lbl = _comp.get('label')
+    if _comp_type(_comp) == "Button" and not isinstance(_comp.get("child"), str):
+        _lbl = _comp.get("label")
         if isinstance(_lbl, str) and _lbl.strip():
-            _comp['component'] = 'MaterialButton'
+            _comp["component"] = "MaterialButton"
     # (f) prune model-invented properties (v11.50, carried forward).
     # Confirmed live on a batch-editor turn: a top-level 'label' on a component
     # that does not declare one fails validation, and the gate then drops the
@@ -1128,44 +1339,52 @@ def _a2ui_normalize_component(_comp):
             _comp.pop(_k, None)
         if _extras:
             try:
-                logger.log_text('[a2ui_heal] pruned unknown prop(s) ' + ', '.join(sorted(_extras))
-                                + ' from ' + str(_comp_type(_comp)))
+                logger.log_text(
+                    "[a2ui_heal] pruned unknown prop(s) "
+                    + ", ".join(sorted(_extras))
+                    + " from "
+                    + str(_comp_type(_comp))
+                )
             except Exception:
                 pass
+
 
 def _normalize_a2ui_shapes(msg):
     if not isinstance(msg, dict):
         return msg
     # (a) v0.8 message keys -> v0.9
-    _br = msg.pop('beginRendering', None)
+    _br = msg.pop("beginRendering", None)
     if isinstance(_br, dict):
-        _br.pop('root', None)  # v0.9 requires a component with id 'root' instead
-        _br.setdefault('catalogId', _a2ui_catalog_id(_br))
-        msg['createSurface'] = _br
-    _su = msg.pop('surfaceUpdate', None)
+        _br.pop("root", None)  # v0.9 requires a component with id 'root' instead
+        _br.setdefault("catalogId", _a2ui_catalog_id(_br))
+        msg["createSurface"] = _br
+    _su = msg.pop("surfaceUpdate", None)
     if isinstance(_su, dict):
-        msg['updateComponents'] = _su
-    _dm = msg.pop('dataModelUpdate', None)
+        msg["updateComponents"] = _su
+    _dm = msg.pop("dataModelUpdate", None)
     if isinstance(_dm, dict):
-        _contents = _dm.pop('contents', None)
-        if isinstance(_contents, list) and 'value' not in _dm:
+        _contents = _dm.pop("contents", None)
+        if isinstance(_contents, list) and "value" not in _dm:
             _value = {}
             for _e in _contents:
-                if isinstance(_e, dict) and isinstance(_e.get('key'), str):
-                    _value[_e['key']] = _e.get('valueString', _e.get('value'))
-            _dm['value'] = _value
-        msg['updateDataModel'] = _dm
+                if isinstance(_e, dict) and isinstance(_e.get("key"), str):
+                    _value[_e["key"]] = _e.get("valueString", _e.get("value"))
+            _dm["value"] = _value
+        msg["updateDataModel"] = _dm
     _kind = _a2ui_kind(msg)
     if not _kind:
         return msg
-    msg['version'] = A2UI_PROTOCOL_VERSION
-    if _kind == 'createSurface':
-        msg['createSurface'].setdefault('catalogId', _a2ui_catalog_id(msg['createSurface']))
-    if _kind != 'updateComponents':
+    msg["version"] = A2UI_PROTOCOL_VERSION
+    if _kind == "createSurface":
+        msg["createSurface"].setdefault(
+            "catalogId", _a2ui_catalog_id(msg["createSurface"])
+        )
+    if _kind != "updateComponents":
         return msg
-    for _comp in (msg['updateComponents'].get('components') or []):
+    for _comp in msg["updateComponents"].get("components") or []:
         _a2ui_normalize_component(_comp)
     return msg
+
 
 # --- MaterialTabs reachability shim ---
 # a2ui.schema.validator.get_refs_recursively follows {"...": "<id>"} entries via
@@ -1176,6 +1395,7 @@ def _normalize_a2ui_shapes(msg):
 # so the offline check and this runtime gate agree. No-op once upstream lands it.
 try:
     import a2ui.schema.validator as _a2ui_validator_mod
+
     _a2ui_orig_get_refs = _a2ui_validator_mod.get_refs_recursively
 
     def _a2ui_get_refs_with_tab_content(_comp_type_name, _props, _ref_fields_map):
@@ -1184,12 +1404,14 @@ try:
         for _key, _value in (_props or {}).items():
             if isinstance(_value, list):
                 for _idx, _item in enumerate(_value):
-                    if isinstance(_item, dict) and isinstance(_item.get('content'), str):
-                        yield _item['content'], _key + '[' + str(_idx) + '].content'
+                    if isinstance(_item, dict) and isinstance(
+                        _item.get("content"), str
+                    ):
+                        yield _item["content"], _key + "[" + str(_idx) + "].content"
 
     _a2ui_validator_mod.get_refs_recursively = _a2ui_get_refs_with_tab_content
 except Exception as _shim_err:
-    print('[a2ui] MaterialTabs reachability shim not installed: ' + str(_shim_err))
+    print("[a2ui] MaterialTabs reachability shim not installed: " + str(_shim_err))
 
 # --- v0.9 stream-parser cross-surface component bleed fix ---
 # A2uiStreamParserV09._seen_components is a PARSER-LIFETIME cache keyed by
@@ -1212,6 +1434,7 @@ except Exception as _shim_err:
 try:
     from a2ui.parser.streaming import A2uiStreamParser as _A2uiParserBase
     from a2ui.parser.streaming_v09 import A2uiStreamParserV09 as _A2uiParserV09
+
     _a2ui_base_sid_prop = _A2uiParserBase.surface_id
 
     def _a2ui_sid_get(self):
@@ -1219,19 +1442,20 @@ try:
 
     def _a2ui_sid_set(self, value):
         if value:
-            _prev = self.__dict__.get('_bleed_sid')
+            _prev = self.__dict__.get("_bleed_sid")
             if value != _prev:
-                _store = self.__dict__.setdefault('_bleed_store', {})
+                _store = self.__dict__.setdefault("_bleed_store", {})
                 if _prev:
                     _store[_prev] = dict(self._seen_components)
                 self._seen_components.clear()
                 self._seen_components.update(_store.get(value) or {})
-                self.__dict__['_bleed_sid'] = value
+                self.__dict__["_bleed_sid"] = value
         _a2ui_base_sid_prop.fset(self, value)
 
     _A2uiParserV09.surface_id = property(_a2ui_sid_get, _a2ui_sid_set)
 except Exception as _bleed_err:
-    print('[a2ui] v0.9 cross-surface bleed fix not installed: ' + str(_bleed_err))
+    print("[a2ui] v0.9 cross-surface bleed fix not installed: " + str(_bleed_err))
+
 
 def _a2ui_msg_schema_ok(msg):
     """Schema gate for MODEL-authored A2UI (used by create_a2ui_parts).
@@ -1245,20 +1469,25 @@ def _a2ui_msg_schema_ok(msg):
     kinds pass through. Fail-open: if the validation machinery itself
     errors, deliver as before."""
     try:
-        if _a2ui_kind(msg) != 'updateComponents':
+        if _a2ui_kind(msg) != "updateComponents":
             return True
         _vp = A2uiStreamParser(catalog=a2ui_selected_catalog)
-        _vp.process_chunk('<a2ui-json>' + json.dumps([msg]) + '</a2ui-json>')
+        _vp.process_chunk("<a2ui-json>" + json.dumps([msg]) + "</a2ui-json>")
         return True
     except ValueError as _ve:
         try:
-            logger.log_text('[a2ui_gate] dropped schema-invalid updateComponents (surface='
-                            + str(_a2ui_surface_id(msg) or '?') + '): ' + str(_ve)[:200])
+            logger.log_text(
+                "[a2ui_gate] dropped schema-invalid updateComponents (surface="
+                + str(_a2ui_surface_id(msg) or "?")
+                + "): "
+                + str(_ve)[:200]
+            )
         except Exception:
             pass
         return False
     except Exception:
         return True
+
 
 def _prep_a2ui_msg(msg):
     _shaped = _normalize_a2ui_shapes(msg)
@@ -1267,6 +1496,7 @@ def _prep_a2ui_msg(msg):
     # _scope_suggestions_surface keeps, but matching the bare id is one less
     # thing to keep in step.
     return _scope_suggestions_surface(_card_wrap_chip_surface(_healed))
+
 
 def _build_a2ui_part(msg):
     # Pass version=VERSION_0_9 ("0.9"). The SDK's create_a2ui_part() maps every
@@ -1283,16 +1513,17 @@ def _build_a2ui_part(msg):
     # rendered as text only, purely because of this MIME string.
     return _original_create_a2ui_part(msg, version=VERSION_0_9)
 
+
 def _diag_a2ui(msg, _tag):
     # Diagnostic (v10.92, ported to v0.9): surface dangling child refs and empty
     # containers in model-authored A2UI, so an empty-looking card in GE can be
     # traced from the logs instead of guessed at.
     try:
-        if _a2ui_kind(msg) != 'updateComponents':
+        if _a2ui_kind(msg) != "updateComponents":
             return
-        _su = msg['updateComponents']
-        _sid = _su.get('surfaceId')
-        _comps = _su.get('components') or []
+        _su = msg["updateComponents"]
+        _sid = _su.get("surfaceId")
+        _comps = _su.get("components") or []
         _defined = set()
         _refs = set()
         _has_tabs = False
@@ -1300,14 +1531,22 @@ def _diag_a2ui(msg, _tag):
         for _c in _comps:
             if not isinstance(_c, dict):
                 continue
-            _cid = _c.get('id')
+            _cid = _c.get("id")
             if isinstance(_cid, str):
                 _defined.add(_cid)
             _ctype = _comp_type(_c)
-            if _ctype in ('MaterialTabs', 'Tabs'):
+            if _ctype in ("MaterialTabs", "Tabs"):
                 _has_tabs = True
             # Single-id references: Card.child, Modal.trigger/content, Button.child, ...
-            for _key in ('child', 'trigger', 'content', 'contentChild', 'entryPointChild', 'detail', 'summary'):
+            for _key in (
+                "child",
+                "trigger",
+                "content",
+                "contentChild",
+                "entryPointChild",
+                "detail",
+                "summary",
+            ):
                 _v = _c.get(_key)
                 if isinstance(_v, str):
                     _refs.add(_v)
@@ -1316,8 +1555,8 @@ def _diag_a2ui(msg, _tag):
                 if not _kids:
                     _empty_lists.append(_cid)
                 _refs.update(_kids)
-            elif isinstance(_c.get('children'), dict):
-                _tpl = _c['children'].get('componentId')
+            elif isinstance(_c.get("children"), dict):
+                _tpl = _c["children"].get("componentId")
                 if isinstance(_tpl, str):
                     _refs.add(_tpl)
             # MaterialTabs tabs[].content / basic Tabs tabs[].child
@@ -1327,23 +1566,42 @@ def _diag_a2ui(msg, _tag):
                 for _it in _v:
                     if not isinstance(_it, dict):
                         continue
-                    for _rk in ('content', 'child'):
+                    for _rk in ("content", "child"):
                         if isinstance(_it.get(_rk), str):
                             _refs.add(_it[_rk])
         _dangling = sorted(_refs - _defined)
-        print("[a2ui_diag] " + str(_tag) + " surface=" + str(_sid)
-              + " tabs=" + str(_has_tabs) + " defined=" + str(len(_defined))
-              + " refs=" + str(len(_refs)) + " DANGLING=" + json.dumps(_dangling)
-              + " empty_lists=" + json.dumps(_empty_lists))
+        print(
+            "[a2ui_diag] "
+            + str(_tag)
+            + " surface="
+            + str(_sid)
+            + " tabs="
+            + str(_has_tabs)
+            + " defined="
+            + str(len(_defined))
+            + " refs="
+            + str(len(_refs))
+            + " DANGLING="
+            + json.dumps(_dangling)
+            + " empty_lists="
+            + json.dumps(_empty_lists)
+        )
         if _dangling or _empty_lists:
-            print("[a2ui_diag] FULL surface=" + str(_sid) + " json=" + json.dumps(msg)[:12000])
+            print(
+                "[a2ui_diag] FULL surface="
+                + str(_sid)
+                + " json="
+                + json.dumps(msg)[:12000]
+            )
     except Exception as _e:
         print("[a2ui_diag] error " + str(_e))
+
 
 def create_a2ui_part(msg):
     # Single-part entry (no orphan-updateComponents promotion) - back-compat.
     _diag_a2ui(msg, "single")
     return _build_a2ui_part(_rescope_reused_surfaces(_prep_a2ui_msg(msg)))
+
 
 def create_a2ui_parts(msg):
     # List-returning entry (v10.85): may return [create, update] when an orphan
@@ -1359,6 +1617,7 @@ def create_a2ui_parts(msg):
     if not _a2ui_msg_schema_ok(_prepped):
         return []
     return [_build_a2ui_part(_m) for _m in _rescope_one(_prepped, _allow_promote=True)]
+
 
 # =============================================================================
 # PRESS-SCROLL (v11.83-v11.90) - WHAT IS ACTUALLY WRONG
@@ -1398,38 +1657,53 @@ def create_a2ui_parts(msg):
 # an invisible zero-width-space landing (v11.88 - GE does not draw a component
 # tree with no visible text, v10.68).
 # =============================================================================
-_CHIP_CARD_ROOT_ID = 'chipBarRoot'
+_CHIP_CARD_ROOT_ID = "chipBarRoot"
 # Only these are in the catalog's style allowlist (additionalProperties: false);
 # note boxShadow is NOT, which is why appearance is left off rather than set to
 # 'raised' and undone here.
-_CHIP_CARD_STYLE = {"border": "none", "background": "transparent",
-                    "padding": "0px", "margin": "0px"}
+_CHIP_CARD_STYLE = {
+    "border": "none",
+    "background": "transparent",
+    "padding": "0px",
+    "margin": "0px",
+}
+
 
 def _card_wrap_chip_surface(msg):
     """Give the trailing chip bar a MaterialCard root, so a press lands on it."""
     try:
-        if _a2ui_kind(msg) != 'updateComponents':
+        if _a2ui_kind(msg) != "updateComponents":
             return msg
-        _su = msg.get('updateComponents') or {}
-        if not (_su.get('surfaceId') or '').startswith('suggestions'):
+        _su = msg.get("updateComponents") or {}
+        if not (_su.get("surfaceId") or "").startswith("suggestions"):
             return msg
-        _comps = _su.get('components') or []
-        _root = next((_c for _c in _comps
-                      if isinstance(_c, dict) and _c.get('id') == 'root'), None)
-        if _root is None or _root.get('component') == 'MaterialCard':
+        _comps = _su.get("components") or []
+        _root = next(
+            (_c for _c in _comps if isinstance(_c, dict) and _c.get("id") == "root"),
+            None,
+        )
+        if _root is None or _root.get("component") == "MaterialCard":
             return msg
-        if any(isinstance(_c, dict) and _c.get('id') == _CHIP_CARD_ROOT_ID
-               for _c in _comps):
+        if any(
+            isinstance(_c, dict) and _c.get("id") == _CHIP_CARD_ROOT_ID for _c in _comps
+        ):
             return msg
-        _root['id'] = _CHIP_CARD_ROOT_ID
-        _su['components'] = [{"id": "root", "component": "MaterialCard",
-                              "children": [_CHIP_CARD_ROOT_ID],
-                              "style": dict(_CHIP_CARD_STYLE)}] + _comps
+        _root["id"] = _CHIP_CARD_ROOT_ID
+        _su["components"] = [
+            {
+                "id": "root",
+                "component": "MaterialCard",
+                "children": [_CHIP_CARD_ROOT_ID],
+                "style": dict(_CHIP_CARD_STYLE),
+            }
+        ] + _comps
         return msg
     except Exception as _cw_err:
-        logger.log_text('[chip_card] wrap skipped (chips ship unwrapped): '
-                        + str(_cw_err)[:200])
+        logger.log_text(
+            "[chip_card] wrap skipped (chips ship unwrapped): " + str(_cw_err)[:200]
+        )
         return msg
+
 
 # A card's buttons ship BELOW the card, in their own trailing surface. This was
 # introduced in v11.89 as a scroll fix and is not one (see the block above), but
@@ -1437,8 +1711,13 @@ def _card_wrap_chip_surface(msg):
 # next actions read as a footer under it rather than as part of the answer.
 # The fields have to travel with the buttons, because a {"path": ...} binding
 # only resolves inside the surface the button lives in.
-_ACTION_SURFACE_STYLE = {"border": "none", "background": "transparent",
-                         "padding": "0px", "margin": "0px"}
+_ACTION_SURFACE_STYLE = {
+    "border": "none",
+    "background": "transparent",
+    "padding": "0px",
+    "margin": "0px",
+}
+
 
 def _action_surface_parts(surface_id, comps, children, data_model=None):
     """A card's buttons (and the fields they read) as a trailing surface.
@@ -1452,28 +1731,56 @@ def _action_surface_parts(surface_id, comps, children, data_model=None):
     """
     try:
         _msgs = [
-            {"version": "v0.9",
-             "createSurface": {"surfaceId": surface_id, "catalogId": _a2ui_catalog_id()}},
-            {"version": "v0.9",
-             "updateComponents": {"surfaceId": surface_id, "components": [
-                 {"id": "root", "component": "MaterialCard",
-                  "children": ["actionCol"], "style": dict(_ACTION_SURFACE_STYLE)},
-                 {"id": "actionCol", "component": "MaterialColumn",
-                  "children": list(children), "justify": "start", "align": "stretch",
-                  "style": {"gap": "10px"}},
-             ] + list(comps)}},
+            {
+                "version": "v0.9",
+                "createSurface": {
+                    "surfaceId": surface_id,
+                    "catalogId": _a2ui_catalog_id(),
+                },
+            },
+            {
+                "version": "v0.9",
+                "updateComponents": {
+                    "surfaceId": surface_id,
+                    "components": [
+                        {
+                            "id": "root",
+                            "component": "MaterialCard",
+                            "children": ["actionCol"],
+                            "style": dict(_ACTION_SURFACE_STYLE),
+                        },
+                        {
+                            "id": "actionCol",
+                            "component": "MaterialColumn",
+                            "children": list(children),
+                            "justify": "start",
+                            "align": "stretch",
+                            "style": {"gap": "10px"},
+                        },
+                    ]
+                    + list(comps),
+                },
+            },
         ]
         if data_model:
-            _msgs.append({"version": "v0.9",
-                          "updateDataModel": {"surfaceId": surface_id, "path": "/form",
-                                              "value": data_model}})
+            _msgs.append(
+                {
+                    "version": "v0.9",
+                    "updateDataModel": {
+                        "surfaceId": surface_id,
+                        "path": "/form",
+                        "value": data_model,
+                    },
+                }
+            )
         _parts = []
         for _m in _msgs:
             _parts.extend(create_a2ui_parts(_m))
         return _parts
     except Exception as _as_err:
-        logger.log_text('[action_surface] build failed: ' + str(_as_err)[:200])
+        logger.log_text("[action_surface] build failed: " + str(_as_err)[:200])
         return []
+
 
 def _pressed_surface_delete_parts(run_args, emitted_parts):
     """Retire the surface whose button started this turn (v11.90).
@@ -1493,39 +1800,50 @@ def _pressed_surface_delete_parts(run_args, emitted_parts):
     Kill switch: A2UI_KEEP_PRESSED_SURFACE=1 leaves every pressed surface in
     place (the pre-v11.90 behaviour).
     """
-    if os.environ.get('A2UI_KEEP_PRESSED_SURFACE') == '1':
+    if os.environ.get("A2UI_KEEP_PRESSED_SURFACE") == "1":
         return []
     try:
-        _sid = ''
-        _nm = run_args.get('new_message') if isinstance(run_args, dict) else None
-        for _p in (getattr(_nm, 'parts', None) or []):
-            _t = getattr(_p, 'text', None)
-            if not (_t and 'userAction' in _t):
+        _sid = ""
+        _nm = run_args.get("new_message") if isinstance(run_args, dict) else None
+        for _p in getattr(_nm, "parts", None) or []:
+            _t = getattr(_p, "text", None)
+            if not (_t and "userAction" in _t):
                 continue
             try:
-                _ua = json.loads(_t).get('userAction', {}) or {}
+                _ua = json.loads(_t).get("userAction", {}) or {}
             except Exception:
                 continue
-            if _ua.get('surfaceId'):
-                _sid = str(_ua['surfaceId'])
+            if _ua.get("surfaceId"):
+                _sid = str(_ua["surfaceId"])
                 break
         if not _sid:
             return []
-        for _p in (emitted_parts or []):
+        for _p in emitted_parts or []:
             for _m in _a2ui_iter_msgs(_p):
                 if _a2ui_surface_id(_m) == _sid:
-                    logger.log_text('[press_retire] kept ' + _sid
-                                    + ' - this turn renders it')
+                    logger.log_text(
+                        "[press_retire] kept " + _sid + " - this turn renders it"
+                    )
                     return []
-        logger.log_text('[press_retire] deleting the surface the press came from: ' + _sid)
-        return [_build_a2ui_part(_mk_msg('deleteSurface', surfaceId=_sid))]
+        logger.log_text(
+            "[press_retire] deleting the surface the press came from: " + _sid
+        )
+        return [_build_a2ui_part(_mk_msg("deleteSurface", surfaceId=_sid))]
     except Exception as _pd_err:
-        logger.log_text('[press_retire] skipped (non-fatal): ' + str(_pd_err)[:200])
+        logger.log_text("[press_retire] skipped (non-fatal): " + str(_pd_err)[:200])
         return []
 
-from adk_agent.app.agent import app as adk_app, background_agent, INLINE_TOOL_DEADLINE, INLINE_IMAGE_DEADLINE
+
+from adk_agent.app.agent import (
+    app as adk_app,
+    background_agent,
+    INLINE_TOOL_DEADLINE,
+    INLINE_IMAGE_DEADLINE,
+)
 import adk_agent.app.tools as _agent_tools
-from adk_agent.app.tools import _tok_fp  # token fingerprints for auth logs; never log token material
+from adk_agent.app.tools import (
+    _tok_fp,
+)  # token fingerprints for auth logs; never log token material
 import adk_agent.app.part_converters as part_converters
 
 # CRITICAL: Disable OpenTelemetry HTTPX instrumentation to prevent it from colliding
@@ -1536,21 +1854,28 @@ os.environ["OTEL_PYTHON_DISABLED_INSTRUMENTATIONS"] = "httpx"
 import uuid
 from typing import Literal
 from pydantic import BaseModel, Field
+
+
 class Feedback(BaseModel):
     """Represents feedback for a conversation."""
+
     score: int | float
     text: str | None = ""
     log_type: Literal["feedback"] = "feedback"
     service_name: Literal["adk-agent"] = "adk-agent"
     user_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     session_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+
+
 _, project_id = google.auth.default()
+
 
 # =============================================================================
 # Lever D: Lazy Google Cloud Logger Proxy with Fallback Adapter
 # =============================================================================
 class _PyLoggerAdapter:
     """Adapter bridging Google Cloud Logging log_text and log_struct to standard logging."""
+
     def __init__(self, py_logger: logging.Logger):
         self._py_logger = py_logger
 
@@ -1577,9 +1902,12 @@ class _LazyCloudLogger:
                 if self._logger is None:
                     try:
                         import google.cloud.logging as cloud_logging
+
                         self._logger = cloud_logging.Client().logger(self._name)
                     except Exception as e:
-                        self._py_logger.warning("Falling back to standard logger adapter: " + str(e))
+                        self._py_logger.warning(
+                            "Falling back to standard logger adapter: " + str(e)
+                        )
                         self._logger = _PyLoggerAdapter(self._py_logger)
         return self._logger
 
@@ -1591,6 +1919,7 @@ class _LazyCloudLogger:
 
     def __getattr__(self, name):
         return getattr(self._get_logger(), name)
+
 
 logger = _LazyCloudLogger(__name__)
 
@@ -1606,82 +1935,94 @@ logger = _LazyCloudLogger(__name__)
 # Pre-browse delegation-note fragment (used inside the Managed-Agent-guarded
 # briefing-press handler; empty when Computer Use is off).
 _MA_PREBROWSE_EXCEPTION = (
-    'EXCEPTION - PRE-BROWSE: if the brief mentions web browsing or names a '
-    'specific site / page / URL to consult (or needs data only interactive '
-    'browsing can obtain), run the COMPUTER USE browse sequence first and '
-    'delegate immediately after, in this same turn. '
-) if os.environ.get("ENABLE_COMPUTER_USE") == "1" else ""
+    (
+        "EXCEPTION - PRE-BROWSE: if the brief mentions web browsing or names a "
+        "specific site / page / URL to consult (or needs data only interactive "
+        "browsing can obtain), run the COMPUTER USE browse sequence first and "
+        "delegate immediately after, in this same turn. "
+    )
+    if os.environ.get("ENABLE_COMPUTER_USE") == "1"
+    else ""
+)
 
 # Pre-browse planner override fragment: only meaningful when BOTH the Managed
 # Agent and Computer Use are enabled (spliced inside _MA_PLANNER_OVERRIDE).
 _MA_CU_BROWSER_EXCLUSION = (
-    "EXCLUSION - INTERACTIVE BROWSER OPERATION IS NOT AUTONOMOUS: when the PRIMARY goal is "
-    "to OPERATE a website interactively - go to a specific site and click / type / fill "
-    "forms / work a portal, or a live look-up the user wants to WATCH in the browser - the "
-    "assistant handles it NATIVELY with its own real browser (Computer Use); the autonomous "
-    "agent has NO interactive browser. Such a request is NOT signal (a) - classify it by the "
-    "remaining rules (usually QUICK or OTHER). It becomes AUTONOMOUS only when the browsing "
-    "is merely one input to a bigger job that ALSO carries signal (b), (c), or (d). "
-) if os.environ.get("ENABLE_COMPUTER_USE") == "1" else ""
+    (
+        "EXCLUSION - INTERACTIVE BROWSER OPERATION IS NOT AUTONOMOUS: when the PRIMARY goal is "
+        "to OPERATE a website interactively - go to a specific site and click / type / fill "
+        "forms / work a portal, or a live look-up the user wants to WATCH in the browser - the "
+        "assistant handles it NATIVELY with its own real browser (Computer Use); the autonomous "
+        "agent has NO interactive browser. Such a request is NOT signal (a) - classify it by the "
+        "remaining rules (usually QUICK or OTHER). It becomes AUTONOMOUS only when the browsing "
+        "is merely one input to a bigger job that ALSO carries signal (b), (c), or (d). "
+    )
+    if os.environ.get("ENABLE_COMPUTER_USE") == "1"
+    else ""
+)
 
 _MA_PLANNER_OVERRIDE = (
-    "OVERRIDE - AUTONOMOUS CATEGORY (checked BEFORE the ANALYSIS rule): set category "
-    "to 'AUTONOMOUS' when the message requires ANY of the following, regardless of how "
-    "much data analysis it also contains: (a) researching CURRENT or EXTERNAL information "
-    "from the live web / internet (news, trends, competitors, market prices, regulations, "
-    "reading external reports); "
-    "(b) producing a downloadable FILE deliverable - a presentation / slide deck / pptx / "
-    "Google Slides, a document / docx / Google Docs, a PDF, a spreadsheet file, or a "
-    "standalone web page file; "
-    "(c) writing and executing custom code, building a prototype, or iterative file "
-    "processing; "
-    "(d) acting on the user's Google Workspace - saving a file to Google Drive, creating "
-    "a Gmail draft or email, posting to a Google Chat space, or creating Calendar events. "
-    "IMPORTANT: even ONE of these signals makes the message AUTONOMOUS, no matter how "
-    "analytical the rest is. Example: 'read the latest market trend report, combine it "
-    "with our data, create a strategy deck as Google Slides in my Drive, draft a summary "
-    "email, and post the link to our Chat space' is AUTONOMOUS (web research + file + "
-    "Drive + Gmail + Chat), NOT ANALYSIS. Such requests are handled by a dedicated "
-    "autonomous agent and must NOT get the ANALYSIS card. "
-    "EXCLUSION - INTERACTIVE DASHBOARDS ARE NOT AUTONOMOUS: a request for an interactive "
-    "dashboard / explorable page over the internal data that the user opens in the browser "
-    "(KPI cards, trends, drill-down views, risk lists) is handled NATIVELY by the assistant, "
-    "which builds and hosts it itself. Such a request is NOT signal (b) or (c) - classify it "
-    "by the remaining rules (usually ANALYSIS or QUICK) unless the message ALSO contains a "
-    "genuine autonomous signal (live web research, a downloadable office/PDF file, a Workspace "
-    "action, or a computed what-if SIMULATOR whose model coefficients must be derived by code). "
-    "EXCLUSION - READING AN ATTACHED IMAGE OR DOCUMENT IS NOT AUTONOMOUS: when the starting "
-    "point is content the user attached to THIS chat - a photo, screenshot, scanned form, fax, "
-    "receipt, invoice, order sheet, or any uploaded document to be read, transcribed, matched "
-    "against internal data, or turned into a quote / order / record - the assistant handles it "
-    "NATIVELY and INLINE, because only the assistant can see the attachment; the autonomous "
-    "agent runs in a separate sandbox with NO access to it, so delegating guarantees a wrong "
-    "answer. Such a request is NEVER AUTONOMOUS - classify it by the remaining rules (usually "
-    "QUICK or ANALYSIS) even if a later step would produce a file or a Workspace action. "
-    + _MA_CU_BROWSER_EXCLUSION +
-    "FOR AUTONOMOUS, return these ADDITIONAL keys instead of the analysis fields: "
-    "card_title (a SHORT card heading of 3 to 6 words, e.g. the localized form of "
-    "'Autonomous task - quick check'. This is a HEADING, NOT a restatement of the "
-    "request - never put a full sentence here); "
-    "goal (ONE sentence restating what the user wants achieved); "
-    "deliverable (one line describing what will be produced, e.g. a slide deck saved to Drive plus a draft email); "
-    "missing (an array of 0 to 3 objects {question, suggestion, options} listing ONLY information gaps that "
-    "would MATERIALLY change the autonomous run's output - e.g. deliverable format unclear, target "
-    "audience unknown, time range / scope unspecified, or a Workspace action without a named recipient "
-    "or Chat space. Questions MUST stay at the BUSINESS level (audience, scope, emphasis, time range, "
-    "recipients). NEVER ask technical or implementation questions - which platform, BI product, tool, "
-    "library, tech stack, hosting, or data-connection method to use, or which internal system holds the "
-    "data. The agent decides all implementation details itself; a question naming products like "
-    "'Tableau or Power BI?' would ruin the business demo. "
-    "question is short; suggestion is your best concrete default answer the user can keep "
-    "or edit; options is OPTIONAL - include it ONLY when the answer naturally reduces to a few clear "
-    "mutually exclusive choices, as an array of 2 to 4 SHORT choice strings (one of them should match "
-    "the suggestion); omit options when free text is more appropriate. If the "
-    "request is already specific enough, return an EMPTY missing array - do not invent questions); "
-    "briefing_intro (one sentence like: before I start working autonomously, please confirm a few details); "
-    "label_start (button label meaning: confirm and start the autonomous task); "
-    "label_asis (button label meaning: start as-is without these details). "
-) if os.environ.get("ENABLE_MANAGED_AGENT") == "1" else ""
+    (
+        "OVERRIDE - AUTONOMOUS CATEGORY (checked BEFORE the ANALYSIS rule): set category "
+        "to 'AUTONOMOUS' when the message requires ANY of the following, regardless of how "
+        "much data analysis it also contains: (a) researching CURRENT or EXTERNAL information "
+        "from the live web / internet (news, trends, competitors, market prices, regulations, "
+        "reading external reports); "
+        "(b) producing a downloadable FILE deliverable - a presentation / slide deck / pptx / "
+        "Google Slides, a document / docx / Google Docs, a PDF, a spreadsheet file, or a "
+        "standalone web page file; "
+        "(c) writing and executing custom code, building a prototype, or iterative file "
+        "processing; "
+        "(d) acting on the user's Google Workspace - saving a file to Google Drive, creating "
+        "a Gmail draft or email, posting to a Google Chat space, or creating Calendar events. "
+        "IMPORTANT: even ONE of these signals makes the message AUTONOMOUS, no matter how "
+        "analytical the rest is. Example: 'read the latest market trend report, combine it "
+        "with our data, create a strategy deck as Google Slides in my Drive, draft a summary "
+        "email, and post the link to our Chat space' is AUTONOMOUS (web research + file + "
+        "Drive + Gmail + Chat), NOT ANALYSIS. Such requests are handled by a dedicated "
+        "autonomous agent and must NOT get the ANALYSIS card. "
+        "EXCLUSION - INTERACTIVE DASHBOARDS ARE NOT AUTONOMOUS: a request for an interactive "
+        "dashboard / explorable page over the internal data that the user opens in the browser "
+        "(KPI cards, trends, drill-down views, risk lists) is handled NATIVELY by the assistant, "
+        "which builds and hosts it itself. Such a request is NOT signal (b) or (c) - classify it "
+        "by the remaining rules (usually ANALYSIS or QUICK) unless the message ALSO contains a "
+        "genuine autonomous signal (live web research, a downloadable office/PDF file, a Workspace "
+        "action, or a computed what-if SIMULATOR whose model coefficients must be derived by code). "
+        "EXCLUSION - READING AN ATTACHED IMAGE OR DOCUMENT IS NOT AUTONOMOUS: when the starting "
+        "point is content the user attached to THIS chat - a photo, screenshot, scanned form, fax, "
+        "receipt, invoice, order sheet, or any uploaded document to be read, transcribed, matched "
+        "against internal data, or turned into a quote / order / record - the assistant handles it "
+        "NATIVELY and INLINE, because only the assistant can see the attachment; the autonomous "
+        "agent runs in a separate sandbox with NO access to it, so delegating guarantees a wrong "
+        "answer. Such a request is NEVER AUTONOMOUS - classify it by the remaining rules (usually "
+        "QUICK or ANALYSIS) even if a later step would produce a file or a Workspace action. "
+        + _MA_CU_BROWSER_EXCLUSION
+        + "FOR AUTONOMOUS, return these ADDITIONAL keys instead of the analysis fields: "
+        "card_title (a SHORT card heading of 3 to 6 words, e.g. the localized form of "
+        "'Autonomous task - quick check'. This is a HEADING, NOT a restatement of the "
+        "request - never put a full sentence here); "
+        "goal (ONE sentence restating what the user wants achieved); "
+        "deliverable (one line describing what will be produced, e.g. a slide deck saved to Drive plus a draft email); "
+        "missing (an array of 0 to 3 objects {question, suggestion, options} listing ONLY information gaps that "
+        "would MATERIALLY change the autonomous run's output - e.g. deliverable format unclear, target "
+        "audience unknown, time range / scope unspecified, or a Workspace action without a named recipient "
+        "or Chat space. Questions MUST stay at the BUSINESS level (audience, scope, emphasis, time range, "
+        "recipients). NEVER ask technical or implementation questions - which platform, BI product, tool, "
+        "library, tech stack, hosting, or data-connection method to use, or which internal system holds the "
+        "data. The agent decides all implementation details itself; a question naming products like "
+        "'Tableau or Power BI?' would ruin the business demo. "
+        "question is short; suggestion is your best concrete default answer the user can keep "
+        "or edit; options is OPTIONAL - include it ONLY when the answer naturally reduces to a few clear "
+        "mutually exclusive choices, as an array of 2 to 4 SHORT choice strings (one of them should match "
+        "the suggestion); omit options when free text is more appropriate. If the "
+        "request is already specific enough, return an EMPTY missing array - do not invent questions); "
+        "briefing_intro (one sentence like: before I start working autonomously, please confirm a few details); "
+        "label_start (button label meaning: confirm and start the autonomous task); "
+        "label_asis (button label meaning: start as-is without these details). "
+    )
+    if os.environ.get("ENABLE_MANAGED_AGENT") == "1"
+    else ""
+)
 
 PREFLIGHT_CLASSIFIER_PROMPT = (
     "You are a fast routing classifier for a data-analytics assistant. "
@@ -1722,14 +2063,15 @@ PREFLIGHT_CLASSIFIER_PROMPT = (
     "for the editable request box (e.g. the localized form of 'Adjust the request'). "
     "Each label may start with a fitting emoji. "
     "Set category to 'ANALYSIS' ONLY for the heavy multi-step case; otherwise 'QUICK' or 'OTHER'. "
-    + _MA_PLANNER_OVERRIDE +
-    "ABSOLUTE LANGUAGE RULE: EVERY human-readable string (title, intro, data, method, "
+    + _MA_PLANNER_OVERRIDE
+    + "ABSOLUTE LANGUAGE RULE: EVERY human-readable string (title, intro, data, method, "
     "output, estimate, every step title and detail, and every label) MUST be written in EXACTLY the language from "
     "STEP 1. If the user wrote in English, write every string in English; never answer "
     "an English message in French, German, or any other language. Do not translate the "
     "user's words into another language. "
     "For non-ANALYSIS messages you may leave the descriptive fields empty."
 )
+
 
 def _extract_user_text(run_args):
     # Returns the user's INTENT text. A button / chip press arrives as an A2UI
@@ -1750,7 +2092,7 @@ def _extract_user_text(run_args):
         # "User action triggered. Run Inline: ..." every round). userAction wins.
         _ua_text = None
         _typed = []
-        for _p in (getattr(_nm, "parts", None) or []):
+        for _p in getattr(_nm, "parts", None) or []:
             _t = getattr(_p, "text", None)
             if not _t:
                 continue
@@ -1786,6 +2128,7 @@ def _extract_user_text(run_args):
     except Exception:
         return ""
 
+
 def _message_has_attachment(run_args):
     # True when the turn carries a non-text part the user attached in chat - an
     # image, screenshot, scanned form, PDF, and so on. Only THIS process can see
@@ -1796,21 +2139,27 @@ def _message_has_attachment(run_args):
         _nm = run_args.get("new_message") if isinstance(run_args, dict) else None
         if _nm is None:
             return False
-        for _p in (getattr(_nm, "parts", None) or []):
+        for _p in getattr(_nm, "parts", None) or []:
             if getattr(_p, "text", None):
                 continue
             for _attr in ("inline_data", "file_data"):
                 _d = getattr(_p, _attr, None)
-                if _d is not None and (getattr(_d, "mime_type", None) or getattr(_d, "file_uri", None) or getattr(_d, "data", None)):
+                if _d is not None and (
+                    getattr(_d, "mime_type", None)
+                    or getattr(_d, "file_uri", None)
+                    or getattr(_d, "data", None)
+                ):
                     return True
     except Exception:
         return False
     return False
 
+
 def _is_preflight_passthrough(text):
     # Messages that must reach the agent unchanged (already a user choice).
     _l = (text or "").lstrip().lower()
     return _l.startswith("run inline:") or _l.startswith("run in background:")
+
 
 def _last_typed_user_text(session):
     # v11.6: latest HUMAN-TYPED user text from session history, used as a
@@ -1822,7 +2171,7 @@ def _last_typed_user_text(session):
             if getattr(_ev, "author", "") != "user":
                 continue
             _content = getattr(_ev, "content", None)
-            for _p in (getattr(_content, "parts", None) or []):
+            for _p in getattr(_content, "parts", None) or []:
                 _t = getattr(_p, "text", None)
                 if not _t or not _t.strip():
                     continue
@@ -1834,6 +2183,7 @@ def _last_typed_user_text(session):
     except Exception:
         pass
     return ""
+
 
 def _is_preflight_confirmed_press(run_args):
     # True only when the press came from the Analysis Plan card's OWN inline
@@ -1851,7 +2201,7 @@ def _is_preflight_confirmed_press(run_args):
         _nm = run_args.get("new_message") if isinstance(run_args, dict) else None
         if _nm is None:
             return False
-        for _p in (getattr(_nm, "parts", None) or []):
+        for _p in getattr(_nm, "parts", None) or []:
             _t = getattr(_p, "text", None)
             if _t and "userAction" in _t:
                 try:
@@ -1866,71 +2216,86 @@ def _is_preflight_confirmed_press(run_args):
         return False
     return False
 
+
 # =============================================================================
 # Lever A: Heuristic Trivial Query Classifier Bypass
 # =============================================================================
 _TRIVIAL_GREETING_RE = re.compile(
-    r'^(?:hi|hello|hey|greetings|good\s+(?:morning|afternoon|evening)|howdy|sup|yo|'
-    r'こんにちは|こんばんは|はじめまして|どうも|'
-    r'お疲れ様(?:です|でした)?|おつかれさま(?:です|でした)?|'
-    r'おはよう(?:ございます)?|'
-    r'よろしく(?:お(?:願い|ねがい)(?:します|いたします))?|'
-    r'(?:いつも)?(?:大変)?お世話になっております)[!?.~ \s\u3000\u3001\u3002\uff01\uff1f]*$',
+    r"^(?:hi|hello|hey|greetings|good\s+(?:morning|afternoon|evening)|howdy|sup|yo|"
+    r"こんにちは|こんばんは|はじめまして|どうも|"
+    r"お疲れ様(?:です|でした)?|おつかれさま(?:です|でした)?|"
+    r"おはよう(?:ございます)?|"
+    r"よろしく(?:お(?:願い|ねがい)(?:します|いたします))?|"
+    r"(?:いつも)?(?:大変)?お世話になっております)[!?.~ \s\u3000\u3001\u3002\uff01\uff1f]*$",
     re.IGNORECASE,
 )
 _TRIVIAL_ACK_RE = re.compile(
-    r'^(?:ok|okay|yes|no|yep|nope|thanks|thank\s+you|cool|got\s+it|understood|sure|fine|'
-    r'はい|いいえ|了解|承知|ありがとう)[!?.~ \s\u3000\u3001\u3002\uff01\uff1f]*$',
+    r"^(?:ok|okay|yes|no|yep|nope|thanks|thank\s+you|cool|got\s+it|understood|sure|fine|"
+    r"はい|いいえ|了解|承知|ありがとう)[!?.~ \s\u3000\u3001\u3002\uff01\uff1f]*$",
     re.IGNORECASE,
 )
 _TRIVIAL_META_RE = re.compile(
-    r'^(?:help|who\s+are\s+you|what\s+can\s+you\s+do|ヘルプ|使い方|あなた|誰)[!?.~ \s\u3000\u3001\u3002\uff01\uff1f]*$',
+    r"^(?:help|who\s+are\s+you|what\s+can\s+you\s+do|ヘルプ|使い方|あなた|誰)[!?.~ \s\u3000\u3001\u3002\uff01\uff1f]*$",
     re.IGNORECASE,
 )
 # Strict negative keywords: if ANY analytical trigger is present, NEVER bypass
 _ANALYTICAL_KEYWORDS_EN = re.compile(
-    r'\b(?:analyze|analysis|breakdown|compare|comparison|correlate|correlation|forecast|predict|'
-    r'prediction|trend|trends|deep\s+dive|investigate|audit|simulate|churn|segment|segmentation|'
-    r'cohort|pipeline|benchmark|dataset|metrics|revenue|sales|profit|margin|roi|inventory|'
-    r'anomaly|anomalies|detect|detection)\b',
+    r"\b(?:analyze|analysis|breakdown|compare|comparison|correlate|correlation|forecast|predict|"
+    r"prediction|trend|trends|deep\s+dive|investigate|audit|simulate|churn|segment|segmentation|"
+    r"cohort|pipeline|benchmark|dataset|metrics|revenue|sales|profit|margin|roi|inventory|"
+    r"anomaly|anomalies|detect|detection)\b",
     re.IGNORECASE,
 )
 _ANALYTICAL_KEYWORDS_JA = re.compile(
-    r'(?:分析|集計|予測|調査|比較|レポート|推移|可視化|トレンド|深掘り|シミュレーション|'
-    r'セグメント|コホート|離脱|監査|売上|顧客|利益|在庫|粗利|異常|検知)'
+    r"(?:分析|集計|予測|調査|比較|レポート|推移|可視化|トレンド|深掘り|シミュレーション|"
+    r"セグメント|コホート|離脱|監査|売上|顧客|利益|在庫|粗利|異常|検知)"
 )
+
 
 def _is_trivial_preflight_bypass(text: str, run_args: dict | None = None) -> bool:
     """Evaluates whether a message is trivial and safe to bypass the preflight classifier."""
     if not text:
         return True
     s = text.strip()
-    
+
     # Fail-Safe Gate 1: Analytical intent present -> bypass forbidden
     if _ANALYTICAL_KEYWORDS_EN.search(s) or _ANALYTICAL_KEYWORDS_JA.search(s):
         return False
-        
+
     # Gate 2: Explicit greetings, acknowledgments, or basic conversational turns
-    if _TRIVIAL_GREETING_RE.match(s) or _TRIVIAL_ACK_RE.match(s) or _TRIVIAL_META_RE.match(s):
+    if (
+        _TRIVIAL_GREETING_RE.match(s)
+        or _TRIVIAL_ACK_RE.match(s)
+        or _TRIVIAL_META_RE.match(s)
+    ):
         return True
-        
+
     # Gate 4: Non-analytical A2UI action button clicks (navigation, tabs, pagination, modal close)
     if run_args:
         try:
             nm = run_args.get("new_message")
-            for p in (getattr(nm, "parts", None) or []):
+            for p in getattr(nm, "parts", None) or []:
                 t = getattr(p, "text", None)
                 if t and "userAction" in t and not getattr(p, "is_user_text", False):
                     ua = json.loads(t).get("userAction", {}) or {}
                     action_name = str(ua.get("name", "")).lower()
-                    _STANDARD_NAV_ACTIONS = {"next_page", "prev_page", "close_dialog", "switch_tab", "close_modal"}
+                    _STANDARD_NAV_ACTIONS = {
+                        "next_page",
+                        "prev_page",
+                        "close_dialog",
+                        "switch_tab",
+                        "close_modal",
+                    }
                     _NAV_PREFIXES = ("nav_", "tab_", "page_", "dismiss_", "select_")
-                    if action_name in _STANDARD_NAV_ACTIONS or any(action_name.startswith(pfx) for pfx in _NAV_PREFIXES):
+                    if action_name in _STANDARD_NAV_ACTIONS or any(
+                        action_name.startswith(pfx) for pfx in _NAV_PREFIXES
+                    ):
                         return True
         except Exception:
             pass
-            
+
     return False
+
 
 async def _classify_for_preflight(text, prev_user_text=""):
     # v11.6: prev_user_text is a short sample of the last HUMAN-TYPED message,
@@ -1938,22 +2303,35 @@ async def _classify_for_preflight(text, prev_user_text=""):
     # flip the card language mid-conversation (see STEP 1 EXCEPTION).
     try:
         from google.genai import client as _genai_client
+
         _loc = os.environ.get("GOOGLE_CLOUD_LOCATION", "global")
         _client = _genai_client.Client(
-            vertexai=True, location=_loc, project=project_id,
+            vertexai=True,
+            location=_loc,
+            project=project_id,
             http_options={"api_version": "v1"},
         )
         _model = os.environ.get("AGENT_MODEL_LITE", "gemini-3.8-flash")
         _prompt = PREFLIGHT_CLASSIFIER_PROMPT + chr(10) + chr(10)
         if prev_user_text:
-            _prompt = (_prompt + "PREVIOUS USER MESSAGE (language reference only - NOT the request):"
-                       + chr(10) + prev_user_text[:200] + chr(10) + chr(10))
+            _prompt = (
+                _prompt
+                + "PREVIOUS USER MESSAGE (language reference only - NOT the request):"
+                + chr(10)
+                + prev_user_text[:200]
+                + chr(10)
+                + chr(10)
+            )
         _prompt = _prompt + "USER MESSAGE:" + chr(10) + text
         _res = await asyncio.wait_for(
             asyncio.to_thread(
                 _client.models.generate_content,
                 model=_model,
-                contents=[genai_types.Content(role="user", parts=[genai_types.Part.from_text(text=_prompt)])],
+                contents=[
+                    genai_types.Content(
+                        role="user", parts=[genai_types.Part.from_text(text=_prompt)]
+                    )
+                ],
                 config=genai_types.GenerateContentConfig(
                     response_mime_type="application/json",
                     temperature=0,
@@ -1968,8 +2346,11 @@ async def _classify_for_preflight(text, prev_user_text=""):
         _obj = json.loads(_raw)
         return _obj if isinstance(_obj, dict) else None
     except Exception as _e:
-        logger.log_text("[preflight_gate] classifier skipped (fail-open): " + str(_e)[:200])
+        logger.log_text(
+            "[preflight_gate] classifier skipped (fail-open): " + str(_e)[:200]
+        )
         return None
+
 
 async def _localize_ui_strings(_defaults, _language_sample):
     """Rewrite fixed UI strings in the language the user is speaking.
@@ -1997,9 +2378,12 @@ async def _localize_ui_strings(_defaults, _language_sample):
         return _out
     try:
         from google.genai import client as _genai_client
+
         _loc = os.environ.get("GOOGLE_CLOUD_LOCATION", "global")
         _client = _genai_client.Client(
-            vertexai=True, location=_loc, project=project_id,
+            vertexai=True,
+            location=_loc,
+            project=project_id,
             http_options={"api_version": "v1"},
         )
         _model = os.environ.get("AGENT_MODEL_LITE", "gemini-3.8-flash")
@@ -2008,15 +2392,26 @@ async def _localize_ui_strings(_defaults, _language_sample):
             "keeping the meaning, the register and any leading emoji. Keep every {placeholder} "
             "byte-identical and in a natural position. If the values are already in the sample's "
             "language, return them unchanged. Reply with ONLY a JSON object using the SAME KEYS."
-            + chr(10) + chr(10) + "SAMPLE MESSAGE (language reference only - do not answer it):"
-            + chr(10) + (_language_sample or "")[:200]
-            + chr(10) + chr(10) + "JSON:" + chr(10) + json.dumps(_defaults, ensure_ascii=False)
+            + chr(10)
+            + chr(10)
+            + "SAMPLE MESSAGE (language reference only - do not answer it):"
+            + chr(10)
+            + (_language_sample or "")[:200]
+            + chr(10)
+            + chr(10)
+            + "JSON:"
+            + chr(10)
+            + json.dumps(_defaults, ensure_ascii=False)
         )
         _res = await asyncio.wait_for(
             asyncio.to_thread(
                 _client.models.generate_content,
                 model=_model,
-                contents=[genai_types.Content(role="user", parts=[genai_types.Part.from_text(text=_prompt)])],
+                contents=[
+                    genai_types.Content(
+                        role="user", parts=[genai_types.Part.from_text(text=_prompt)]
+                    )
+                ],
                 config=genai_types.GenerateContentConfig(
                     response_mime_type="application/json",
                     temperature=0,
@@ -2027,7 +2422,9 @@ async def _localize_ui_strings(_defaults, _language_sample):
         )
         _obj = json.loads((getattr(_res, "text", None) or "").strip())
         if not isinstance(_obj, dict):
-            logger.log_text("[localize] reply was not a JSON object - keeping English defaults")
+            logger.log_text(
+                "[localize] reply was not a JSON object - keeping English defaults"
+            )
             return _out
         _changed = 0
         for _k in _defaults:
@@ -2036,7 +2433,13 @@ async def _localize_ui_strings(_defaults, _language_sample):
                 _out[_k] = _v.strip()
                 if _out[_k] != _defaults[_k]:
                     _changed += 1
-        logger.log_text("[localize] rewrote " + str(_changed) + "/" + str(len(_defaults)) + " strings")
+        logger.log_text(
+            "[localize] rewrote "
+            + str(_changed)
+            + "/"
+            + str(len(_defaults))
+            + " strings"
+        )
         return _out
     except Exception as _le:
         logger.log_text("[localize] skipped (fail-open to English): " + str(_le)[:200])
@@ -2045,9 +2448,11 @@ async def _localize_ui_strings(_defaults, _language_sample):
 
 def _build_preflight_card_parts(plan, scope_text):
     try:
+
         def _g(_k, _d):
             _v = plan.get(_k)
             return _v if (isinstance(_v, str) and _v.strip()) else _d
+
         _title = _g("label_title", _g("title", "Analysis plan"))
         _intro = _g("intro", "I will run a multi-step analysis.")
         _estimate = _g("estimate", "")
@@ -2063,15 +2468,29 @@ def _build_preflight_card_parts(plan, scope_text):
                     _stitle = _s.get("title")
                     if isinstance(_stitle, str) and _stitle.strip():
                         _sdetail = _s.get("detail")
-                        _sdetail = _sdetail.strip() if (isinstance(_sdetail, str) and _sdetail.strip()) else ""
+                        _sdetail = (
+                            _sdetail.strip()
+                            if (isinstance(_sdetail, str) and _sdetail.strip())
+                            else ""
+                        )
                         _steps.append((_stitle.strip(), _sdetail))
         _steps = _steps[:6]
         _clock = chr(0x1F552)
         _children = ["title", "intro"]
         _comps = [
             {"id": "root", "component": "MaterialCard", "children": ["col"]},
-            {"id": "title", "component": "MaterialText", "text": _title, "usageHint": "h2"},
-            {"id": "intro", "component": "MaterialText", "text": _intro, "usageHint": "body"},
+            {
+                "id": "title",
+                "component": "MaterialText",
+                "text": _title,
+                "usageHint": "h2",
+            },
+            {
+                "id": "intro",
+                "component": "MaterialText",
+                "text": _intro,
+                "usageHint": "body",
+            },
         ]
         if _steps:
             for _i in range(len(_steps)):
@@ -2081,25 +2500,96 @@ def _build_preflight_card_parts(plan, scope_text):
                 _bid = _rid + "_body"
                 _tid = _rid + "_title"
                 _did = _rid + "_detail"
-                _keycap = (chr(0x31 + _i) + chr(0xFE0F) + chr(0x20E3)) if _i < 9 else (str(_i + 1) + ".")
+                _keycap = (
+                    (chr(0x31 + _i) + chr(0xFE0F) + chr(0x20E3))
+                    if _i < 9
+                    else (str(_i + 1) + ".")
+                )
                 _marker = _keycap + " " + _clock
                 _body_children = [_tid] + ([_did] if _sdetail else [])
                 _children.append(_rid)
-                _comps.append({"id": _rid, "component": "MaterialRow", "children": [_mid, _bid], "justify": "start", "align": "start", "style": {"gap": "8px"}})
-                _comps.append({"id": _mid, "component": "MaterialText", "text": _marker, "usageHint": "body"})
-                _comps.append({"id": _bid, "component": "MaterialColumn", "children": _body_children, "justify": "start", "align": "stretch"})
-                _comps.append({"id": _tid, "component": "MaterialText", "text": _stitle, "usageHint": "subtitle2"})
+                _comps.append(
+                    {
+                        "id": _rid,
+                        "component": "MaterialRow",
+                        "children": [_mid, _bid],
+                        "justify": "start",
+                        "align": "start",
+                        "style": {"gap": "8px"},
+                    }
+                )
+                _comps.append(
+                    {
+                        "id": _mid,
+                        "component": "MaterialText",
+                        "text": _marker,
+                        "usageHint": "body",
+                    }
+                )
+                _comps.append(
+                    {
+                        "id": _bid,
+                        "component": "MaterialColumn",
+                        "children": _body_children,
+                        "justify": "start",
+                        "align": "stretch",
+                    }
+                )
+                _comps.append(
+                    {
+                        "id": _tid,
+                        "component": "MaterialText",
+                        "text": _stitle,
+                        "usageHint": "subtitle2",
+                    }
+                )
                 if _sdetail:
-                    _comps.append({"id": _did, "component": "MaterialText", "text": _sdetail, "usageHint": "caption"})
+                    _comps.append(
+                        {
+                            "id": _did,
+                            "component": "MaterialText",
+                            "text": _sdetail,
+                            "usageHint": "caption",
+                        }
+                    )
             if _estimate:
                 _children.append("eta")
-                _comps.append({"id": "eta", "component": "MaterialText", "text": chr(0x23F1) + " " + _estimate, "usageHint": "caption"})
+                _comps.append(
+                    {
+                        "id": "eta",
+                        "component": "MaterialText",
+                        "text": chr(0x23F1) + " " + _estimate,
+                        "usageHint": "caption",
+                    }
+                )
         else:
-            _why_bits = [b for b in [_g("data", ""), _g("method", ""), _g("output", ""), _estimate] if b]
-            _why = " | ".join(_why_bits) if _why_bits else "This may take a few minutes."
+            _why_bits = [
+                b
+                for b in [_g("data", ""), _g("method", ""), _g("output", ""), _estimate]
+                if b
+            ]
+            _why = (
+                " | ".join(_why_bits) if _why_bits else "This may take a few minutes."
+            )
             _children.append("why")
-            _comps.append({"id": "why", "component": "MaterialText", "text": _why, "usageHint": "caption"})
-        _comps.append({"id": "col", "component": "MaterialColumn", "children": _children, "justify": "start", "align": "stretch", "style": {"gap": "10px"}})
+            _comps.append(
+                {
+                    "id": "why",
+                    "component": "MaterialText",
+                    "text": _why,
+                    "usageHint": "caption",
+                }
+            )
+        _comps.append(
+            {
+                "id": "col",
+                "component": "MaterialColumn",
+                "children": _children,
+                "justify": "start",
+                "align": "stretch",
+                "style": {"gap": "10px"},
+            }
+        )
         # v11.89: the scope field and the buttons leave the card and become a
         # trailing surface of their own, so that a press has this card sitting
         # above it and the view stays put. The field travels WITH the buttons -
@@ -2111,14 +2601,64 @@ def _build_preflight_card_parts(plan, scope_text):
         # gate reads - identical to prompt here, except on Adjust, where it is a
         # data binding the client resolves to whatever the user typed in the box.
         _act = [
-            {"id": "scopeField", "component": "MaterialInput", "label": _g("label_field", "Adjust scope"), "value": {"path": "/form/scope"}},
-            {"id": "actions", "component": "MaterialRow", "children": ["bInline", "bBg", "bRefine"], "justify": "spaceEvenly", "align": "center", "style": {"gap": "8px", "marginTop": "8px"}},
-            {"id": "bInline", "component": "MaterialButton", "label": _g("label_inline", "Run inline now"), "variant": "raised",
-             "action": {"event": {"name": "preflight_confirm_inline", "context": {"prompt": "Run Inline: " + scope_text, "text": "Run Inline: " + scope_text, "pf": "1"}}}},
-            {"id": "bBg", "component": "MaterialButton", "label": _g("label_background", "Run in background"),
-             "action": {"event": {"name": "preflight_background", "context": {"prompt": "Run in Background: " + scope_text, "text": "Run in Background: " + scope_text}}}},
-            {"id": "bRefine", "component": "MaterialButton", "label": _g("label_adjust", "Adjust & re-propose"),
-             "action": {"event": {"name": "preflight_refine", "context": {"prompt": _g("label_adjust", "Adjust & re-propose"), "text": {"path": "/form/scope"}}}}},
+            {
+                "id": "scopeField",
+                "component": "MaterialInput",
+                "label": _g("label_field", "Adjust scope"),
+                "value": {"path": "/form/scope"},
+            },
+            {
+                "id": "actions",
+                "component": "MaterialRow",
+                "children": ["bInline", "bBg", "bRefine"],
+                "justify": "spaceEvenly",
+                "align": "center",
+                "style": {"gap": "8px", "marginTop": "8px"},
+            },
+            {
+                "id": "bInline",
+                "component": "MaterialButton",
+                "label": _g("label_inline", "Run inline now"),
+                "variant": "raised",
+                "action": {
+                    "event": {
+                        "name": "preflight_confirm_inline",
+                        "context": {
+                            "prompt": "Run Inline: " + scope_text,
+                            "text": "Run Inline: " + scope_text,
+                            "pf": "1",
+                        },
+                    }
+                },
+            },
+            {
+                "id": "bBg",
+                "component": "MaterialButton",
+                "label": _g("label_background", "Run in background"),
+                "action": {
+                    "event": {
+                        "name": "preflight_background",
+                        "context": {
+                            "prompt": "Run in Background: " + scope_text,
+                            "text": "Run in Background: " + scope_text,
+                        },
+                    }
+                },
+            },
+            {
+                "id": "bRefine",
+                "component": "MaterialButton",
+                "label": _g("label_adjust", "Adjust & re-propose"),
+                "action": {
+                    "event": {
+                        "name": "preflight_refine",
+                        "context": {
+                            "prompt": _g("label_adjust", "Adjust & re-propose"),
+                            "text": {"path": "/form/scope"},
+                        },
+                    }
+                },
+            },
         ]
         # The card itself no longer carries a data model - since v11.89 the only
         # bound component, scopeField, lives in the action surface. That surface
@@ -2127,20 +2667,41 @@ def _build_preflight_card_parts(plan, scope_text):
         # implementation guide, and GE is the renderer that has been dropping
         # cards over ordering before.
         _card = [
-            {"version": "v0.9", "createSurface": {"surfaceId": "analysis-plan", "catalogId": _a2ui_catalog_id()}},
-            {"version": "v0.9", "updateComponents": {"surfaceId": "analysis-plan", "components": _comps}},
+            {
+                "version": "v0.9",
+                "createSurface": {
+                    "surfaceId": "analysis-plan",
+                    "catalogId": _a2ui_catalog_id(),
+                },
+            },
+            {
+                "version": "v0.9",
+                "updateComponents": {
+                    "surfaceId": "analysis-plan",
+                    "components": _comps,
+                },
+            },
         ]
         _lead_text = "📋 **" + _title + "**" + chr(10) + _intro
         _parts = [a2a_types.Part(root=a2a_types.TextPart(text=_lead_text))]
         for _m in _card:
             _parts.extend(create_a2ui_parts(_m))
-        _parts.extend(_action_surface_parts(
-            "analysis-plan-actions", _act, ["scopeField", "actions"],
-            {"scope": scope_text}))
+        _parts.extend(
+            _action_surface_parts(
+                "analysis-plan-actions",
+                _act,
+                ["scopeField", "actions"],
+                {"scope": scope_text},
+            )
+        )
         return _parts
     except Exception as _e:
-        logger.log_text("[preflight_gate] card build failed (fail-open): " + str(_e)[:200])
+        logger.log_text(
+            "[preflight_gate] card build failed (fail-open): " + str(_e)[:200]
+        )
         return None
+
+
 if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
 
     def _is_autonomous_confirmed_press(run_args):
@@ -2152,7 +2713,7 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
             _nm = run_args.get("new_message") if isinstance(run_args, dict) else None
             if _nm is None:
                 return False
-            for _p in (getattr(_nm, "parts", None) or []):
+            for _p in getattr(_nm, "parts", None) or []:
                 _t = getattr(_p, "text", None)
                 if _t and "userAction" in _t:
                     try:
@@ -2184,9 +2745,11 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
         that entry. The question label therefore travels as bq<i> while the question
         Text component keeps id qt<i> - no key/id pair may ever be equal."""
         try:
+
             def _g(_k, _d):
                 _v = plan.get(_k)
                 return _v if (isinstance(_v, str) and _v.strip()) else _d
+
             _missing = plan.get("missing")
             if not isinstance(_missing, list):
                 return None
@@ -2216,17 +2779,45 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
                 _title = _title[:79] + chr(0x2026)
             _goal = _g("goal", "")
             _deliv = _g("deliverable", "")
-            _intro = _g("briefing_intro", "Before the autonomous run starts, please confirm a few details.")
-            _intro_line = (chr(0x1F4E6) + " " + _deliv + " - " + _intro) if _deliv else _intro
+            _intro = _g(
+                "briefing_intro",
+                "Before the autonomous run starts, please confirm a few details.",
+            )
+            _intro_line = (
+                (chr(0x1F4E6) + " " + _deliv + " - " + _intro) if _deliv else _intro
+            )
             _comps = []
             _children = ["title"]
-            _comps.append({"id": "root", "component": "MaterialCard", "children": ["col"]})
-            _comps.append({"id": "title", "component": "MaterialText", "text": chr(0x1F6F0) + chr(0xFE0F) + " " + _title, "usageHint": "h2"})
+            _comps.append(
+                {"id": "root", "component": "MaterialCard", "children": ["col"]}
+            )
+            _comps.append(
+                {
+                    "id": "title",
+                    "component": "MaterialText",
+                    "text": chr(0x1F6F0) + chr(0xFE0F) + " " + _title,
+                    "usageHint": "h2",
+                }
+            )
             if _goal and _goal != _title:
                 _children.append("goal")
-                _comps.append({"id": "goal", "component": "MaterialText", "text": _goal, "usageHint": "body"})
+                _comps.append(
+                    {
+                        "id": "goal",
+                        "component": "MaterialText",
+                        "text": _goal,
+                        "usageHint": "body",
+                    }
+                )
             _children.append("intro")
-            _comps.append({"id": "intro", "component": "MaterialText", "text": _intro_line, "usageHint": "caption"})
+            _comps.append(
+                {
+                    "id": "intro",
+                    "component": "MaterialText",
+                    "text": _intro_line,
+                    "usageHint": "caption",
+                }
+            )
             # v11.89: the questions and the buttons go BELOW the card, in one
             # trailing surface of their own, so that a press has the card above
             # it and the view does not jump. The fields cannot stay behind: the
@@ -2246,49 +2837,129 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
                     # back to its suggestion server-side via the s<i> context key.
                     _qid = "qt" + str(_qi)
                     _act_children.append(_qid)
-                    _act.append({"id": _qid, "component": "MaterialText", "text": _q, "usageHint": "body"})
+                    _act.append(
+                        {
+                            "id": _qid,
+                            "component": "MaterialText",
+                            "text": _q,
+                            "usageHint": "body",
+                        }
+                    )
                     _oitems = []
                     for _o in _opts:
                         _oitems.append({"label": _o, "value": _o})
                     _act_children.append(_fid)
-                    _act.append({"id": _fid, "component": "MaterialChips", "value": {"path": "/form/" + _ak}, "options": _oitems})
+                    _act.append(
+                        {
+                            "id": _fid,
+                            "component": "MaterialChips",
+                            "value": {"path": "/form/" + _ak},
+                            "options": _oitems,
+                        }
+                    )
                 else:
                     # Free-text answer: the question itself is the field label, the
                     # suggestion is pre-filled so the user only edits what differs.
                     _act_children.append(_fid)
-                    _act.append({"id": _fid, "component": "MaterialInput", "label": _q, "value": {"path": "/form/" + _ak}})
+                    _act.append(
+                        {
+                            "id": _fid,
+                            "component": "MaterialInput",
+                            "label": _q,
+                            "value": {"path": "/form/" + _ak},
+                        }
+                    )
                     if _s:
                         _dm[_ak] = _s
                 _start_ctx["bq" + str(_qi)] = _q
                 _start_ctx[_ak] = {"path": "/form/" + _ak}
                 if _s:
                     _start_ctx["s" + str(_qi)] = _s
-            _comps.append({"id": "col", "component": "MaterialColumn", "children": _children, "justify": "start", "align": "stretch", "style": {"gap": "10px"}})
+            _comps.append(
+                {
+                    "id": "col",
+                    "component": "MaterialColumn",
+                    "children": _children,
+                    "justify": "start",
+                    "align": "stretch",
+                    "style": {"gap": "10px"},
+                }
+            )
             _act_children.append("actions")
-            _act.append({"id": "actions", "component": "MaterialRow", "children": ["bStart", "bAsis"], "justify": "spaceEvenly", "align": "center", "style": {"gap": "8px"}})
+            _act.append(
+                {
+                    "id": "actions",
+                    "component": "MaterialRow",
+                    "children": ["bStart", "bAsis"],
+                    "justify": "spaceEvenly",
+                    "align": "center",
+                    "style": {"gap": "8px"},
+                }
+            )
             # The model routinely leads label_start with its own emoji, and prefixing
             # ours unconditionally rendered "[rocket] [rocket] Confirm and start"
             # live. Only decorate a label that starts with plain ASCII.
             _lbl_start = _g("label_start", "Confirm & start autonomous task")
             if _lbl_start[:1].isascii():
                 _lbl_start = chr(0x1F680) + " " + _lbl_start
-            _act.append({"id": "bStart", "component": "MaterialButton", "label": _lbl_start, "variant": "raised",
-                         "action": {"event": {"name": "autonomous_start", "context": _start_ctx}}})
-            _act.append({"id": "bAsis", "component": "MaterialButton", "label": _g("label_asis", "Start as-is"),
-                         "action": {"event": {"name": "autonomous_start_asis", "context": {"prompt": scope_text, "text": scope_text, "ra": "1"}}}})
+            _act.append(
+                {
+                    "id": "bStart",
+                    "component": "MaterialButton",
+                    "label": _lbl_start,
+                    "variant": "raised",
+                    "action": {
+                        "event": {"name": "autonomous_start", "context": _start_ctx}
+                    },
+                }
+            )
+            _act.append(
+                {
+                    "id": "bAsis",
+                    "component": "MaterialButton",
+                    "label": _g("label_asis", "Start as-is"),
+                    "action": {
+                        "event": {
+                            "name": "autonomous_start_asis",
+                            "context": {
+                                "prompt": scope_text,
+                                "text": scope_text,
+                                "ra": "1",
+                            },
+                        }
+                    },
+                }
+            )
             _card = [
-                {"version": "v0.9", "createSurface": {"surfaceId": "autonomous-briefing", "catalogId": _a2ui_catalog_id()}},
-                {"version": "v0.9", "updateComponents": {"surfaceId": "autonomous-briefing", "components": _comps}},
+                {
+                    "version": "v0.9",
+                    "createSurface": {
+                        "surfaceId": "autonomous-briefing",
+                        "catalogId": _a2ui_catalog_id(),
+                    },
+                },
+                {
+                    "version": "v0.9",
+                    "updateComponents": {
+                        "surfaceId": "autonomous-briefing",
+                        "components": _comps,
+                    },
+                },
             ]
             _lead_text = "🛰️ **" + _title + "**" + chr(10) + _intro_line
             _parts = [a2a_types.Part(root=a2a_types.TextPart(text=_lead_text))]
             for _m in _card:
                 _parts.extend(create_a2ui_parts(_m))
-            _parts.extend(_action_surface_parts(
-                "autonomous-briefing-actions", _act, _act_children, _dm))
+            _parts.extend(
+                _action_surface_parts(
+                    "autonomous-briefing-actions", _act, _act_children, _dm
+                )
+            )
             return _parts
         except Exception as _e:
-            logger.log_text("[autonomous_briefing] card build failed (fail-open): " + str(_e)[:200])
+            logger.log_text(
+                "[autonomous_briefing] card build failed (fail-open): " + str(_e)[:200]
+            )
             return None
 
     def _extract_briefing_answers(run_args):
@@ -2309,12 +2980,14 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
             _nm = run_args.get("new_message") if isinstance(run_args, dict) else None
             if _nm is None:
                 return _pairs
-            for _p in (getattr(_nm, "parts", None) or []):
+            for _p in getattr(_nm, "parts", None) or []:
                 _t = getattr(_p, "text", None)
                 if not (_t and "userAction" in _t):
                     continue
                 try:
-                    _ctx = (json.loads(_t).get("userAction", {}) or {}).get("context", {}) or {}
+                    _ctx = (json.loads(_t).get("userAction", {}) or {}).get(
+                        "context", {}
+                    ) or {}
                 except Exception:
                     continue
                 for _i in range(3):
@@ -2338,13 +3011,18 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
                     _q = _ctx.get("bq" + str(_i))
                     if not (isinstance(_q, str) and _q.strip()):
                         _q = _ctx.get("q" + str(_i))
-                    _q = _q.strip() if (isinstance(_q, str) and _q.strip()) else ("Clarification " + str(_i + 1))
+                    _q = (
+                        _q.strip()
+                        if (isinstance(_q, str) and _q.strip())
+                        else ("Clarification " + str(_i + 1))
+                    )
                     _pairs.append((_q, _a))
                 if _pairs:
                     break
         except Exception:
             return _pairs
         return _pairs
+
 
 artifact_service = InMemoryArtifactService()
 
@@ -2358,13 +3036,9 @@ runner = Runner(
 background_app = App(
     name="background_app",
     root_agent=background_agent,
-    plugins=[
-        ReflectAndRetryToolPlugin(),
-        LoggingPlugin()
-    ],
+    plugins=[ReflectAndRetryToolPlugin(), LoggingPlugin()],
     events_compaction_config=EventsCompactionConfig(
-        compaction_interval=20,
-        overlap_size=3
+        compaction_interval=20, overlap_size=3
     ),
 )
 
@@ -2392,6 +3066,7 @@ a2ui_schema_manager = A2uiSchemaManager(
 )
 a2ui_selected_catalog = a2ui_schema_manager.get_selected_catalog()
 
+
 def _truncate_response_deep(_obj, _max_chars):
     """Recursively truncate strings exceeding _max_chars in dicts/lists."""
     if isinstance(_obj, str):
@@ -2404,29 +3079,34 @@ def _truncate_response_deep(_obj, _max_chars):
         return [_truncate_response_deep(item, _max_chars) for item in _obj]
     return _obj
 
+
 def _heal_session_events(session, force_aggressive=False):
-    if not session or not hasattr(session, 'events') or not session.events:
+    if not session or not hasattr(session, "events") or not session.events:
         return
-    
+
     healed_events = []
     prev_content_event = None
     _merge_counts = {}
     _stripped_errors = 0
     _original_count = len(session.events)
-    
+
     for event in session.events:
         # Strip failed/error events (like MALFORMED_FUNCTION_CALL) from history to prevent recovery pollution
-        if getattr(event, 'error_code', None):
+        if getattr(event, "error_code", None):
             _stripped_errors += 1
             continue
-            
-        if getattr(event, 'content', None) and getattr(event.content, 'role', None):
+
+        if getattr(event, "content", None) and getattr(event.content, "role", None):
             role = event.content.role
-            if prev_content_event and getattr(prev_content_event, 'content', None) and prev_content_event.content.role == role:
+            if (
+                prev_content_event
+                and getattr(prev_content_event, "content", None)
+                and prev_content_event.content.role == role
+            ):
                 # Duplicate role detected! Merge parts.
                 _merge_counts[role] = _merge_counts.get(role, 0) + 1
-                if getattr(event.content, 'parts', None):
-                    if not getattr(prev_content_event.content, 'parts', None):
+                if getattr(event.content, "parts", None):
+                    if not getattr(prev_content_event.content, "parts", None):
                         prev_content_event.content.parts = []
                     prev_content_event.content.parts.extend(event.content.parts)
                 # Skip adding this event to healed_events (it is merged into prev)
@@ -2434,7 +3114,7 @@ def _heal_session_events(session, force_aggressive=False):
             else:
                 prev_content_event = event
         healed_events.append(event)
-    
+
     _total_merges = sum(_merge_counts.values())
     if _total_merges > 0 or _stripped_errors > 0:
         _merge_detail = ", ".join(f"{r}={c}" for r, c in sorted(_merge_counts.items()))
@@ -2459,21 +3139,22 @@ def _heal_session_events(session, force_aggressive=False):
     _is_lite = "lite" in _root_model
 
     def _event_char_size(_ev):
-        _content = getattr(_ev, 'content', None)
-        if not _content or not getattr(_content, 'parts', None):
+        _content = getattr(_ev, "content", None)
+        if not _content or not getattr(_content, "parts", None):
             return 0
         _sz = 0
         for _part in _content.parts:
-            _t = getattr(_part, 'text', None)
+            _t = getattr(_part, "text", None)
             if isinstance(_t, str):
                 _sz += len(_t)
-            _fr = getattr(_part, 'function_response', None)
-            if _fr and hasattr(_fr, 'response'):
+            _fr = getattr(_part, "function_response", None)
+            if _fr and hasattr(_fr, "response"):
                 try:
                     _sz += len(str(_fr.response))
                 except Exception:
                     pass
         return _sz
+
     _ctx_chars = sum(_event_char_size(_ev) for _ev in healed_events)
 
     # ~1M-token window. JA can be ~1 char/token, so trigger well below 1M chars
@@ -2497,33 +3178,51 @@ def _heal_session_events(session, force_aggressive=False):
 
         # 1. Truncate large content in event parts
         for _ev in healed_events:
-            _content = getattr(_ev, 'content', None)
-            if not _content or not getattr(_content, 'parts', None):
+            _content = getattr(_ev, "content", None)
+            if not _content or not getattr(_content, "parts", None):
                 continue
             for _part in _content.parts:
                 # Truncate long text parts (e.g. large SQL results as text)
-                _text = getattr(_part, 'text', None)
+                _text = getattr(_part, "text", None)
                 if isinstance(_text, str) and len(_text) > _MAX_TOOL_CHARS:
-                    _part.text = _text[:_MAX_TOOL_CHARS] + chr(10) + "...[TRUNCATED from " + str(len(_text)) + " chars]"
+                    _part.text = (
+                        _text[:_MAX_TOOL_CHARS]
+                        + chr(10)
+                        + "...[TRUNCATED from "
+                        + str(len(_text))
+                        + " chars]"
+                    )
                     _truncated_parts += 1
                 # Truncate function response payloads (nested dicts from MCP tools)
-                _fr = getattr(_part, 'function_response', None)
-                if _fr and hasattr(_fr, 'response') and isinstance(_fr.response, dict):
+                _fr = getattr(_part, "function_response", None)
+                if _fr and hasattr(_fr, "response") and isinstance(_fr.response, dict):
                     _before = str(_fr.response)
                     if len(_before) > _MAX_TOOL_CHARS:
-                        _fr.response = _truncate_response_deep(_fr.response, _MAX_TOOL_CHARS)
+                        _fr.response = _truncate_response_deep(
+                            _fr.response, _MAX_TOOL_CHARS
+                        )
                         _truncated_parts += 1
 
         # 2. Cap event count: keep first 2 (initial context) + most recent events
         _pre_cap = len(healed_events)
         if _pre_cap > _MAX_EVENTS:
-            healed_events = healed_events[:2] + healed_events[-(_MAX_EVENTS - 2):]
+            healed_events = healed_events[:2] + healed_events[-(_MAX_EVENTS - 2) :]
 
         if _truncated_parts > 0 or _pre_cap > _MAX_EVENTS:
             logger.log_text(
-                "[HEALER] Token reduction (" + _mode + "): ctx_chars=" + str(_ctx_chars)
-                + " truncated=" + str(_truncated_parts) + " parts, events "
-                + str(_pre_cap) + "->" + str(len(healed_events)) + " (max=" + str(_MAX_EVENTS) + ")"
+                "[HEALER] Token reduction ("
+                + _mode
+                + "): ctx_chars="
+                + str(_ctx_chars)
+                + " truncated="
+                + str(_truncated_parts)
+                + " parts, events "
+                + str(_pre_cap)
+                + "->"
+                + str(len(healed_events))
+                + " (max="
+                + str(_MAX_EVENTS)
+                + ")"
             )
 
     session.events = healed_events
@@ -2542,8 +3241,11 @@ def _heal_session_events(session, force_aggressive=False):
 # on the same instance, making an in-process lock sufficient.
 # =============================================================================
 _session_locks = {}
+
+
 def _get_session_lock(_sid):
     import asyncio as _sl_asyncio
+
     _lk = _session_locks.get(_sid)
     if _lk is None:
         _lk = _sl_asyncio.Lock()
@@ -2560,12 +3262,14 @@ def _get_session_lock(_sid):
 # event loop -> no extra locking; bounded to the most-recent entries.
 # =============================================================================
 _idem_results = {}
+
+
 def _store_idem_result(_key, _parts):
     if not _key or not _parts:
         return
     _idem_results[_key] = _parts
     if len(_idem_results) > 300:
-        for _old in list(_idem_results.keys())[:len(_idem_results) - 300]:
+        for _old in list(_idem_results.keys())[: len(_idem_results) - 300]:
             _idem_results.pop(_old, None)
 
 
@@ -2586,23 +3290,28 @@ def _rescope_replay_parts(_parts, _suffix):
     ('suggestions-<task>'); the extra suffix keeps the 'suggestions' prefix
     that downstream checks rely on.
     """
-    _sfx = re.sub(r'[^A-Za-z0-9_-]', '', str(_suffix or ''))[:48]
+    _sfx = re.sub(r"[^A-Za-z0-9_-]", "", str(_suffix or ""))[:48]
     if not _sfx or not _parts:
         return _parts
+
     def _rename(_obj):
         if isinstance(_obj, dict):
-            for _k in ('createSurface', 'updateComponents', 'updateDataModel'):
+            for _k in ("createSurface", "updateComponents", "updateDataModel"):
                 _v = _obj.get(_k)
-                if isinstance(_v, dict) and _v.get('surfaceId'):
-                    _v['surfaceId'] = str(_v['surfaceId']) + '-r' + _sfx
+                if isinstance(_v, dict) and _v.get("surfaceId"):
+                    _v["surfaceId"] = str(_v["surfaceId"]) + "-r" + _sfx
         elif isinstance(_obj, list):
             for _it in _obj:
                 _rename(_it)
+
     _out = []
     for _p in _parts:
         try:
-            _root = getattr(_p, 'root', None)
-            if isinstance(_root, a2a_types.DataPart) and getattr(_root, 'data', None) is not None:
+            _root = getattr(_p, "root", None)
+            if (
+                isinstance(_root, a2a_types.DataPart)
+                and getattr(_root, "data", None) is not None
+            ):
                 _cp = _p.model_copy(deep=True)
                 _rename(_cp.root.data)
                 _out.append(_cp)
@@ -2633,13 +3342,18 @@ def _rescope_replay_parts(_parts, _suffix):
 #     the Event schema; a blob written by a different version is discarded
 #     rather than fed to a validator that may not understand it.
 # =============================================================================
-_SESSION_PERSIST = os.environ.get("SESSION_PERSIST", "1").strip().lower() not in ("0", "false", "no")
+_SESSION_PERSIST = os.environ.get("SESSION_PERSIST", "1").strip().lower() not in (
+    "0",
+    "false",
+    "no",
+)
 _SESSION_MAX_EVENTS = int(os.environ.get("SESSION_MAX_EVENTS", "200"))
 # Firestore caps a document at 1 MiB; leave room for the metadata fields.
 _SESSION_BLOB_MAX_BYTES = 800000
 
 try:
     import importlib.metadata as _sp_meta
+
     _ADK_VERSION = _sp_meta.version("google-adk")
 except Exception:
     _ADK_VERSION = "unknown"
@@ -2650,12 +3364,15 @@ def _session_doc_ref(_session_id):
     if not (_SESSION_PERSIST and _session_id):
         return None
     import builtins as _sp_builtins
-    _fs = getattr(_sp_builtins, '_firestore_client', None)
+
+    _fs = getattr(_sp_builtins, "_firestore_client", None)
     _demo_id = os.environ.get("DEMO_ID", "")
     if not _fs or not _demo_id:
         return None
     # Firestore document ids may not contain '/'.
-    return _fs.collection(_demo_id + "_adk_sessions").document(str(_session_id).replace("/", "_"))
+    return _fs.collection(_demo_id + "_adk_sessions").document(
+        str(_session_id).replace("/", "_")
+    )
 
 
 def _session_persistable_state(_state):
@@ -2680,6 +3397,7 @@ async def _persist_session(_session, _session_id, _user_id):
         return
     try:
         import gzip as _sp_gzip
+
         _events = list(getattr(_session, "events", None) or [])
         _payload_events = []
         for _ev in _events[-_SESSION_MAX_EVENTS:]:
@@ -2691,32 +3409,51 @@ async def _persist_session(_session, _session_id, _user_id):
             "state": _session_persistable_state(getattr(_session, "state", None)),
             "events": _payload_events,
         }
-        _blob = _sp_gzip.compress(json.dumps(_payload, ensure_ascii=False).encode("utf-8"))
+        _blob = _sp_gzip.compress(
+            json.dumps(_payload, ensure_ascii=False).encode("utf-8")
+        )
         # Oversized history: drop the oldest events until it fits. Halving keeps
         # this to a couple of passes even on a very long session.
         while len(_blob) > _SESSION_BLOB_MAX_BYTES and len(_payload["events"]) > 1:
-            _payload["events"] = _payload["events"][len(_payload["events"]) // 2:]
-            _blob = _sp_gzip.compress(json.dumps(_payload, ensure_ascii=False).encode("utf-8"))
+            _payload["events"] = _payload["events"][len(_payload["events"]) // 2 :]
+            _blob = _sp_gzip.compress(
+                json.dumps(_payload, ensure_ascii=False).encode("utf-8")
+            )
         if len(_blob) > _SESSION_BLOB_MAX_BYTES:
-            logger.log_text("[session_persist] " + str(_session_id) + ": blob still "
-                            + str(len(_blob)) + " bytes after trimming - skipping flush")
+            logger.log_text(
+                "[session_persist] "
+                + str(_session_id)
+                + ": blob still "
+                + str(len(_blob))
+                + " bytes after trimming - skipping flush"
+            )
             # The surfaceId anchors are a few hundred bytes and have nothing to
             # do with why the history did not fit; dropping them too would cost
             # an unrendered card on the next cold start (v11.92).
-            _ref.set({"surface_registry": _snapshot_surface_registry(_session_id)}, merge=True)
+            _ref.set(
+                {"surface_registry": _snapshot_surface_registry(_session_id)},
+                merge=True,
+            )
             return
-        _ref.set({
-            "session_id": str(_session_id),
-            "user_id": str(_user_id),
-            "app_name": runner.app_name,
-            "adk_version": _ADK_VERSION,
-            "event_count": len(_payload["events"]),
-            "updated_at": datetime.now(timezone.utc).isoformat(),
-            "surface_registry": _snapshot_surface_registry(_session_id),
-            "blob": _blob,
-        })
+        _ref.set(
+            {
+                "session_id": str(_session_id),
+                "user_id": str(_user_id),
+                "app_name": runner.app_name,
+                "adk_version": _ADK_VERSION,
+                "event_count": len(_payload["events"]),
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+                "surface_registry": _snapshot_surface_registry(_session_id),
+                "blob": _blob,
+            }
+        )
     except Exception as _pe:
-        logger.log_text("[session_persist] flush failed for " + str(_session_id) + ": " + str(_pe)[:300])
+        logger.log_text(
+            "[session_persist] flush failed for "
+            + str(_session_id)
+            + ": "
+            + str(_pe)[:300]
+        )
 
 
 async def _restore_session(_session_id, _user_id, _initial_state):
@@ -2726,6 +3463,7 @@ async def _restore_session(_session_id, _user_id, _initial_state):
         return None
     try:
         import gzip as _sp_gzip
+
         _snap = _ref.get()
         if not _snap.exists:
             return None
@@ -2738,11 +3476,20 @@ async def _restore_session(_session_id, _user_id, _initial_state):
         try:
             _load_surface_registry(_session_id, _doc.get("surface_registry"))
         except Exception as _sre:
-            logger.log_text("[surface_rescope] anchor restore skipped: " + str(_sre)[:200])
+            logger.log_text(
+                "[surface_rescope] anchor restore skipped: " + str(_sre)[:200]
+            )
         _stored_version = _doc.get("adk_version", "")
         if _stored_version != _ADK_VERSION:
-            logger.log_text("[session_persist] " + str(_session_id) + ": discarding blob written by adk "
-                            + str(_stored_version) + " (running " + _ADK_VERSION + ")")
+            logger.log_text(
+                "[session_persist] "
+                + str(_session_id)
+                + ": discarding blob written by adk "
+                + str(_stored_version)
+                + " (running "
+                + _ADK_VERSION
+                + ")"
+            )
             return None
         _blob = _doc.get("blob")
         if not _blob:
@@ -2758,18 +3505,33 @@ async def _restore_session(_session_id, _user_id, _initial_state):
             session_id=_session_id,
         )
         from google.adk.events import Event as _AdkEvent
+
         _restored = 0
         for _raw in _payload.get("events") or []:
             try:
-                await runner.session_service.append_event(_session, _AdkEvent.model_validate(_raw))
+                await runner.session_service.append_event(
+                    _session, _AdkEvent.model_validate(_raw)
+                )
                 _restored += 1
             except Exception:
                 continue
-        logger.log_text("[session_persist] " + str(_session_id) + ": restored " + str(_restored)
-                        + "/" + str(len(_payload.get("events") or [])) + " events after a cold start")
+        logger.log_text(
+            "[session_persist] "
+            + str(_session_id)
+            + ": restored "
+            + str(_restored)
+            + "/"
+            + str(len(_payload.get("events") or []))
+            + " events after a cold start"
+        )
         return _session
     except Exception as _re:
-        logger.log_text("[session_persist] restore failed for " + str(_session_id) + ": " + str(_re)[:300])
+        logger.log_text(
+            "[session_persist] restore failed for "
+            + str(_session_id)
+            + ": "
+            + str(_re)[:300]
+        )
         return None
 
 
@@ -2785,13 +3547,18 @@ async def _restore_session(_session_id, _user_id, _initial_state):
 # request), we replay the cached parts instead of blanking the turn.
 # =============================================================================
 _session_last_artifact = {}
+
+
 def _store_session_artifact(_sid, _sig, _parts):
     if not _sid or not _parts:
         return
     _session_last_artifact[_sid] = (_sig, _parts)
     if len(_session_last_artifact) > 300:
-        for _old in list(_session_last_artifact.keys())[:len(_session_last_artifact) - 300]:
+        for _old in list(_session_last_artifact.keys())[
+            : len(_session_last_artifact) - 300
+        ]:
             _session_last_artifact.pop(_old, None)
+
 
 def _msg_signature(_run_args):
     # Stable across a GE regenerate (which keeps the same chip/text but may change
@@ -2799,23 +3566,30 @@ def _msg_signature(_run_args):
     # typed text. Deliberately ignores surfaceId (carries a per-turn UUID suffix).
     try:
         import json as _sj
-        _typed = ''
-        for _p in (getattr(_run_args.get('new_message'), 'parts', None) or []):
-            _t = getattr(_p, 'text', None)
+
+        _typed = ""
+        for _p in getattr(_run_args.get("new_message"), "parts", None) or []:
+            _t = getattr(_p, "text", None)
             if not _t:
                 continue
-            if 'userAction' in _t:
+            if "userAction" in _t:
                 try:
-                    _ua = _sj.loads(_t).get('userAction', {}) or {}
-                    _ctx = _ua.get('context', {}) or {}
-                    return 'ua|' + str(_ua.get('sourceComponentId', '')) + '|' + str(_ctx.get('text', ''))
+                    _ua = _sj.loads(_t).get("userAction", {}) or {}
+                    _ctx = _ua.get("context", {}) or {}
+                    return (
+                        "ua|"
+                        + str(_ua.get("sourceComponentId", ""))
+                        + "|"
+                        + str(_ctx.get("text", ""))
+                    )
                 except Exception:
                     pass
             else:
                 _typed = _t
-        return 'txt|' + _typed
+        return "txt|" + _typed
     except Exception:
-        return ''
+        return ""
+
 
 # =============================================================================
 # Inline render deadline (v10.80)
@@ -2858,19 +3632,25 @@ def _msg_signature(_run_args):
 # ~every 60s with no output and can error on very long turns. Capping gathering at
 # 180s (was 250s) bounds the turn; generate_image - the biggest single sink - is
 # reserved out earlier so the forced synthesis still fits. All env-tunable.
-_INLINE_OVERRUN_CONVERT = os.environ.get('INLINE_OVERRUN_CONVERT', '0') == '1'
-_INLINE_SOFT_TOOL_BUDGET_S = float(os.environ.get('INLINE_SOFT_TOOL_BUDGET_S', '180'))
-_INLINE_HARD_DEADLINE_S = float(os.environ.get('INLINE_HARD_DEADLINE_S', '600'))
+_INLINE_OVERRUN_CONVERT = os.environ.get("INLINE_OVERRUN_CONVERT", "0") == "1"
+_INLINE_SOFT_TOOL_BUDGET_S = float(os.environ.get("INLINE_SOFT_TOOL_BUDGET_S", "180"))
+_INLINE_HARD_DEADLINE_S = float(os.environ.get("INLINE_HARD_DEADLINE_S", "600"))
 # Cutoff for generate_image: the single biggest inline time sink (~30-40s); block
 # it well before the soft cutoff so the forced inline synthesis still fits the
 # budget. Offer the summary image as a one-click drill-down chip instead.
-_INLINE_IMAGE_BUDGET_S = float(os.environ.get('INLINE_IMAGE_BUDGET_S', '150'))
+_INLINE_IMAGE_BUDGET_S = float(os.environ.get("INLINE_IMAGE_BUDGET_S", "150"))
 # Control-action context texts that must NEVER be converted into a background
 # task (they carry no analysis intent of their own).
-_INLINE_CONTROL_PREFIXES = ('continue', 'check progress', 'view full report', 'open operations')
+_INLINE_CONTROL_PREFIXES = (
+    "continue",
+    "check progress",
+    "view full report",
+    "open operations",
+)
 # Internal re-prompt markers (synth/continue/chip salvage) that must not be
 # mistaken for a real user request when building background-conversion context.
-_INLINE_INTERNAL_MARKERS = ('using ', 'your previous', 'run the full-depth')
+_INLINE_INTERNAL_MARKERS = ("using ", "your previous", "run the full-depth")
+
 
 def _overrun_bg_prompt(_run_args):
     # Derive a full-depth background-task prompt for a turn that overran the
@@ -2879,40 +3659,48 @@ def _overrun_bg_prompt(_run_args):
     # actions (Continue / Check progress / View full report) and the bare
     # "User action triggered." sentinel - those must NOT spawn a background task.
     try:
-        _parts = getattr(_run_args.get('new_message'), 'parts', None) or []
+        _parts = getattr(_run_args.get("new_message"), "parts", None) or []
     except Exception:
-        return ''
+        return ""
     for _p in _parts:
-        _t = (getattr(_p, 'text', '') or '').strip()
+        _t = (getattr(_p, "text", "") or "").strip()
         if not _t:
             continue
         _ctx_text = _t
-        if _t.startswith('{'):
+        if _t.startswith("{"):
             try:
                 _obj = json.loads(_t)
-                _ctx_text = str((((_obj.get('userAction') or {}).get('context') or {}).get('text') or ''))
+                _ctx_text = str(
+                    (
+                        ((_obj.get("userAction") or {}).get("context") or {}).get(
+                            "text"
+                        )
+                        or ""
+                    )
+                )
             except Exception:
-                _ctx_text = ''
+                _ctx_text = ""
         _ctx_text = _ctx_text.strip()
-        if not _ctx_text or _ctx_text.lower() == 'user action triggered.':
+        if not _ctx_text or _ctx_text.lower() == "user action triggered.":
             continue
         _low = _ctx_text.lower()
         if any(_low.startswith(_cp) for _cp in _INLINE_CONTROL_PREFIXES):
-            return ''
+            return ""
         # Strip a leading "Run Inline:" / "Run in Background:" mode prefix.
-        for _pfx in ('run inline:', 'run in background:'):
+        for _pfx in ("run inline:", "run in background:"):
             if _low.startswith(_pfx):
-                _ctx_text = _ctx_text[len(_pfx):].strip()
+                _ctx_text = _ctx_text[len(_pfx) :].strip()
                 break
         # Drop a trailing "(Quick first-pass: ...)" clause (ascii or fullwidth).
-        for _op in ('(quick first-pass', chr(0xFF08) + 'quick first-pass'):
+        for _op in ("(quick first-pass", chr(0xFF08) + "quick first-pass"):
             _qi = _ctx_text.lower().rfind(_op)
             if _qi != -1:
                 _ctx_text = _ctx_text[:_qi].strip()
                 break
         if _ctx_text:
             return _ctx_text
-    return ''
+    return ""
+
 
 def _recent_user_texts(_session, _exclude, _limit=2):
     # Pull the last few genuine user-request texts from the session (newest
@@ -2921,13 +3709,13 @@ def _recent_user_texts(_session, _exclude, _limit=2):
     # follow-up (e.g. "now run the threshold analysis") depends on.
     _out = []
     try:
-        for _ev in reversed(getattr(_session, 'events', None) or []):
-            _c = getattr(_ev, 'content', None)
-            if not _c or getattr(_c, 'role', '') != 'user':
+        for _ev in reversed(getattr(_session, "events", None) or []):
+            _c = getattr(_ev, "content", None)
+            if not _c or getattr(_c, "role", "") != "user":
                 continue
-            for _pp in (getattr(_c, 'parts', None) or []):
-                _tt = (getattr(_pp, 'text', '') or '').strip()
-                if not _tt or _tt.startswith('{') or _tt == 'User action triggered.':
+            for _pp in getattr(_c, "parts", None) or []:
+                _tt = (getattr(_pp, "text", "") or "").strip()
+                if not _tt or _tt.startswith("{") or _tt == "User action triggered.":
                     continue
                 if _tt == _exclude:
                     continue
@@ -2943,6 +3731,7 @@ def _recent_user_texts(_session, _exclude, _limit=2):
     except Exception:
         pass
     return _out
+
 
 class AdkAgentToA2AExecutor(A2aAgentExecutor):
     # Note: Concurrent request dedup is handled at the Firestore level
@@ -2972,15 +3761,18 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
         # turn's response. context.task_id is unique per A2A task (= per turn);
         # consumed by _scope_suggestions_surface() via create_a2ui_part().
         try:
-            _turn_suffix = re.sub(r'[^A-Za-z0-9_-]', '', str(context.task_id or ''))[:64] or uuid.uuid4().hex
+            _turn_suffix = (
+                re.sub(r"[^A-Za-z0-9_-]", "", str(context.task_id or ""))[:64]
+                or uuid.uuid4().hex
+            )
             _current_suggestions_suffix.set(_turn_suffix)
         except Exception:
             pass
 
         run_args = part_converters.convert_a2a_request_to_adk_run_args(context)
 
-        session_id = run_args['session_id']
-        user_id = run_args['user_id']
+        session_id = run_args["session_id"]
+        user_id = run_args["user_id"]
 
         if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
             # Orphan-recovery sweep (v11.56). At the default --min-instances 0 an
@@ -2995,12 +3787,17 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
             # Off-thread: the sweep does a blocking Firestore read plus an
             # interaction GET, and this is the event loop.
             try:
-                _ma_healed = await asyncio.to_thread(_agent_tools._ma_sweep_orphaned_tasks)
+                _ma_healed = await asyncio.to_thread(
+                    _agent_tools._ma_sweep_orphaned_tasks
+                )
                 if _ma_healed:
-                    logger.log_text('[ma_sweep] finalized ' + str(_ma_healed)
-                                    + ' orphaned autonomous ticket(s) at request entry')
+                    logger.log_text(
+                        "[ma_sweep] finalized "
+                        + str(_ma_healed)
+                        + " orphaned autonomous ticket(s) at request entry"
+                    )
             except Exception as _ma_sweep_err:
-                logger.log_text('[ma_sweep] sweep skipped: ' + str(_ma_sweep_err)[:200])
+                logger.log_text("[ma_sweep] sweep skipped: " + str(_ma_sweep_err)[:200])
 
             # Deterministic completion delivery (v11.0): the state-based
             # {_bg_task_results} injection proved too weak on busy turns - a
@@ -3012,12 +3809,13 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
             # whichever agent ends up answering the turn.
             try:
                 import builtins as _ma_note_b
-                _ma_fs = getattr(_ma_note_b, '_firestore_client', None)
-                _ma_demo = os.environ.get('DEMO_ID', '')
-                _ma_nm = run_args.get('new_message')
+
+                _ma_fs = getattr(_ma_note_b, "_firestore_client", None)
+                _ma_demo = os.environ.get("DEMO_ID", "")
+                _ma_nm = run_args.get("new_message")
 
                 # Lever C: Check session state skip condition before touching Firestore
-                _active_tickets = getattr(_ma_note_b, '_active_task_tickets', None)
+                _active_tickets = getattr(_ma_note_b, "_active_task_tickets", None)
                 _has_tasks = bool(_active_tickets and _active_tickets.get(session_id))
                 if not _has_tasks:
                     try:
@@ -3026,86 +3824,148 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
                             user_id=user_id,
                             session_id=session_id,
                         )
-                        if _sess_check is not None and hasattr(_sess_check, 'state'):
-                            _has_tasks = _sess_check.state.get('_has_autonomous_tasks', False)
+                        if _sess_check is not None and hasattr(_sess_check, "state"):
+                            _has_tasks = _sess_check.state.get(
+                                "_has_autonomous_tasks", False
+                            )
                     except Exception:
                         pass
 
-                if _has_tasks and _ma_fs and _ma_demo and _ma_nm is not None and getattr(_ma_nm, 'parts', None) is not None:
+                if (
+                    _has_tasks
+                    and _ma_fs
+                    and _ma_demo
+                    and _ma_nm is not None
+                    and getattr(_ma_nm, "parts", None) is not None
+                ):
+
                     def _query_and_ack_tasks_sync(fs_client, demo_id, sess_id):
                         try:
                             # Use atomic claim to prevent race condition across concurrent SSE streams
                             # Only unacknowledged tasks in completed/failed state are claimed
-                            docs = fs_client.collection(demo_id + '_task_executions').where(
-                                'reported_to_user', '==', False).where(
-                                'status', 'in', ['completed', 'failed']).limit(3).stream()
+                            docs = (
+                                fs_client.collection(demo_id + "_task_executions")
+                                .where("reported_to_user", "==", False)
+                                .where("status", "in", ["completed", "failed"])
+                                .limit(3)
+                                .stream()
+                            )
                             ret = []
                             for doc in docs:
                                 d = doc.to_dict()
                                 try:
-                                    doc.reference.update({'reported_to_user': True})
+                                    doc.reference.update({"reported_to_user": True})
                                     ret.append((doc.id, d))
                                 except Exception:
                                     continue
-                            
+
                             # Multi-task tracking: Check if any tasks remain in flight ('submitted', 'working')
-                            active_query = fs_client.collection(demo_id + '_task_executions').where(
-                                'status', 'in', ['submitted', 'working']).limit(1).stream()
+                            active_query = (
+                                fs_client.collection(demo_id + "_task_executions")
+                                .where("status", "in", ["submitted", "working"])
+                                .limit(1)
+                                .stream()
+                            )
                             has_remaining_active = any(True for _ in active_query)
                             return ret, has_remaining_active
                         except Exception as e:
-                            logger.log_text('[ma_task_query] sync error: ' + str(e)[:200])
+                            logger.log_text(
+                                "[ma_task_query] sync error: " + str(e)[:200]
+                            )
                             return [], True
 
-                    _ma_records, _has_active = await asyncio.to_thread(_query_and_ack_tasks_sync, _ma_fs, _ma_demo, session_id)
+                    _ma_records, _has_active = await asyncio.to_thread(
+                        _query_and_ack_tasks_sync, _ma_fs, _ma_demo, session_id
+                    )
                     _ma_notes = []
                     for _tid, _ma_ndd in _ma_records:
-                        _ma_full = _ma_ndd.get('result_summary', '') or ''
-                        _ma_note = ('Task ticket ' + _ma_ndd.get('task_id', '') + ' status: ' + _ma_ndd.get('status', '')
-                                    + '. Result summary (first 400 chars): ' + _ma_full[:400])
-                        _ma_links = re.findall(r'https://(?:docs|drive|sheets|slides)[.]google[.]com/[A-Za-z0-9./?=&#%_+:~@-]+', _ma_full)
+                        _ma_full = _ma_ndd.get("result_summary", "") or ""
+                        _ma_note = (
+                            "Task ticket "
+                            + _ma_ndd.get("task_id", "")
+                            + " status: "
+                            + _ma_ndd.get("status", "")
+                            + ". Result summary (first 400 chars): "
+                            + _ma_full[:400]
+                        )
+                        _ma_links = re.findall(
+                            r"https://(?:docs|drive|sheets|slides)[.]google[.]com/[A-Za-z0-9./?=&#%_+:~@-]+",
+                            _ma_full,
+                        )
                         if _ma_links:
-                            _ma_note = _ma_note + ' Workspace links found in the full report: ' + ' '.join(_ma_links[:5])
-                        if 'DELIVERABLE DOWNLOADS' in _ma_full:
-                            _ma_dl = [_l for _l in _ma_full.split(chr(10)) if _l.strip().startswith('- [')][:5]
+                            _ma_note = (
+                                _ma_note
+                                + " Workspace links found in the full report: "
+                                + " ".join(_ma_links[:5])
+                            )
+                        if "DELIVERABLE DOWNLOADS" in _ma_full:
+                            _ma_dl = [
+                                _l
+                                for _l in _ma_full.split(chr(10))
+                                if _l.strip().startswith("- [")
+                            ][:5]
                             if _ma_dl:
-                                _ma_note = (_ma_note + ' Deliverable download links (present these to the user as '
-                                            'markdown links in the announcement; an .html link opens as an interactive '
-                                            'page in the browser): ' + ' '.join(_ma_dl))
-                        if 'SYSTEM CHECK (auto-generated): no deliverable files' in _ma_full:
-                            _ma_note = (_ma_note + ' WARNING: the task uploaded NO deliverable files - any files the '
-                                        'summary mentions exist only in the sandbox and were NOT delivered. Tell the '
-                                        'user honestly and offer a follow-up autonomous task to upload them (delegate '
-                                        'it with deliverables_for_task_id set to this ticket-id so the links attach '
-                                        'to this task).')
+                                _ma_note = (
+                                    _ma_note
+                                    + " Deliverable download links (present these to the user as "
+                                    "markdown links in the announcement; an .html link opens as an interactive "
+                                    "page in the browser): " + " ".join(_ma_dl)
+                                )
+                        if (
+                            "SYSTEM CHECK (auto-generated): no deliverable files"
+                            in _ma_full
+                        ):
+                            _ma_note = (
+                                _ma_note
+                                + " WARNING: the task uploaded NO deliverable files - any files the "
+                                "summary mentions exist only in the sandbox and were NOT delivered. Tell the "
+                                "user honestly and offer a follow-up autonomous task to upload them (delegate "
+                                "it with deliverables_for_task_id set to this ticket-id so the links attach "
+                                "to this task)."
+                            )
                         _ma_notes.append(_ma_note)
                     if _ma_notes:
-                        _ma_note_text = ('SYSTEM NOTE (auto-generated; the user did NOT type this): a background task just finished. '
-                                         'BEFORE addressing the user message above, announce this result briefly in the user language, '
-                                         'and include a suggestion chip labelled with the localized equivalent of View Full Report whose '
-                                         'action event context.prompt is: Show the full detailed report for task <ticket-id>. Details: ' + ' | '.join(_ma_notes))
-                        if (os.environ.get("ENABLE_WORKSPACE_MCP") == "1" or os.environ.get("ENABLE_WORKSPACE_AUTH") == "1"):
-                            _ma_note_text = (_ma_note_text
-                                             + ' DRIVE HANDLING: if the summary or the Workspace links above show the autonomous '
-                                               'agent ALREADY saved the output to Google Drive / Docs / Slides / Sheets, that save '
-                                               'is DONE - present it as fact with those links as markdown links and do NOT call '
-                                               'save_deliverables_to_drive. Only when the original request asked for Drive but the '
-                                               'report confirms no completed Drive save (no Workspace links, or it says the save '
-                                               'failed), call save_deliverables_to_drive in this turn. If that tool returns '
-                                               'not_found, it only means no staged copies exist - NEVER tell the user the task '
-                                               'produced no files; check get_autonomous_task_status for the full report instead. '
-                                               'For deliverables NOT yet in Drive, offer a chip labelled with the localized '
-                                               'equivalent of Save to Google Drive, whose action event context.prompt is: '
-                                               'Save the deliverables of task <ticket-id> to Google Drive.')
+                        _ma_note_text = (
+                            "SYSTEM NOTE (auto-generated; the user did NOT type this): a background task just finished. "
+                            "BEFORE addressing the user message above, announce this result briefly in the user language, "
+                            "and include a suggestion chip labelled with the localized equivalent of View Full Report whose "
+                            "action event context.prompt is: Show the full detailed report for task <ticket-id>. Details: "
+                            + " | ".join(_ma_notes)
+                        )
+                        if (
+                            os.environ.get("ENABLE_WORKSPACE_MCP") == "1"
+                            or os.environ.get("ENABLE_WORKSPACE_AUTH") == "1"
+                        ):
+                            _ma_note_text = (
+                                _ma_note_text
+                                + " DRIVE HANDLING: if the summary or the Workspace links above show the autonomous "
+                                "agent ALREADY saved the output to Google Drive / Docs / Slides / Sheets, that save "
+                                "is DONE - present it as fact with those links as markdown links and do NOT call "
+                                "save_deliverables_to_drive. Only when the original request asked for Drive but the "
+                                "report confirms no completed Drive save (no Workspace links, or it says the save "
+                                "failed), call save_deliverables_to_drive in this turn. If that tool returns "
+                                "not_found, it only means no staged copies exist - NEVER tell the user the task "
+                                "produced no files; check get_autonomous_task_status for the full report instead. "
+                                "For deliverables NOT yet in Drive, offer a chip labelled with the localized "
+                                "equivalent of Save to Google Drive, whose action event context.prompt is: "
+                                "Save the deliverables of task <ticket-id> to Google Drive."
+                            )
                         _ma_nm.parts.append(genai_types.Part(text=_ma_note_text))
-                        logger.log_text('[managed_agent] appended completion note for ' + str(len(_ma_notes)) + ' task(s) to the user message')
+                        logger.log_text(
+                            "[managed_agent] appended completion note for "
+                            + str(len(_ma_notes))
+                            + " task(s) to the user message"
+                        )
 
                     # Multi-Task Safe State Management:
                     if not _has_active:
                         if _active_tickets and session_id in _active_tickets:
                             _active_tickets[session_id].clear()
 
-                if (os.environ.get("ENABLE_WORKSPACE_MCP") == "1" or os.environ.get("ENABLE_WORKSPACE_AUTH") == "1"):
+                if (
+                    os.environ.get("ENABLE_WORKSPACE_MCP") == "1"
+                    or os.environ.get("ENABLE_WORKSPACE_AUTH") == "1"
+                ):
                     # Rotating Workspace-token objects (best-effort, throttled to one
                     # refresh per 120s): every user turn carries a FRESH user token,
                     # so we mirror it into autonomous/<task>/.wstoken for each ACTIVE
@@ -3115,37 +3975,69 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
                     # tokens per request).
                     try:
                         import time as _ma_tt
-                        _ma_tok = getattr(_ma_note_b, '_workspace_oauth_token', '')
-                        _ma_last_rot = getattr(_ma_note_b, '_ma_token_obj_ts', 0)
+
+                        _ma_tok = getattr(_ma_note_b, "_workspace_oauth_token", "")
+                        _ma_last_rot = getattr(_ma_note_b, "_ma_token_obj_ts", 0)
                         if _ma_tok and (_ma_tt.time() - _ma_last_rot) > 120:
                             _ma_note_b._ma_token_obj_ts = _ma_tt.time()
-                            def _ma_rotate_token_objects(_tok=_ma_tok, _fsc=_ma_fs, _demo=_ma_demo):
+
+                            def _ma_rotate_token_objects(
+                                _tok=_ma_tok, _fsc=_ma_fs, _demo=_ma_demo
+                            ):
                                 try:
-                                    _bkt = os.environ.get('DASHBOARDS_BUCKET', '').strip()
+                                    _bkt = os.environ.get(
+                                        "DASHBOARDS_BUCKET", ""
+                                    ).strip()
                                     if not _bkt:
                                         return
                                     from google.cloud import storage as _st
+
                                     _cl = _st.Client()
-                                    _actives = _fsc.collection(_demo + '_task_executions').where(
-                                        'status', 'in', ['submitted', 'working']).limit(5).stream()
+                                    _actives = (
+                                        _fsc.collection(_demo + "_task_executions")
+                                        .where("status", "in", ["submitted", "working"])
+                                        .limit(5)
+                                        .stream()
+                                    )
                                     for _rd in _actives:
-                                        _tid = _rd.to_dict().get('task_id', '')
+                                        _tid = _rd.to_dict().get("task_id", "")
                                         if not _tid:
                                             continue
-                                        _dsnap = _fsc.collection(_demo + '_task_definitions').document(_tid).get()
-                                        if _dsnap.exists and _dsnap.to_dict().get('task_type') == 'autonomous':
-                                            _cl.bucket(_bkt).blob('autonomous/' + _tid + '/.wstoken').upload_from_string(_tok, content_type='text/plain')
+                                        _dsnap = (
+                                            _fsc.collection(_demo + "_task_definitions")
+                                            .document(_tid)
+                                            .get()
+                                        )
+                                        if (
+                                            _dsnap.exists
+                                            and _dsnap.to_dict().get("task_type")
+                                            == "autonomous"
+                                        ):
+                                            _cl.bucket(_bkt).blob(
+                                                "autonomous/" + _tid + "/.wstoken"
+                                            ).upload_from_string(
+                                                _tok, content_type="text/plain"
+                                            )
                                 except Exception:
                                     pass
+
                             import asyncio as _ma_aio2
-                            _ma_aio2.get_running_loop().run_in_executor(None, _ma_rotate_token_objects)
+
+                            _ma_aio2.get_running_loop().run_in_executor(
+                                None, _ma_rotate_token_objects
+                            )
                     except Exception:
                         pass
 
             except Exception as _ma_note_err:
-                logger.log_text('[managed_agent] completion-note injection failed: ' + str(_ma_note_err)[:200])
-            if (os.environ.get("ENABLE_WORKSPACE_MCP") == "1" or os.environ.get("ENABLE_WORKSPACE_AUTH") == "1"):
-
+                logger.log_text(
+                    "[managed_agent] completion-note injection failed: "
+                    + str(_ma_note_err)[:200]
+                )
+            if (
+                os.environ.get("ENABLE_WORKSPACE_MCP") == "1"
+                or os.environ.get("ENABLE_WORKSPACE_AUTH") == "1"
+            ):
                 # Rotating Workspace-token objects for ACTIVE autonomous tasks: the
                 # sandbox re-fetches the current user token via a pre-signed URL when
                 # its snapshot expires. Refreshed on user turns, throttled to 120s,
@@ -3153,47 +4045,80 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
                 try:
                     import time as _ma_tt
                     import builtins as _ma_tb
-                    _ma_tok = getattr(_ma_tb, '_workspace_oauth_token', '')
-                    _ma_fs2 = getattr(_ma_tb, '_firestore_client', None)
-                    _ma_demo2 = os.environ.get('DEMO_ID', '')
-                    if _ma_tok and _ma_fs2 and _ma_demo2 and _ma_tt.time() - getattr(_ma_tb, '_ma_token_obj_ts', 0) > 120:
+
+                    _ma_tok = getattr(_ma_tb, "_workspace_oauth_token", "")
+                    _ma_fs2 = getattr(_ma_tb, "_firestore_client", None)
+                    _ma_demo2 = os.environ.get("DEMO_ID", "")
+                    if (
+                        _ma_tok
+                        and _ma_fs2
+                        and _ma_demo2
+                        and _ma_tt.time() - getattr(_ma_tb, "_ma_token_obj_ts", 0) > 120
+                    ):
                         _ma_tb._ma_token_obj_ts = _ma_tt.time()
+
                         def _ma_rotate_token_objects():
                             try:
                                 from google.cloud import storage as _st
-                                _bkt = os.environ.get('DASHBOARDS_BUCKET', '').strip()
+
+                                _bkt = os.environ.get("DASHBOARDS_BUCKET", "").strip()
                                 if not _bkt:
                                     return
                                 _cl = _st.Client()
-                                _run = _ma_fs2.collection(_ma_demo2 + '_task_executions').where(
-                                    'status', 'in', ['submitted', 'working']).limit(5).stream()
+                                _run = (
+                                    _ma_fs2.collection(_ma_demo2 + "_task_executions")
+                                    .where("status", "in", ["submitted", "working"])
+                                    .limit(5)
+                                    .stream()
+                                )
                                 for _rd in _run:
-                                    _tid = _rd.to_dict().get('task_id', '')
+                                    _tid = _rd.to_dict().get("task_id", "")
                                     if not _tid:
                                         continue
-                                    _dsnap = _ma_fs2.collection(_ma_demo2 + '_task_definitions').document(_tid).get()
-                                    if _dsnap.exists and _dsnap.to_dict().get('task_type') == 'autonomous':
-                                        _cl.bucket(_bkt).blob('autonomous/' + _tid + '/.wstoken').upload_from_string(_ma_tok, content_type='text/plain')
+                                    _dsnap = (
+                                        _ma_fs2.collection(
+                                            _ma_demo2 + "_task_definitions"
+                                        )
+                                        .document(_tid)
+                                        .get()
+                                    )
+                                    if (
+                                        _dsnap.exists
+                                        and _dsnap.to_dict().get("task_type")
+                                        == "autonomous"
+                                    ):
+                                        _cl.bucket(_bkt).blob(
+                                            "autonomous/" + _tid + "/.wstoken"
+                                        ).upload_from_string(
+                                            _ma_tok, content_type="text/plain"
+                                        )
                             except Exception:
                                 pass
+
                         import asyncio as _ma_aio3
-                        _ma_aio3.get_running_loop().run_in_executor(None, _ma_rotate_token_objects)
+
+                        _ma_aio3.get_running_loop().run_in_executor(
+                            None, _ma_rotate_token_objects
+                        )
                 except Exception:
                     pass
-
 
         # v10.73: arm the cross-turn surfaceId reuse guard for THIS invocation
         # (consumed by _rescope_reused_surfaces() via create_a2ui_part()). The
         # suffix is strictly [0-9a-f] so renamed ids stay normalizable.
         try:
-            _sg_suffix = re.sub(r'[^a-f0-9]', '', str(context.task_id or '').lower())[:12]
+            _sg_suffix = re.sub(r"[^a-f0-9]", "", str(context.task_id or "").lower())[
+                :12
+            ]
             if len(_sg_suffix) < 4:
                 _sg_suffix = uuid.uuid4().hex[:12]
-            _current_surface_guard.set({
-                'registry': _get_surface_registry(session_id),
-                'task': str(context.task_id or '') or _sg_suffix,
-                'suffix': _sg_suffix,
-            })
+            _current_surface_guard.set(
+                {
+                    "registry": _get_surface_registry(session_id),
+                    "task": str(context.task_id or "") or _sg_suffix,
+                    "suffix": _sg_suffix,
+                }
+            )
         except Exception:
             pass
 
@@ -3211,64 +4136,86 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
         # Typed messages (no userAction timestamp) are never deduped.
         # =============================================================================
         _idem_key_raw = None
-        _idem_src = ''
+        _idem_src = ""
         try:
             import json as _idem_json
+
             _ua_ts = None
-            _ua_surface = ''
-            _ua_source = ''
-            for _p in (getattr(run_args.get('new_message'), 'parts', None) or []):
-                _pt = getattr(_p, 'text', None)
-                if not (_pt and 'userAction' in _pt):
+            _ua_surface = ""
+            _ua_source = ""
+            for _p in getattr(run_args.get("new_message"), "parts", None) or []:
+                _pt = getattr(_p, "text", None)
+                if not (_pt and "userAction" in _pt):
                     continue
                 try:
-                    _ua_obj = _idem_json.loads(_pt).get('userAction', {}) or {}
+                    _ua_obj = _idem_json.loads(_pt).get("userAction", {}) or {}
                 except Exception:
                     _ua_obj = {}
-                _ua_ts = _ua_obj.get('timestamp')
-                _ua_surface = str(_ua_obj.get('surfaceId', ''))
-                _ua_source = str(_ua_obj.get('sourceComponentId', ''))
+                _ua_ts = _ua_obj.get("timestamp")
+                _ua_surface = str(_ua_obj.get("surfaceId", ""))
+                _ua_source = str(_ua_obj.get("sourceComponentId", ""))
                 if _ua_ts:
                     break
             if _ua_ts:
                 import hashlib as _idem_hl
+
                 # sha256, not sha1: this is only an idempotency cache key, never a
                 # credential digest, but session_id is in it and a weak algorithm
                 # here costs nothing to avoid. Rolling this out makes in-flight
                 # duplicate presses miss the cache exactly once, on the deploy.
                 _idem_key_raw = _idem_hl.sha256(
-                    (session_id + '|' + _ua_surface + '|' + _ua_source + '|' + str(_ua_ts)).encode('utf-8')
+                    (
+                        session_id
+                        + "|"
+                        + _ua_surface
+                        + "|"
+                        + _ua_source
+                        + "|"
+                        + str(_ua_ts)
+                    ).encode("utf-8")
                 ).hexdigest()
                 _idem_src = _ua_source
         except Exception as _idem_err:
-            logger.log_text("[idempotency] key parse skipped (non-fatal): " + str(_idem_err)[:160])
+            logger.log_text(
+                "[idempotency] key parse skipped (non-fatal): " + str(_idem_err)[:160]
+            )
 
         # Serialize on the session lock (fail OPEN on timeout), then claim/replay/run.
         import asyncio as _y2_asyncio
+
         _sess_lock = _get_session_lock(session_id)
         _y2_held = False
         try:
             await _y2_asyncio.wait_for(_sess_lock.acquire(), timeout=850)
             _y2_held = True
         except Exception as _y2_err:
-            logger.log_text("[session_lock] acquire skipped (non-fatal): " + str(_y2_err)[:120])
+            logger.log_text(
+                "[session_lock] acquire skipped (non-fatal): " + str(_y2_err)[:120]
+            )
         try:
             _winner_key = None
             if _idem_key_raw:
                 try:
                     import builtins as _idem_bi
                     from google.api_core import exceptions as _idem_exc
-                    _idem_fs = getattr(_idem_bi, '_firestore_client', None)
+
+                    _idem_fs = getattr(_idem_bi, "_firestore_client", None)
                     _idem_demo = os.environ.get("DEMO_ID", "")
                     if _idem_fs and _idem_demo:
-                        _idem_ref = _idem_fs.collection(_idem_demo + "_action_idempotency").document(_idem_key_raw)
+                        _idem_ref = _idem_fs.collection(
+                            _idem_demo + "_action_idempotency"
+                        ).document(_idem_key_raw)
                         _is_dup = False
                         try:
-                            _idem_ref.create({
-                                'claimed_at': datetime.now(timezone.utc).isoformat(),
-                                'session_id': session_id,
-                                'source_component_id': _idem_src,
-                            })
+                            _idem_ref.create(
+                                {
+                                    "claimed_at": datetime.now(
+                                        timezone.utc
+                                    ).isoformat(),
+                                    "session_id": session_id,
+                                    "source_component_id": _idem_src,
+                                }
+                            )
                         except _idem_exc.AlreadyExists:
                             _is_dup = True
                         if _is_dup:
@@ -3277,10 +4224,15 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
                             # Re-scope surfaceIds so the replayed cards actually
                             # render on this turn (v10.72, see _rescope_replay_parts).
                             _rp_parts = _rescope_replay_parts(
-                                _idem_results.get(_idem_key_raw), context.task_id)
+                                _idem_results.get(_idem_key_raw), context.task_id
+                            )
                             logger.log_text(
-                                "[idempotency] duplicate press -> replay src=" + _idem_src
-                                + " key=" + _idem_key_raw[:12] + " parts=" + str(len(_rp_parts) if _rp_parts else 0)
+                                "[idempotency] duplicate press -> replay src="
+                                + _idem_src
+                                + " key="
+                                + _idem_key_raw[:12]
+                                + " parts="
+                                + str(len(_rp_parts) if _rp_parts else 0)
                             )
                             if _rp_parts:
                                 # v11.70: bare working transition first, then the
@@ -3290,13 +4242,24 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
                                 await event_queue.enqueue_event(
                                     TaskStatusUpdateEvent(
                                         task_id=context.task_id,
-                                        status=TaskStatus(state=TaskState.working, timestamp=datetime.now(timezone.utc).isoformat()),
+                                        status=TaskStatus(
+                                            state=TaskState.working,
+                                            timestamp=datetime.now(
+                                                timezone.utc
+                                            ).isoformat(),
+                                        ),
                                         context_id=context.context_id,
                                         final=False,
                                         metadata={
-                                            _get_adk_metadata_key('app_name'): runner.app_name,
-                                            _get_adk_metadata_key('user_id'): run_args['user_id'],
-                                            _get_adk_metadata_key('session_id'): run_args['session_id'],
+                                            _get_adk_metadata_key(
+                                                "app_name"
+                                            ): runner.app_name,
+                                            _get_adk_metadata_key("user_id"): run_args[
+                                                "user_id"
+                                            ],
+                                            _get_adk_metadata_key(
+                                                "session_id"
+                                            ): run_args["session_id"],
                                         },
                                     )
                                 )
@@ -3305,8 +4268,14 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
                                         task_id=context.task_id,
                                         status=TaskStatus(
                                             state=TaskState.working,
-                                            message=Message(message_id=str(uuid.uuid4()), role=Role.agent, parts=_rp_parts),
-                                            timestamp=datetime.now(timezone.utc).isoformat(),
+                                            message=Message(
+                                                message_id=str(uuid.uuid4()),
+                                                role=Role.agent,
+                                                parts=_rp_parts,
+                                            ),
+                                            timestamp=datetime.now(
+                                                timezone.utc
+                                            ).isoformat(),
                                         ),
                                         context_id=context.context_id,
                                         final=False,
@@ -3317,7 +4286,10 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
                                         task_id=context.task_id,
                                         last_chunk=True,
                                         context_id=context.context_id,
-                                        artifact=Artifact(artifact_id=str(uuid.uuid4()), parts=_rp_parts),
+                                        artifact=Artifact(
+                                            artifact_id=str(uuid.uuid4()),
+                                            parts=_rp_parts,
+                                        ),
                                     )
                                 )
                             await event_queue.enqueue_event(
@@ -3326,7 +4298,9 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
                                     context_id=context.context_id,
                                     status=TaskStatus(
                                         state=TaskState.completed,
-                                        timestamp=datetime.now(timezone.utc).isoformat(),
+                                        timestamp=datetime.now(
+                                            timezone.utc
+                                        ).isoformat(),
                                     ),
                                     final=True,
                                 )
@@ -3335,9 +4309,20 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
                         else:
                             _winner_key = _idem_key_raw
                 except Exception as _claim_err:
-                    logger.log_text("[idempotency] claim skipped (non-fatal): " + str(_claim_err)[:160])
+                    logger.log_text(
+                        "[idempotency] claim skipped (non-fatal): "
+                        + str(_claim_err)[:160]
+                    )
             try:
-                await self._process_request_body(context, event_queue, runner, run_args, session_id, user_id, idem_key=_winner_key)
+                await self._process_request_body(
+                    context,
+                    event_queue,
+                    runner,
+                    run_args,
+                    session_id,
+                    user_id,
+                    idem_key=_winner_key,
+                )
             finally:
                 # Mirror the turn to Firestore whatever happened — a turn that
                 # failed still moved the conversation forward, and losing that
@@ -3346,11 +4331,16 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
                 # turn cannot interleave a half-written history.
                 try:
                     _flush_sess = await runner.session_service.get_session(
-                        app_name=runner.app_name, user_id=user_id, session_id=session_id,
+                        app_name=runner.app_name,
+                        user_id=user_id,
+                        session_id=session_id,
                     )
                     await _persist_session(_flush_sess, session_id, user_id)
                 except Exception as _flush_err:
-                    logger.log_text("[session_persist] post-turn flush skipped: " + str(_flush_err)[:200])
+                    logger.log_text(
+                        "[session_persist] post-turn flush skipped: "
+                        + str(_flush_err)[:200]
+                    )
         finally:
             if _y2_held:
                 try:
@@ -3376,28 +4366,35 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
         auth_id = os.environ.get("GEMINI_AUTHORIZATION_ID")
         initial_state = {}
         token = None
-        
+
         # Extract token from context.call_context.state['headers']['authorization']
-        if hasattr(context, 'call_context') and context.call_context:
-            call_context_state = context.call_context.state if hasattr(context.call_context, 'state') else {}
-            if isinstance(call_context_state, dict) and 'headers' in call_context_state:
-                headers = call_context_state['headers']
-                if 'authorization' in headers:
-                    auth_header = headers['authorization']
+        if hasattr(context, "call_context") and context.call_context:
+            call_context_state = (
+                context.call_context.state
+                if hasattr(context.call_context, "state")
+                else {}
+            )
+            if isinstance(call_context_state, dict) and "headers" in call_context_state:
+                headers = call_context_state["headers"]
+                if "authorization" in headers:
+                    auth_header = headers["authorization"]
                     if auth_header.startswith("Bearer "):
-                        token = auth_header[7:] # Extract token after "Bearer "
-            
+                        token = auth_header[7:]  # Extract token after "Bearer "
+
         # Update the global token holder for Workspace MCP header_provider.
         # Uses builtins to share state across module boundaries.
         if token:
             import builtins
+
             builtins._workspace_oauth_token = token
-            logger.log_text(f"TOKEN SET via builtins._workspace_oauth_token (fp: {_tok_fp(token)}, len: {len(token)})")
+            logger.log_text(
+                f"TOKEN SET via builtins._workspace_oauth_token (fp: {_tok_fp(token)}, len: {len(token)})"
+            )
             # v11.6: per-session registry read by header_provider Strategy0.
             # This is the ONLY per-session store that stays fresh: mutating
             # session.state below does NOT persist (see comment there).
             try:
-                if not hasattr(builtins, '_ws_session_tokens'):
+                if not hasattr(builtins, "_ws_session_tokens"):
                     builtins._ws_session_tokens = {}
                 _wst = builtins._ws_session_tokens
                 _wst.pop(session_id, None)
@@ -3409,33 +4406,33 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
 
         if token and auth_id:
             initial_state[auth_id] = token
-            
+
         if session is None:
-          # Nothing in memory. Either this really is a new conversation, or the
-          # process that held it is gone (a scale-to-zero, a deploy, an instance
-          # recycle) — so look for a persisted copy before starting blank.
-          session = await _restore_session(session_id, user_id, initial_state)
+            # Nothing in memory. Either this really is a new conversation, or the
+            # process that held it is gone (a scale-to-zero, a deploy, an instance
+            # recycle) — so look for a persisted copy before starting blank.
+            session = await _restore_session(session_id, user_id, initial_state)
         if session is None:
-          session = await runner.session_service.create_session(
-              app_name=runner.app_name,
-              user_id=user_id,
-              state=initial_state,
-              session_id=session_id,
-          )
+            session = await runner.session_service.create_session(
+                app_name=runner.app_name,
+                user_id=user_id,
+                state=initial_state,
+                session_id=session_id,
+            )
         else:
-          # Update state if token is present in the new request.
-          # v11.6 NOTE: this mutation does NOT persist - InMemorySessionService.
-          # get_session returns a COPY, so the stored session keeps the
-          # CREATE-time token forever (confirmed live 2026-07-16: it went stale
-          # after the ~1h rotation and broke Drive saves). Kept only so code
-          # reading THIS in-memory copy within the turn sees the fresh value;
-          # the durable fresh sources are builtins._workspace_oauth_token and
-          # builtins._ws_session_tokens (header_provider Strategies 0/1).
-          if token and auth_id:
-              session.state[auth_id] = token
-          # Clear stale tool results from previous turns to prevent accidental force-injection
-          session.state.pop('_last_tool_result', None)
-          run_args['session_id'] = session.id
+            # Update state if token is present in the new request.
+            # v11.6 NOTE: this mutation does NOT persist - InMemorySessionService.
+            # get_session returns a COPY, so the stored session keeps the
+            # CREATE-time token forever (confirmed live 2026-07-16: it went stale
+            # after the ~1h rotation and broke Drive saves). Kept only so code
+            # reading THIS in-memory copy within the turn sees the fresh value;
+            # the durable fresh sources are builtins._workspace_oauth_token and
+            # builtins._ws_session_tokens (header_provider Strategies 0/1).
+            if token and auth_id:
+                session.state[auth_id] = token
+            # Clear stale tool results from previous turns to prevent accidental force-injection
+            session.state.pop("_last_tool_result", None)
+            run_args["session_id"] = session.id
 
         # Heal the session history before running the agent to prevent MALFORMED_FUNCTION_CALL errors
         # caused by concurrent request race conditions (duplicate roles) or crash-recovery (consecutive user roles).
@@ -3476,9 +4473,13 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
                 "show the full detailed report for task",
                 "check progress of task",
             )
-            if not _gate_skip and any(_gate_l.startswith(_p) for _p in _CMD_CHIP_PREFIXES):
+            if not _gate_skip and any(
+                _gate_l.startswith(_p) for _p in _CMD_CHIP_PREFIXES
+            ):
                 _gate_skip = True
-                logger.log_text("[preflight_gate] command-chip passthrough: " + _gate_l[:80])
+                logger.log_text(
+                    "[preflight_gate] command-chip passthrough: " + _gate_l[:80]
+                )
             # v11.45: a turn carrying an attachment (photo, screenshot, scanned
             # form, fax, PDF) always goes STRAIGHT to the agent. The classifier is
             # text-only, so it reads only the words around the attachment and
@@ -3490,45 +4491,68 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
             # a click to work the agent was already going to do inline.
             if not _gate_skip and _message_has_attachment(run_args):
                 _gate_skip = True
-                logger.log_text("[preflight_gate] attachment present - inline passthrough, no gate card")
+                logger.log_text(
+                    "[preflight_gate] attachment present - inline passthrough, no gate card"
+                )
             if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
                 # Autonomous Briefing card press (context ra=1): skip re-carding
                 # and pin the delegation deterministically via a system note.
                 if _is_autonomous_confirmed_press(run_args):
                     _gate_skip = True
                     try:
-                        _ra_nm = run_args.get('new_message')
-                        if _ra_nm is not None and getattr(_ra_nm, 'parts', None) is not None:
+                        _ra_nm = run_args.get("new_message")
+                        if (
+                            _ra_nm is not None
+                            and getattr(_ra_nm, "parts", None) is not None
+                        ):
                             _ra_pairs = _extract_briefing_answers(run_args)
                             _ra_note = (
-                                'SYSTEM NOTE (auto-generated; the user did NOT type this): the task brief in the user '
-                                'message above was CONFIRMED via the Autonomous Task Briefing card. ')
+                                "SYSTEM NOTE (auto-generated; the user did NOT type this): the task brief in the user "
+                                "message above was CONFIRMED via the Autonomous Task Briefing card. "
+                            )
                             if _ra_pairs:
-                                _ra_note = _ra_note + 'CONFIRMED BRIEFING DETAILS (per-question answers the user confirmed on the card):' + chr(10)
+                                _ra_note = (
+                                    _ra_note
+                                    + "CONFIRMED BRIEFING DETAILS (per-question answers the user confirmed on the card):"
+                                    + chr(10)
+                                )
                                 for _ra_q, _ra_a in _ra_pairs:
-                                    _ra_note = _ra_note + '- ' + _ra_q + ' ' + _ra_a + chr(10)
+                                    _ra_note = (
+                                        _ra_note + "- " + _ra_q + " " + _ra_a + chr(10)
+                                    )
                                 _ra_note = _ra_note + (
-                                    'Compose the task_description from the user request above PLUS these confirmed '
-                                    'details, then call delegate_autonomous_task as your VERY FIRST action ')
+                                    "Compose the task_description from the user request above PLUS these confirmed "
+                                    "details, then call delegate_autonomous_task as your VERY FIRST action "
+                                )
                             else:
                                 _ra_note = _ra_note + (
-                                    'Call delegate_autonomous_task as your VERY FIRST action with that brief as the '
-                                    'task_description ')
+                                    "Call delegate_autonomous_task as your VERY FIRST action with that brief as the "
+                                    "task_description "
+                                )
                             _ra_note = _ra_note + (
-                                '(rewrite it into outcome-only wording if it references internal tool names). '
-                                + _MA_PREBROWSE_EXCEPTION +
-                                'Do NOT ask any further clarifying questions and do NOT run the analysis inline.')
+                                "(rewrite it into outcome-only wording if it references internal tool names). "
+                                + _MA_PREBROWSE_EXCEPTION
+                                + "Do NOT ask any further clarifying questions and do NOT run the analysis inline."
+                            )
                             _ra_nm.parts.append(genai_types.Part(text=_ra_note))
-                            logger.log_text('[autonomous_briefing] confirmed press - pinned delegation note (' + str(len(_ra_pairs)) + ' answers)')
+                            logger.log_text(
+                                "[autonomous_briefing] confirmed press - pinned delegation note ("
+                                + str(len(_ra_pairs))
+                                + " answers)"
+                            )
                     except Exception:
                         pass
 
-            _gate_scope = _gate_text.split(":", 1)[1].strip() if _gate_is_inline else _gate_text
+            _gate_scope = (
+                _gate_text.split(":", 1)[1].strip() if _gate_is_inline else _gate_text
+            )
 
             # Lever A: Fast-path bypass for trivial conversational turns and non-analytical UI actions
             if not _gate_skip and _is_trivial_preflight_bypass(_gate_scope, run_args):
                 _gate_skip = True
-                logger.log_text("[preflight_gate] trivial query bypass: " + _gate_scope[:60])
+                logger.log_text(
+                    "[preflight_gate] trivial query bypass: " + _gate_scope[:60]
+                )
 
             # v10.97: deterministic short-circuit for an explicit "Run in
             # Background:" press. Register the task HERE (bypassing the agent and
@@ -3539,38 +4563,123 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
             # (submit_background_task_now returns already_active); on any failure we
             # emit a retry chip instead of falling through to that dead-end path.
             if _gate_is_bg:
-                _bg_scope = _gate_text.split(":", 1)[1].strip() if (":" in _gate_text) else ""
+                _bg_scope = (
+                    _gate_text.split(":", 1)[1].strip() if (":" in _gate_text) else ""
+                )
                 if _bg_scope:
+
                     async def _emit_bg_terminal(_t, _chip_specs):
                         _parts = [a2a_types.Part(root=a2a_types.TextPart(text=_t))]
-                        _comps = [{'id': 'root', 'component': 'MaterialRow', 'children': ['bg_chip' + str(_i) for _i in range(len(_chip_specs))], 'justify': 'spaceEvenly', 'align': 'center', 'style': {'gap': '8px'}}]
+                        _comps = [
+                            {
+                                "id": "root",
+                                "component": "MaterialRow",
+                                "children": [
+                                    "bg_chip" + str(_i)
+                                    for _i in range(len(_chip_specs))
+                                ],
+                                "justify": "spaceEvenly",
+                                "align": "center",
+                                "style": {"gap": "8px"},
+                            }
+                        ]
                         for _i in range(len(_chip_specs)):
                             _ct, _cl = _chip_specs[_i]
-                            _comps.append({'id': 'bg_chip' + str(_i), 'component': 'MaterialButton', 'label': _cl, 'variant': 'stroked', 'action': {'event': {'name': 'suggestion_chip_' + str(_i), 'context': {'prompt': _ct, 'text': _ct}}}})
-                        for _m in ({'version': 'v0.9', 'createSurface': {'surfaceId': 'suggestions', 'catalogId': _a2ui_catalog_id()}}, {'version': 'v0.9', 'updateComponents': {'surfaceId': 'suggestions', 'components': _comps}}):
+                            _comps.append(
+                                {
+                                    "id": "bg_chip" + str(_i),
+                                    "component": "MaterialButton",
+                                    "label": _cl,
+                                    "variant": "stroked",
+                                    "action": {
+                                        "event": {
+                                            "name": "suggestion_chip_" + str(_i),
+                                            "context": {"prompt": _ct, "text": _ct},
+                                        }
+                                    },
+                                }
+                            )
+                        for _m in (
+                            {
+                                "version": "v0.9",
+                                "createSurface": {
+                                    "surfaceId": "suggestions",
+                                    "catalogId": _a2ui_catalog_id(),
+                                },
+                            },
+                            {
+                                "version": "v0.9",
+                                "updateComponents": {
+                                    "surfaceId": "suggestions",
+                                    "components": _comps,
+                                },
+                            },
+                        ):
                             _parts.append(create_a2ui_part(_m))
-                        await event_queue.enqueue_event(TaskStatusUpdateEvent(task_id=context.task_id, context_id=context.context_id, status=TaskStatus(state=TaskState.working, message=Message(message_id=str(uuid.uuid4()), role=Role.agent, parts=_parts), timestamp=datetime.now(timezone.utc).isoformat()), final=False))
-                        await event_queue.enqueue_event(TaskArtifactUpdateEvent(task_id=context.task_id, last_chunk=True, context_id=context.context_id, artifact=Artifact(artifact_id=str(uuid.uuid4()), parts=_parts)))
-                        await event_queue.enqueue_event(TaskStatusUpdateEvent(task_id=context.task_id, status=TaskStatus(state=TaskState.completed, timestamp=datetime.now(timezone.utc).isoformat()), context_id=context.context_id, final=True))
+                        await event_queue.enqueue_event(
+                            TaskStatusUpdateEvent(
+                                task_id=context.task_id,
+                                context_id=context.context_id,
+                                status=TaskStatus(
+                                    state=TaskState.working,
+                                    message=Message(
+                                        message_id=str(uuid.uuid4()),
+                                        role=Role.agent,
+                                        parts=_parts,
+                                    ),
+                                    timestamp=datetime.now(timezone.utc).isoformat(),
+                                ),
+                                final=False,
+                            )
+                        )
+                        await event_queue.enqueue_event(
+                            TaskArtifactUpdateEvent(
+                                task_id=context.task_id,
+                                last_chunk=True,
+                                context_id=context.context_id,
+                                artifact=Artifact(
+                                    artifact_id=str(uuid.uuid4()), parts=_parts
+                                ),
+                            )
+                        )
+                        await event_queue.enqueue_event(
+                            TaskStatusUpdateEvent(
+                                task_id=context.task_id,
+                                status=TaskStatus(
+                                    state=TaskState.completed,
+                                    timestamp=datetime.now(timezone.utc).isoformat(),
+                                ),
+                                context_id=context.context_id,
+                                final=True,
+                            )
+                        )
                         if idem_key:
                             _store_idem_result(idem_key, _parts)
-                    _bg_name = 'bg_press_' + ''.join(_c for _c in _bg_scope.lower() if _c.isalnum())[:24]
+
+                    _bg_name = (
+                        "bg_press_"
+                        + "".join(_c for _c in _bg_scope.lower() if _c.isalnum())[:24]
+                    )
                     _bg_prompt = (
                         "Run the FULL-DEPTH version of the user's request below and deliver a "
                         "complete report. This is a background run with no chat time limit, so do "
                         "the thorough analysis (statistics, charts, recommendations). Ignore any "
-                        "inline/quick-pass constraints mentioned in the request." + chr(10) + chr(10)
-                        + "REQUEST:" + chr(10) + _bg_scope
+                        "inline/quick-pass constraints mentioned in the request."
+                        + chr(10)
+                        + chr(10)
+                        + "REQUEST:"
+                        + chr(10)
+                        + _bg_scope
                     )
                     try:
                         _bg_reg = await asyncio.to_thread(
                             _agent_tools.submit_background_task_now,
                             _bg_name,
-                            'Background task requested by the user via a Run in Background press.',
+                            "Background task requested by the user via a Run in Background press.",
                             _bg_prompt,
                         )
                     except Exception as _bg_reg_err:
-                        _bg_reg = {'status': 'error', 'message': str(_bg_reg_err)[:200]}
+                        _bg_reg = {"status": "error", "message": str(_bg_reg_err)[:200]}
                     # This path answers WITHOUT the agent, so nothing here matches
                     # the conversation language by itself. The chip prompt payloads
                     # stay English on purpose - they are instructions to the agent
@@ -3583,38 +4692,65 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
                     # empty in the normal case, which silently fell back to
                     # English (observed live 2026-08-04). _bg_scope carries the
                     # user's own wording, which is the better sample anyway.
-                    _bg_lang_sample = (_bg_scope or "").strip() or _last_typed_user_text(session)
-                    if _bg_reg.get('status') in ('submitted', 'already_active'):
-                        _bg_ticket = str(_bg_reg.get('ticket-id', ''))
-                        _bg_ui = await _localize_ui_strings({
-                            "ack": chr(0x1F680) + " Got it - this analysis is now running as a background "
-                                   "task (ticket: {ticket}). It keeps running to completion; press the "
-                                   "button below to check progress and retrieve the full report.",
-                            "chip": chr(0x1F4CA) + " Check Task Status",
-                        }, _bg_lang_sample)
+                    _bg_lang_sample = (
+                        _bg_scope or ""
+                    ).strip() or _last_typed_user_text(session)
+                    if _bg_reg.get("status") in ("submitted", "already_active"):
+                        _bg_ticket = str(_bg_reg.get("ticket-id", ""))
+                        _bg_ui = await _localize_ui_strings(
+                            {
+                                "ack": chr(0x1F680)
+                                + " Got it - this analysis is now running as a background "
+                                "task (ticket: {ticket}). It keeps running to completion; press the "
+                                "button below to check progress and retrieve the full report.",
+                                "chip": chr(0x1F4CA) + " Check Task Status",
+                            },
+                            _bg_lang_sample,
+                        )
                         await _emit_bg_terminal(
                             _bg_ui["ack"].replace("{ticket}", _bg_ticket),
                             [("Check progress of task " + _bg_ticket, _bg_ui["chip"])],
                         )
-                        logger.log_text("[preflight_gate] Run in Background press -> direct registration (ticket " + _bg_ticket + "), bypassed agent")
+                        logger.log_text(
+                            "[preflight_gate] Run in Background press -> direct registration (ticket "
+                            + _bg_ticket
+                            + "), bypassed agent"
+                        )
                         return
-                    _bg_ui = await _localize_ui_strings({
-                        "ack": chr(0x26A0) + chr(0xFE0F) + " I could not start the background task "
-                               "({reason}). Please press the button to try again.",
-                        "chip": chr(0x1F501) + " Try again",
-                    }, _bg_lang_sample)
+                    _bg_ui = await _localize_ui_strings(
+                        {
+                            "ack": chr(0x26A0)
+                            + chr(0xFE0F)
+                            + " I could not start the background task "
+                            "({reason}). Please press the button to try again.",
+                            "chip": chr(0x1F501) + " Try again",
+                        },
+                        _bg_lang_sample,
+                    )
                     await _emit_bg_terminal(
-                        _bg_ui["ack"].replace("{reason}", str(_bg_reg.get('message', 'unknown error'))[:160]),
+                        _bg_ui["ack"].replace(
+                            "{reason}",
+                            str(_bg_reg.get("message", "unknown error"))[:160],
+                        ),
                         [("Run in Background: " + _bg_scope, _bg_ui["chip"])],
                     )
-                    logger.log_text("[preflight_gate] bg direct-registration failed, emitted retry: " + str(_bg_reg.get('message', ''))[:160])
+                    logger.log_text(
+                        "[preflight_gate] bg direct-registration failed, emitted retry: "
+                        + str(_bg_reg.get("message", ""))[:160]
+                    )
                     return
 
-            if _gate_scope and not _gate_skip and os.environ.get("ENABLE_MANAGED_AGENT") == "1":
+            if (
+                _gate_scope
+                and not _gate_skip
+                and os.environ.get("ENABLE_MANAGED_AGENT") == "1"
+            ):
                 # v11.6: pass the last human-typed message as a language
                 # reference so an English chip prompt cannot flip the
                 # card language (STEP 1 EXCEPTION in the classifier prompt).
-                _plan = await _classify_for_preflight(_gate_scope, _last_typed_user_text(session))
+                _plan = await _classify_for_preflight(
+                    _gate_scope, _last_typed_user_text(session)
+                )
                 if isinstance(_plan, dict) and _plan.get("category") == "ANALYSIS":
                     _pf_parts = _build_preflight_card_parts(_plan, _gate_scope)
                     if _pf_parts:
@@ -3642,13 +4778,20 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
                         await event_queue.enqueue_event(
                             TaskStatusUpdateEvent(
                                 task_id=context.task_id,
-                                status=TaskStatus(state=TaskState.working, timestamp=datetime.now(timezone.utc).isoformat()),
+                                status=TaskStatus(
+                                    state=TaskState.working,
+                                    timestamp=datetime.now(timezone.utc).isoformat(),
+                                ),
                                 context_id=context.context_id,
                                 final=False,
                                 metadata={
-                                    _get_adk_metadata_key('app_name'): runner.app_name,
-                                    _get_adk_metadata_key('user_id'): run_args['user_id'],
-                                    _get_adk_metadata_key('session_id'): run_args['session_id'],
+                                    _get_adk_metadata_key("app_name"): runner.app_name,
+                                    _get_adk_metadata_key("user_id"): run_args[
+                                        "user_id"
+                                    ],
+                                    _get_adk_metadata_key("session_id"): run_args[
+                                        "session_id"
+                                    ],
                                 },
                             )
                         )
@@ -3657,7 +4800,11 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
                                 task_id=context.task_id,
                                 status=TaskStatus(
                                     state=TaskState.working,
-                                    message=Message(message_id=str(uuid.uuid4()), role=Role.agent, parts=_pf_parts),
+                                    message=Message(
+                                        message_id=str(uuid.uuid4()),
+                                        role=Role.agent,
+                                        parts=_pf_parts,
+                                    ),
                                     timestamp=datetime.now(timezone.utc).isoformat(),
                                 ),
                                 context_id=context.context_id,
@@ -3669,39 +4816,57 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
                                 task_id=context.task_id,
                                 last_chunk=True,
                                 context_id=context.context_id,
-                                artifact=Artifact(artifact_id=str(uuid.uuid4()), parts=_pf_parts),
+                                artifact=Artifact(
+                                    artifact_id=str(uuid.uuid4()), parts=_pf_parts
+                                ),
                             )
                         )
                         await event_queue.enqueue_event(
                             TaskStatusUpdateEvent(
                                 task_id=context.task_id,
-                                status=TaskStatus(state=TaskState.completed, timestamp=datetime.now(timezone.utc).isoformat()),
+                                status=TaskStatus(
+                                    state=TaskState.completed,
+                                    timestamp=datetime.now(timezone.utc).isoformat(),
+                                ),
                                 context_id=context.context_id,
                                 final=True,
                             )
                         )
                         if idem_key:
                             _store_idem_result(idem_key, _pf_parts)
-                        logger.log_text("[preflight_gate] rendered analysis-plan card and short-circuited (" + str(len(_pf_parts)) + " parts)")
+                        logger.log_text(
+                            "[preflight_gate] rendered analysis-plan card and short-circuited ("
+                            + str(len(_pf_parts))
+                            + " parts)"
+                        )
                         return
                 elif isinstance(_plan, dict) and _plan.get("category") == "AUTONOMOUS":
                     # Interactive briefing BEFORE delegation - only when the
                     # classifier found material gaps; otherwise fall through
                     # (zero friction) and the root agent delegates directly.
-                    _ab_parts = _build_autonomous_briefing_card_parts(_plan, _gate_scope)
+                    _ab_parts = _build_autonomous_briefing_card_parts(
+                        _plan, _gate_scope
+                    )
                     if _ab_parts:
                         # v11.70: bare transition, then the parts in their own
                         # working message - see the analysis-plan card above.
                         await event_queue.enqueue_event(
                             TaskStatusUpdateEvent(
                                 task_id=context.task_id,
-                                status=TaskStatus(state=TaskState.working, timestamp=datetime.now(timezone.utc).isoformat()),
+                                status=TaskStatus(
+                                    state=TaskState.working,
+                                    timestamp=datetime.now(timezone.utc).isoformat(),
+                                ),
                                 context_id=context.context_id,
                                 final=False,
                                 metadata={
-                                    _get_adk_metadata_key('app_name'): runner.app_name,
-                                    _get_adk_metadata_key('user_id'): run_args['user_id'],
-                                    _get_adk_metadata_key('session_id'): run_args['session_id'],
+                                    _get_adk_metadata_key("app_name"): runner.app_name,
+                                    _get_adk_metadata_key("user_id"): run_args[
+                                        "user_id"
+                                    ],
+                                    _get_adk_metadata_key("session_id"): run_args[
+                                        "session_id"
+                                    ],
                                 },
                             )
                         )
@@ -3710,7 +4875,11 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
                                 task_id=context.task_id,
                                 status=TaskStatus(
                                     state=TaskState.working,
-                                    message=Message(message_id=str(uuid.uuid4()), role=Role.agent, parts=_ab_parts),
+                                    message=Message(
+                                        message_id=str(uuid.uuid4()),
+                                        role=Role.agent,
+                                        parts=_ab_parts,
+                                    ),
                                     timestamp=datetime.now(timezone.utc).isoformat(),
                                 ),
                                 context_id=context.context_id,
@@ -3722,23 +4891,35 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
                                 task_id=context.task_id,
                                 last_chunk=True,
                                 context_id=context.context_id,
-                                artifact=Artifact(artifact_id=str(uuid.uuid4()), parts=_ab_parts),
+                                artifact=Artifact(
+                                    artifact_id=str(uuid.uuid4()), parts=_ab_parts
+                                ),
                             )
                         )
                         await event_queue.enqueue_event(
                             TaskStatusUpdateEvent(
                                 task_id=context.task_id,
-                                status=TaskStatus(state=TaskState.completed, timestamp=datetime.now(timezone.utc).isoformat()),
+                                status=TaskStatus(
+                                    state=TaskState.completed,
+                                    timestamp=datetime.now(timezone.utc).isoformat(),
+                                ),
                                 context_id=context.context_id,
                                 final=True,
                             )
                         )
                         if idem_key:
                             _store_idem_result(idem_key, _ab_parts)
-                        logger.log_text("[autonomous_briefing] rendered briefing card and short-circuited (" + str(len(_ab_parts)) + " parts)")
+                        logger.log_text(
+                            "[autonomous_briefing] rendered briefing card and short-circuited ("
+                            + str(len(_ab_parts))
+                            + " parts)"
+                        )
                         return
         except Exception as _pf_err:
-            logger.log_text("[preflight_gate] gate error (fail-open, running agent): " + str(_pf_err)[:200])
+            logger.log_text(
+                "[preflight_gate] gate error (fail-open, running agent): "
+                + str(_pf_err)[:200]
+            )
 
         # --- Inline render deadline (v10.79): arm the wall-clock budgets ---
         # The soft tool budget propagates to the agent's before_tool gate via
@@ -3749,13 +4930,16 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
             INLINE_TOOL_DEADLINE.set(_turn_start_mono + _INLINE_SOFT_TOOL_BUDGET_S)
             INLINE_IMAGE_DEADLINE.set(_turn_start_mono + _INLINE_IMAGE_BUDGET_S)
         except Exception as _itd_err:
-            logger.log_text('[inline_deadline] failed to arm tool budget (non-fatal): ' + str(_itd_err)[:160])
+            logger.log_text(
+                "[inline_deadline] failed to arm tool budget (non-fatal): "
+                + str(_itd_err)[:160]
+            )
         _overrun_prompt = _overrun_bg_prompt(run_args)
 
         invocation_context = runner._new_invocation_context(
             session=session,
-            new_message=run_args['new_message'],
-            run_config=run_args['run_config'],
+            new_message=run_args["new_message"],
+            run_config=run_args["run_config"],
         )
 
         await event_queue.enqueue_event(
@@ -3768,9 +4952,9 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
                 context_id=context.context_id,
                 final=False,
                 metadata={
-                    _get_adk_metadata_key('app_name'): runner.app_name,
-                    _get_adk_metadata_key('user_id'): run_args['user_id'],
-                    _get_adk_metadata_key('session_id'): run_args['session_id'],
+                    _get_adk_metadata_key("app_name"): runner.app_name,
+                    _get_adk_metadata_key("user_id"): run_args["user_id"],
+                    _get_adk_metadata_key("session_id"): run_args["session_id"],
                 },
             )
         )
@@ -3828,8 +5012,8 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
         # Maps agent name → model string for the thinking accordion header.
         # =============================================================================
         _agent_model_map = {
-            'root_agent': os.environ.get("AGENT_MODEL_LITE", "gemini-3.8-flash"),
-            'deep_analysis_agent': os.environ.get("AGENT_MODEL", "gemini-3.8-flash"),
+            "root_agent": os.environ.get("AGENT_MODEL_LITE", "gemini-3.8-flash"),
+            "deep_analysis_agent": os.environ.get("AGENT_MODEL", "gemini-3.8-flash"),
         }
         _model_announced = set()  # Track which agents have been announced
 
@@ -3838,10 +5022,12 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
         # Uses a flag checked in the loop to avoid re-indenting 300+ lines.
         # =============================================================================
         _timed_out = False
+
         async def _timeout_watchdog():
             nonlocal _timed_out
             await asyncio.sleep(800)
             _timed_out = True
+
         _watchdog_task = asyncio.create_task(_timeout_watchdog())
 
         # =============================================================================
@@ -3869,6 +5055,7 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
         # =============================================================================
         _inline_converted = False
         _turn_finalizing = False
+
         async def _inline_overrun_watchdog():
             nonlocal _inline_converted
             # v10.87: auto-conversion to background is OFF by default. GE renders
@@ -3884,7 +5071,9 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
             if not _overrun_prompt:
                 # Control action (Continue / Check progress) or unclassifiable
                 # message: never spawn a background task - let it finish naturally.
-                logger.log_text('[inline_deadline] overrun on a non-convertible turn - leaving it to finish naturally')
+                logger.log_text(
+                    "[inline_deadline] overrun on a non-convertible turn - leaving it to finish naturally"
+                )
                 return
             _inline_converted = True
             try:
@@ -3898,86 +5087,169 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
                 _bg_prompt = (
                     "Run the FULL-DEPTH version of the user's request below and deliver a "
                     "complete report. This is a background run with no chat time limit, so "
-                    "do the thorough analysis (statistics, charts, recommendations)." + _nl + _nl
-                    + "REQUEST:" + _nl + _overrun_prompt
+                    "do the thorough analysis (statistics, charts, recommendations)."
+                    + _nl
+                    + _nl
+                    + "REQUEST:"
+                    + _nl
+                    + _overrun_prompt
                 )
                 if _ctx_lines:
-                    _bg_prompt += (_nl + _nl + "RECENT CONVERSATION CONTEXT (resolve any "
-                                   "references in the request against this):" + _nl + "- "
-                                   + (_nl + "- ").join(_ctx_lines))
-                _bg_name = 'inline_overrun_' + ''.join(_c for _c in _overrun_prompt.lower() if _c.isalnum())[:24]
+                    _bg_prompt += (
+                        _nl + _nl + "RECENT CONVERSATION CONTEXT (resolve any "
+                        "references in the request against this):"
+                        + _nl
+                        + "- "
+                        + (_nl + "- ").join(_ctx_lines)
+                    )
+                _bg_name = (
+                    "inline_overrun_"
+                    + "".join(_c for _c in _overrun_prompt.lower() if _c.isalnum())[:24]
+                )
                 try:
                     _reg = await asyncio.to_thread(
                         _agent_tools.submit_background_task_now,
                         _bg_name,
-                        'Auto-converted from an inline run that exceeded the chat rendering time budget.',
+                        "Auto-converted from an inline run that exceeded the chat rendering time budget.",
                         _bg_prompt,
                     )
                 except Exception as _reg_err:
-                    _reg = {'status': 'error', 'message': str(_reg_err)[:200]}
-                if _reg.get('status') in ('submitted', 'already_active'):
-                    _conv_ticket = str(_reg.get('ticket-id', ''))
+                    _reg = {"status": "error", "message": str(_reg_err)[:200]}
+                if _reg.get("status") in ("submitted", "already_active"):
+                    _conv_ticket = str(_reg.get("ticket-id", ""))
                     _conv_text = (
                         "⏱️ This analysis needs more time than an inline chat turn can "
-                        "display, so I moved it to a background task (ticket: " + _conv_ticket
+                        "display, so I moved it to a background task (ticket: "
+                        + _conv_ticket
                         + "). It keeps running to completion - press the button below to "
                         "check progress and retrieve the full report."
                     )
-                    _conv_chip_specs = [("Check progress of task " + _conv_ticket, "📊 Check Task Status")]
+                    _conv_chip_specs = [
+                        (
+                            "Check progress of task " + _conv_ticket,
+                            "📊 Check Task Status",
+                        )
+                    ]
                 else:
                     _conv_text = (
                         "⚠️ This request is taking longer than the chat can display and could "
                         "not be moved to a background task. Please narrow the scope (fewer "
                         "entities, a shorter period, or a single metric) and try again."
                     )
-                    _conv_chip_specs = [("Narrow the analysis to a single entity or metric and run it again", "🎯 Narrow scope")]
+                    _conv_chip_specs = [
+                        (
+                            "Narrow the analysis to a single entity or metric and run it again",
+                            "🎯 Narrow scope",
+                        )
+                    ]
                 _conv_parts = [a2a_types.Part(root=a2a_types.TextPart(text=_conv_text))]
                 _chip_components = [
-                    {'id': 'root', 'component': 'MaterialRow', 'children': ['ic_chip' + str(_ci) for _ci in range(len(_conv_chip_specs))], 'justify': 'spaceEvenly', 'align': 'center', 'style': {'gap': '8px'}},
+                    {
+                        "id": "root",
+                        "component": "MaterialRow",
+                        "children": [
+                            "ic_chip" + str(_ci) for _ci in range(len(_conv_chip_specs))
+                        ],
+                        "justify": "spaceEvenly",
+                        "align": "center",
+                        "style": {"gap": "8px"},
+                    },
                 ]
                 for _ci in range(len(_conv_chip_specs)):
                     _chip_text, _chip_label = _conv_chip_specs[_ci]
-                    _chip_components.append({'id': 'ic_chip' + str(_ci), 'component': 'MaterialButton', 'label': _chip_label, 'variant': 'stroked', 'action': {'event': {'name': 'suggestion_chip_' + str(_ci), 'context': {'prompt': _chip_text, 'text': _chip_text}}}})
+                    _chip_components.append(
+                        {
+                            "id": "ic_chip" + str(_ci),
+                            "component": "MaterialButton",
+                            "label": _chip_label,
+                            "variant": "stroked",
+                            "action": {
+                                "event": {
+                                    "name": "suggestion_chip_" + str(_ci),
+                                    "context": {
+                                        "prompt": _chip_text,
+                                        "text": _chip_text,
+                                    },
+                                }
+                            },
+                        }
+                    )
                 for _conv_msg in (
-                    {'version': 'v0.9', 'createSurface': {'surfaceId': 'suggestions', 'catalogId': _a2ui_catalog_id()}},
-                    {'version': 'v0.9', 'updateComponents': {'surfaceId': 'suggestions', 'components': _chip_components}},
+                    {
+                        "version": "v0.9",
+                        "createSurface": {
+                            "surfaceId": "suggestions",
+                            "catalogId": _a2ui_catalog_id(),
+                        },
+                    },
+                    {
+                        "version": "v0.9",
+                        "updateComponents": {
+                            "surfaceId": "suggestions",
+                            "components": _chip_components,
+                        },
+                    },
                 ):
                     _conv_parts.append(create_a2ui_part(_conv_msg))
                 # Stream text + chips as a WORKING event first (chips that exist
                 # only in the final artifact may not render - B-1 pattern), then
                 # finalize the turn with the artifact + completed event.
-                await event_queue.enqueue_event(TaskStatusUpdateEvent(
-                    task_id=context.task_id,
-                    context_id=context.context_id,
-                    status=TaskStatus(
-                        state=TaskState.working,
-                        message=Message(message_id=str(uuid.uuid4()), role=Role.agent, parts=_conv_parts),
-                        timestamp=datetime.now(timezone.utc).isoformat(),
-                    ),
-                    final=False,
-                ))
-                await event_queue.enqueue_event(TaskArtifactUpdateEvent(
-                    task_id=context.task_id,
-                    last_chunk=True,
-                    context_id=context.context_id,
-                    artifact=Artifact(artifact_id=str(uuid.uuid4()), parts=_conv_parts),
-                ))
-                await event_queue.enqueue_event(TaskStatusUpdateEvent(
-                    task_id=context.task_id,
-                    status=TaskStatus(
-                        state=TaskState.completed,
-                        timestamp=datetime.now(timezone.utc).isoformat(),
-                    ),
-                    context_id=context.context_id,
-                    final=True,
-                ))
+                await event_queue.enqueue_event(
+                    TaskStatusUpdateEvent(
+                        task_id=context.task_id,
+                        context_id=context.context_id,
+                        status=TaskStatus(
+                            state=TaskState.working,
+                            message=Message(
+                                message_id=str(uuid.uuid4()),
+                                role=Role.agent,
+                                parts=_conv_parts,
+                            ),
+                            timestamp=datetime.now(timezone.utc).isoformat(),
+                        ),
+                        final=False,
+                    )
+                )
+                await event_queue.enqueue_event(
+                    TaskArtifactUpdateEvent(
+                        task_id=context.task_id,
+                        last_chunk=True,
+                        context_id=context.context_id,
+                        artifact=Artifact(
+                            artifact_id=str(uuid.uuid4()), parts=_conv_parts
+                        ),
+                    )
+                )
+                await event_queue.enqueue_event(
+                    TaskStatusUpdateEvent(
+                        task_id=context.task_id,
+                        status=TaskStatus(
+                            state=TaskState.completed,
+                            timestamp=datetime.now(timezone.utc).isoformat(),
+                        ),
+                        context_id=context.context_id,
+                        final=True,
+                    )
+                )
                 # G1 duplicate-press replay only. NOT _store_session_artifact:
                 # an H1 replay of this message would dead-end a re-send (see note).
                 if idem_key:
                     _store_idem_result(idem_key, _conv_parts)
-                logger.log_text('[inline_deadline] converted inline turn at ' + str(_conv_elapsed) + 's -> ' + (('background task ' + str(_reg.get('ticket-id', ''))) if _reg.get('status') in ('submitted', 'already_active') else 'narrow-scope fallback'))
+                logger.log_text(
+                    "[inline_deadline] converted inline turn at "
+                    + str(_conv_elapsed)
+                    + "s -> "
+                    + (
+                        ("background task " + str(_reg.get("ticket-id", "")))
+                        if _reg.get("status") in ("submitted", "already_active")
+                        else "narrow-scope fallback"
+                    )
+                )
             except Exception as _ic_err:
-                logger.log_text('[inline_deadline] conversion failed: ' + str(_ic_err)[:300])
+                logger.log_text(
+                    "[inline_deadline] conversion failed: " + str(_ic_err)[:300]
+                )
+
         _inline_watchdog_task = asyncio.create_task(_inline_overrun_watchdog())
 
         # =============================================================================
@@ -3988,7 +5260,9 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
         # so 1 retry was too thin). run_async can be safely re-invoked on the same
         # session. Each retry is a FULL re-run, so the 800s watchdog bounds latency.
         # =============================================================================
-        _max_malformed_retries = 3  # v10.61: was 2 — a touch more stochastic-retry headroom before salvage
+        _max_malformed_retries = (
+            3  # v10.61: was 2 — a touch more stochastic-retry headroom before salvage
+        )
         _malformed_retries = 0
         _malformed_should_retry = False
 
@@ -4025,24 +5299,29 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
                         yield _ac_event
                     return  # run_async finished without hitting the call limit
                 except Exception as _ac_err:
-                    if type(_ac_err).__name__ != 'LlmCallsLimitExceededError':
+                    if type(_ac_err).__name__ != "LlmCallsLimitExceededError":
                         raise  # not our concern — let normal handling take over
                     if _auto_continues >= _MAX_AUTO_CONTINUES or _timed_out:
                         # Budget exhausted / timed out: stop gracefully so the
                         # drain + artifact logic can emit whatever was accumulated
                         # instead of failing the whole task.
-                        logger.log_text("LlmCallsLimitExceededError - auto-continue budget exhausted; emitting partial result")
+                        logger.log_text(
+                            "LlmCallsLimitExceededError - auto-continue budget exhausted; emitting partial result"
+                        )
                         return
                     _auto_continues += 1
                     logger.log_text(
                         "LlmCallsLimitExceededError - auto-continuing in-turn ("
-                        + str(_auto_continues) + "/" + str(_MAX_AUTO_CONTINUES) + ")"
+                        + str(_auto_continues)
+                        + "/"
+                        + str(_MAX_AUTO_CONTINUES)
+                        + ")"
                     )
                     # Re-fetch + heal the session so the next invocation resumes cleanly.
                     _ac_session = await runner.session_service.get_session(
                         app_name=runner.app_name,
-                        user_id=run_args['user_id'],
-                        session_id=run_args['session_id'],
+                        user_id=run_args["user_id"],
+                        session_id=run_args["session_id"],
                     )
                     if _ac_session is not None:
                         _heal_session_events(_ac_session)
@@ -4050,7 +5329,13 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
                     # final report is produced by the continuation invocation.
                     stream_parser = A2uiStreamParser(catalog=a2ui_selected_catalog)
                     # Keep the user informed (stays inside the Thinking accordion).
-                    _ac_msg = "⏳ This is taking a while. Consolidating the results so far and continuing to generate the report… (" + str(_auto_continues) + "/" + str(_MAX_AUTO_CONTINUES) + ")"
+                    _ac_msg = (
+                        "⏳ This is taking a while. Consolidating the results so far and continuing to generate the report… ("
+                        + str(_auto_continues)
+                        + "/"
+                        + str(_MAX_AUTO_CONTINUES)
+                        + ")"
+                    )
                     _ac_evt = TaskStatusUpdateEvent(
                         task_id=context.task_id,
                         context_id=context.context_id,
@@ -4059,7 +5344,11 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
                             message=Message(
                                 message_id=str(uuid.uuid4()),
                                 role=Role.agent,
-                                parts=[a2a_types.Part(root=a2a_types.TextPart(text=_ac_msg))],
+                                parts=[
+                                    a2a_types.Part(
+                                        root=a2a_types.TextPart(text=_ac_msg)
+                                    )
+                                ],
                             ),
                             timestamp=datetime.now(timezone.utc).isoformat(),
                         ),
@@ -4069,8 +5358,8 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
                     await event_queue.enqueue_event(_ac_evt)
                     # Re-invoke with a short continuation prompt (fresh call budget).
                     _cont_args = dict(run_args)
-                    _cont_args['new_message'] = genai_types.Content(
-                        role='user',
+                    _cont_args["new_message"] = genai_types.Content(
+                        role="user",
                         parts=[genai_types.Part(text=_CONTINUE_MESSAGE)],
                     )
                     continue
@@ -4095,16 +5384,16 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
                     _malformed_should_retry = False
                     _rs = await runner.session_service.get_session(
                         app_name=runner.app_name,
-                        user_id=run_args['user_id'],
-                        session_id=run_args['session_id'],
+                        user_id=run_args["user_id"],
+                        session_id=run_args["session_id"],
                     )
                     if _rs is not None:
                         _heal_session_events(_rs)
                     stream_parser = A2uiStreamParser(catalog=a2ui_selected_catalog)
                     continue  # re-run on the healed session
                 return
-        if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
 
+        if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
             # --- Managed Agent live progress -> Thinking accordion (v11.0) ---
             # A per-turn poller drains the progress queue that the delegation
             # tool's SSE thread fills (tools.py publishes it on builtins) and
@@ -4117,17 +5406,19 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
             import builtins as _ma_b
             import asyncio as _ma_aio
             import queue as _ma_q
-            _ma_b._ma_poller_gen = getattr(_ma_b, '_ma_poller_gen', 0) + 1
+
+            _ma_b._ma_poller_gen = getattr(_ma_b, "_ma_poller_gen", 0) + 1
             _ma_my_gen = _ma_b._ma_poller_gen
 
             async def _ma_progress_poller():
-                _pq = getattr(_ma_b, '_ma_progress_queue', None)
+                _pq = getattr(_ma_b, "_ma_progress_queue", None)
                 if _pq is None:
                     return
                 import time as _ma_t
+
                 _t0 = _ma_t.monotonic()
                 while _ma_t.monotonic() - _t0 < 900:
-                    if getattr(_ma_b, '_ma_poller_gen', 0) != _ma_my_gen:
+                    if getattr(_ma_b, "_ma_poller_gen", 0) != _ma_my_gen:
                         return
                     _drained = []
                     try:
@@ -4141,7 +5432,13 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
                     # tick - back-to-back TaskStatusUpdateEvents have crashed the
                     # GE client's rendering of otherwise-successful turns.
                     if len(_drained) > 3:
-                        _drained = [_drained[0], '... (' + str(len(_drained) - 2) + ' more sandbox steps) ...', _drained[-1]]
+                        _drained = [
+                            _drained[0],
+                            "... ("
+                            + str(len(_drained) - 2)
+                            + " more sandbox steps) ...",
+                            _drained[-1],
+                        ]
                     for _pmsg in _drained:
                         try:
                             _pevt = TaskStatusUpdateEvent(
@@ -4152,7 +5449,13 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
                                     message=Message(
                                         message_id=str(uuid.uuid4()),
                                         role=Role.agent,
-                                        parts=[a2a_types.Part(root=a2a_types.TextPart(text='🛰️ Autonomous agent: ' + _pmsg))],
+                                        parts=[
+                                            a2a_types.Part(
+                                                root=a2a_types.TextPart(
+                                                    text="🛰️ Autonomous agent: " + _pmsg
+                                                )
+                                            )
+                                        ],
                                     ),
                                     timestamp=datetime.now(timezone.utc).isoformat(),
                                 ),
@@ -4171,823 +5474,1218 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
 
         _events_gen = _all_events()
         async for adk_event in _events_gen:
-          if _inline_converted:
-              # The deadline watchdog already finalized this turn (conversion
-              # text + chips + completed event). Stop consuming and emit nothing
-              # further - GE has finished rendering this turn.
-              logger.log_text("[inline_deadline] abandoning in-flight inline run after background conversion")
-              break
-          if _timed_out:
-              logger.log_text("⏱️ Agent processing timed out after 800s — sending graceful error to user.")
-              timeout_part = a2a_types.Part(root=a2a_types.TextPart(
-                  text="⏱️ The analysis timed out due to its complexity. Please try again — the request may succeed on a retry as resources become available."
-              ))
-              artifact_text_parts.clear()
-              artifact_text_parts.append(timeout_part)
-              break
-          # --- Model name announcement (once per agent) ---
-          _evt_agent = getattr(adk_event, 'author', None)
-          if _evt_agent and _evt_agent not in _model_announced and _evt_agent in _agent_model_map:
-              _model_announced.add(_evt_agent)
-              _model_label = _agent_model_map[_evt_agent]
-              _model_msg = f"🧠 Model: {_model_label}"
-              _model_event = TaskStatusUpdateEvent(
-                  task_id=context.task_id,
-                  context_id=context.context_id,
-                  status=TaskStatus(
-                      state=TaskState.working,
-                      message=Message(
-                          message_id=str(uuid.uuid4()),
-                          role=Role.agent,
-                          parts=[a2a_types.Part(root=a2a_types.TextPart(text=_model_msg))],
-                      ),
-                      timestamp=datetime.now(timezone.utc).isoformat(),
-                  ),
-                  final=False,
-              )
-              task_result_aggregator.process_event(_model_event)
-              await event_queue.enqueue_event(_model_event)
+            if _inline_converted:
+                # The deadline watchdog already finalized this turn (conversion
+                # text + chips + completed event). Stop consuming and emit nothing
+                # further - GE has finished rendering this turn.
+                logger.log_text(
+                    "[inline_deadline] abandoning in-flight inline run after background conversion"
+                )
+                break
+            if _timed_out:
+                logger.log_text(
+                    "⏱️ Agent processing timed out after 800s — sending graceful error to user."
+                )
+                timeout_part = a2a_types.Part(
+                    root=a2a_types.TextPart(
+                        text="⏱️ The analysis timed out due to its complexity. Please try again — the request may succeed on a retry as resources become available."
+                    )
+                )
+                artifact_text_parts.clear()
+                artifact_text_parts.append(timeout_part)
+                break
+            # --- Model name announcement (once per agent) ---
+            _evt_agent = getattr(adk_event, "author", None)
+            if (
+                _evt_agent
+                and _evt_agent not in _model_announced
+                and _evt_agent in _agent_model_map
+            ):
+                _model_announced.add(_evt_agent)
+                _model_label = _agent_model_map[_evt_agent]
+                _model_msg = f"🧠 Model: {_model_label}"
+                _model_event = TaskStatusUpdateEvent(
+                    task_id=context.task_id,
+                    context_id=context.context_id,
+                    status=TaskStatus(
+                        state=TaskState.working,
+                        message=Message(
+                            message_id=str(uuid.uuid4()),
+                            role=Role.agent,
+                            parts=[
+                                a2a_types.Part(root=a2a_types.TextPart(text=_model_msg))
+                            ],
+                        ),
+                        timestamp=datetime.now(timezone.utc).isoformat(),
+                    ),
+                    final=False,
+                )
+                task_result_aggregator.process_event(_model_event)
+                await event_queue.enqueue_event(_model_event)
 
-          if hasattr(adk_event, 'error_code') and adk_event.error_code:
-              _err_code_str = str(adk_event.error_code)
-              # --- Deterministic tool-schema rejection: fail fast (v10.71) ---
-              # Vertex rejects the request when a tool declaration cannot be
-              # compiled server-side ("Limits exceeded while trying to flatten
-              # schema" - e.g. a recursive custom-MCP schema that reached the
-              # API raw). EVERY retry and EVERY synth-salvage pass re-sends
-              # the same tool declarations, so no amount of retrying can
-              # succeed. Surface an explicit, actionable error immediately
-              # instead of burning the salvage loop (confirmed 2026-06-10:
-              # 4 identical ~4-min retry cycles ended in a GE ServerError).
-              # Checked BEFORE the ClientError/X-C branch because the
-              # tools.py fast-fail patch demotes this 500 to a ClientError.
-              # NOTE: ADK 2.x error events carry only the exception CLASS
-              # name in error_code (e.g. "ServerError"); the detail lives in
-              # error_message - so match against both.
-              _err_full_str = _err_code_str + " " + str(getattr(adk_event, 'error_message', '') or '')
-              if ('flatten schema' in _err_full_str
-                      or 'Schema is too complex' in _err_full_str):
-                  logger.log_text("[schema_error] deterministic tool-schema rejection - failing fast: " + _err_full_str[:200])
-                  _schema_err_part = a2a_types.Part(root=a2a_types.TextPart(
-                      text="⚠️ The model rejected this agent's tool definitions (a tool schema is too complex - typically a deeply recursive custom MCP tool schema). Retrying cannot fix this. Please redeploy the agent with ADK_DISABLE_JSON_SCHEMA_FOR_FUNC_DECL=1, or remove/simplify the offending MCP tool."
-                  ))
-                  artifact_text_parts.clear()
-                  artifact_text_parts.append(_schema_err_part)
-                  _fatal_config_error = True
-                  break
-              # --- MALFORMED_FUNCTION_CALL / MODEL_RETURNED_NO_CONTENT recovery ---
-              # The model sometimes generates invalid tool calls (bad schema,
-              # mixed text + function_call). Instead of failing hard, provide
-              # a user-friendly retry message so the conversation can continue.
-              # v11.15: MODEL_RETURNED_NO_CONTENT (an empty candidate, observed
-              # right after large inline code-execution results) is transient in
-              # the same way MALFORMED is: the session already holds every tool
-              # result, and a healed re-run recovers it. Route both through the
-              # SAME retry budget and, when exhausted, the same tool-forbidden
-              # synthesis salvage below (previously it fell through the ladder
-              # and surfaced as a bare "Error: MODEL_RETURNED_NO_CONTENT").
-              if ('MALFORMED_FUNCTION_CALL' in _err_code_str
-                      or 'MODEL_RETURNED_NO_CONTENT' in _err_full_str
-                      or 'returned no content' in _err_full_str.lower()):
-                  # --- Auto-retry: flag for re-run; _all_events() heals + restarts ---
-                  # Session healing, parser reset, and the fresh run are handled by
-                  # the _all_events() wrapper so the retry's events flow back through
-                  # THIS same body (A2uiStreamParser + all SAFETY NETs). Doing a raw
-                  # break into a separate simplified loop previously dumped the
-                  # post-retry report (incl. A2UI JSON) as raw text.
-                  if _malformed_retries < _max_malformed_retries:
-                      _malformed_retries += 1
-                      logger.log_text("Transient model error (" + _err_code_str[:60] + ") - auto-retrying (" + str(_malformed_retries) + "/" + str(_max_malformed_retries) + ")")
-                      _malformed_should_retry = True
-                      continue  # _all_events() heals the session and re-runs
+            if hasattr(adk_event, "error_code") and adk_event.error_code:
+                _err_code_str = str(adk_event.error_code)
+                # --- Deterministic tool-schema rejection: fail fast (v10.71) ---
+                # Vertex rejects the request when a tool declaration cannot be
+                # compiled server-side ("Limits exceeded while trying to flatten
+                # schema" - e.g. a recursive custom-MCP schema that reached the
+                # API raw). EVERY retry and EVERY synth-salvage pass re-sends
+                # the same tool declarations, so no amount of retrying can
+                # succeed. Surface an explicit, actionable error immediately
+                # instead of burning the salvage loop (confirmed 2026-06-10:
+                # 4 identical ~4-min retry cycles ended in a GE ServerError).
+                # Checked BEFORE the ClientError/X-C branch because the
+                # tools.py fast-fail patch demotes this 500 to a ClientError.
+                # NOTE: ADK 2.x error events carry only the exception CLASS
+                # name in error_code (e.g. "ServerError"); the detail lives in
+                # error_message - so match against both.
+                _err_full_str = (
+                    _err_code_str
+                    + " "
+                    + str(getattr(adk_event, "error_message", "") or "")
+                )
+                if (
+                    "flatten schema" in _err_full_str
+                    or "Schema is too complex" in _err_full_str
+                ):
+                    logger.log_text(
+                        "[schema_error] deterministic tool-schema rejection - failing fast: "
+                        + _err_full_str[:200]
+                    )
+                    _schema_err_part = a2a_types.Part(
+                        root=a2a_types.TextPart(
+                            text="⚠️ The model rejected this agent's tool definitions (a tool schema is too complex - typically a deeply recursive custom MCP tool schema). Retrying cannot fix this. Please redeploy the agent with ADK_DISABLE_JSON_SCHEMA_FOR_FUNC_DECL=1, or remove/simplify the offending MCP tool."
+                        )
+                    )
+                    artifact_text_parts.clear()
+                    artifact_text_parts.append(_schema_err_part)
+                    _fatal_config_error = True
+                    break
+                # --- MALFORMED_FUNCTION_CALL / MODEL_RETURNED_NO_CONTENT recovery ---
+                # The model sometimes generates invalid tool calls (bad schema,
+                # mixed text + function_call). Instead of failing hard, provide
+                # a user-friendly retry message so the conversation can continue.
+                # v11.15: MODEL_RETURNED_NO_CONTENT (an empty candidate, observed
+                # right after large inline code-execution results) is transient in
+                # the same way MALFORMED is: the session already holds every tool
+                # result, and a healed re-run recovers it. Route both through the
+                # SAME retry budget and, when exhausted, the same tool-forbidden
+                # synthesis salvage below (previously it fell through the ladder
+                # and surfaced as a bare "Error: MODEL_RETURNED_NO_CONTENT").
+                if (
+                    "MALFORMED_FUNCTION_CALL" in _err_code_str
+                    or "MODEL_RETURNED_NO_CONTENT" in _err_full_str
+                    or "returned no content" in _err_full_str.lower()
+                ):
+                    # --- Auto-retry: flag for re-run; _all_events() heals + restarts ---
+                    # Session healing, parser reset, and the fresh run are handled by
+                    # the _all_events() wrapper so the retry's events flow back through
+                    # THIS same body (A2uiStreamParser + all SAFETY NETs). Doing a raw
+                    # break into a separate simplified loop previously dumped the
+                    # post-retry report (incl. A2UI JSON) as raw text.
+                    if _malformed_retries < _max_malformed_retries:
+                        _malformed_retries += 1
+                        logger.log_text(
+                            "Transient model error ("
+                            + _err_code_str[:60]
+                            + ") - auto-retrying ("
+                            + str(_malformed_retries)
+                            + "/"
+                            + str(_max_malformed_retries)
+                            + ")"
+                        )
+                        _malformed_should_retry = True
+                        continue  # _all_events() heals the session and re-runs
 
-                  # --- Max retries exhausted: route to synthesis salvage (v10.61) ---
-                  # Do NOT surrender to the user yet. All gathered data is still in the
-                  # session; breaking here with artifact_text_parts left EMPTY lets the
-                  # tool-forbidden synthesis-recovery loop below run. Because that pass
-                  # forbids tool calls it cannot MALFORMED on a tool call, so it salvages
-                  # the report in the same turn the vast majority of the time. The B-1
-                  # guaranteed fallback (further below) remains the true last resort, so
-                  # the user is no longer forced to click "Try Again" repeatedly.
-                  logger.log_text("Transient model error (" + _err_code_str[:60] + ") - retries exhausted - routing to tool-forbidden synthesis salvage")
-                  break
-              # --- X-C (v10.62): input-token overflow / client-error salvage ---
-              # A 1M-token context overflow surfaces as a ClientError /
-              # INVALID_ARGUMENT ("exceeds the maximum number of tokens"). Do NOT
-              # show a bare "Error: ClientError"; aggressively compact the session
-              # and fall through to the tool-forbidden synthesis salvage so the
-              # user still gets a report (or the B-1 fallback). The synth loop
-              # re-heals with the budget compactor, so the retry payload fits.
-              if ('exceeds the maximum number of tokens' in _err_code_str
-                      or 'INVALID_ARGUMENT' in _err_code_str
-                      or 'ClientError' in _err_code_str):
-                  logger.log_text("[token_overflow] main run client error - emergency compaction + synthesis salvage: " + _err_code_str[:160])
-                  try:
-                      _oc_sess = await runner.session_service.get_session(
-                          app_name=runner.app_name,
-                          user_id=run_args['user_id'],
-                          session_id=run_args['session_id'],
-                      )
-                      if _oc_sess is not None:
-                          _heal_session_events(_oc_sess, force_aggressive=True)
-                  except Exception as _oc_err:
-                      logger.log_text("[token_overflow] emergency compaction failed (non-fatal): " + str(_oc_err)[:160])
-                  artifact_text_parts.clear()
-                  break
-              a2a_event = TaskStatusUpdateEvent(
-                      task_id=context.task_id,
-                      context_id=context.context_id,
-                      status=TaskStatus(
-                          state=TaskState.failed,
-                          message=Message(
-                              role=Role.agent,
-                              parts=[a2a_types.Part(root=a2a_types.TextPart(text=f"Error: {adk_event.error_code}"))],
-                              message_id=str(uuid.uuid4())
-                          ),
-                          timestamp=datetime.now(timezone.utc).isoformat(),
-                      ),
-                      final=True
-                  )
-              task_result_aggregator.process_event(a2a_event)
-              await event_queue.enqueue_event(a2a_event)
-              break
+                    # --- Max retries exhausted: route to synthesis salvage (v10.61) ---
+                    # Do NOT surrender to the user yet. All gathered data is still in the
+                    # session; breaking here with artifact_text_parts left EMPTY lets the
+                    # tool-forbidden synthesis-recovery loop below run. Because that pass
+                    # forbids tool calls it cannot MALFORMED on a tool call, so it salvages
+                    # the report in the same turn the vast majority of the time. The B-1
+                    # guaranteed fallback (further below) remains the true last resort, so
+                    # the user is no longer forced to click "Try Again" repeatedly.
+                    logger.log_text(
+                        "Transient model error ("
+                        + _err_code_str[:60]
+                        + ") - retries exhausted - routing to tool-forbidden synthesis salvage"
+                    )
+                    break
+                # --- X-C (v10.62): input-token overflow / client-error salvage ---
+                # A 1M-token context overflow surfaces as a ClientError /
+                # INVALID_ARGUMENT ("exceeds the maximum number of tokens"). Do NOT
+                # show a bare "Error: ClientError"; aggressively compact the session
+                # and fall through to the tool-forbidden synthesis salvage so the
+                # user still gets a report (or the B-1 fallback). The synth loop
+                # re-heals with the budget compactor, so the retry payload fits.
+                if (
+                    "exceeds the maximum number of tokens" in _err_code_str
+                    or "INVALID_ARGUMENT" in _err_code_str
+                    or "ClientError" in _err_code_str
+                ):
+                    logger.log_text(
+                        "[token_overflow] main run client error - emergency compaction + synthesis salvage: "
+                        + _err_code_str[:160]
+                    )
+                    try:
+                        _oc_sess = await runner.session_service.get_session(
+                            app_name=runner.app_name,
+                            user_id=run_args["user_id"],
+                            session_id=run_args["session_id"],
+                        )
+                        if _oc_sess is not None:
+                            _heal_session_events(_oc_sess, force_aggressive=True)
+                    except Exception as _oc_err:
+                        logger.log_text(
+                            "[token_overflow] emergency compaction failed (non-fatal): "
+                            + str(_oc_err)[:160]
+                        )
+                    artifact_text_parts.clear()
+                    break
+                a2a_event = TaskStatusUpdateEvent(
+                    task_id=context.task_id,
+                    context_id=context.context_id,
+                    status=TaskStatus(
+                        state=TaskState.failed,
+                        message=Message(
+                            role=Role.agent,
+                            parts=[
+                                a2a_types.Part(
+                                    root=a2a_types.TextPart(
+                                        text=f"Error: {adk_event.error_code}"
+                                    )
+                                )
+                            ],
+                            message_id=str(uuid.uuid4()),
+                        ),
+                        timestamp=datetime.now(timezone.utc).isoformat(),
+                    ),
+                    final=True,
+                )
+                task_result_aggregator.process_event(a2a_event)
+                await event_queue.enqueue_event(a2a_event)
+                break
 
-          content = getattr(adk_event, 'content', None)
-          if content and hasattr(content, 'parts'):
-              # Pre-scan: buffer model text when function_call follows (combine into single status)
-              _event_has_fc = any(getattr(p, 'function_call', None) for p in content.parts)
-              _event_progress_text = ''
-              for part in content.parts:
-                  if part.text:
-                      # --- Detect code execution blocks (AgentEngineSandboxCodeExecutor) ---
-                      # This executor uses text-based delimiters instead of executable_code parts.
-                      # Detect tool_code / python and tool_output fenced code blocks and emit
-                      # status events so they appear in the thinking accordion.
-                      import re as _ce_re
-                      _ce_fence = chr(96) * 3
-                      _ce_code_pattern = _ce_re.compile(_ce_fence + r'(?:tool_code|python)' + chr(92) + 's*' + chr(92) + 'n(.*?)' + _ce_fence, _ce_re.DOTALL)
-                      _ce_output_pattern = _ce_re.compile(_ce_fence + r'tool_output' + chr(92) + 's*' + chr(92) + 'n(.*?)' + _ce_fence, _ce_re.DOTALL)
-                      _ce_code_matches = _ce_code_pattern.findall(part.text)
-                      _ce_output_matches = _ce_output_pattern.findall(part.text)
-                      for _ce_code_block in _ce_code_matches:
-                          _ce_code_text = chr(10).join(["🐍 Code Execution (Python)", _ce_code_block.strip()])
-                          _ce_code_evt = TaskStatusUpdateEvent(
-                              task_id=context.task_id,
-                              context_id=context.context_id,
-                              status=TaskStatus(
-                                  state=TaskState.working,
-                                  message=Message(
-                                      message_id=str(uuid.uuid4()),
-                                      role=Role.agent,
-                                      parts=[a2a_types.Part(root=a2a_types.TextPart(text=_ce_code_text))],
-                                  ),
-                                  timestamp=datetime.now(timezone.utc).isoformat(),
-                              ),
-                              final=False,
-                          )
-                          task_result_aggregator.process_event(_ce_code_evt)
-                          await event_queue.enqueue_event(_ce_code_evt)
-                      for _ce_out_block in _ce_output_matches:
-                          _ce_out_text = chr(10).join(["✅ Code Execution Result", _ce_out_block.strip()])
-                          _ce_out_evt = TaskStatusUpdateEvent(
-                              task_id=context.task_id,
-                              context_id=context.context_id,
-                              status=TaskStatus(
-                                  state=TaskState.working,
-                                  message=Message(
-                                      message_id=str(uuid.uuid4()),
-                                      role=Role.agent,
-                                      parts=[a2a_types.Part(root=a2a_types.TextPart(text=_ce_out_text))],
-                                  ),
-                                  timestamp=datetime.now(timezone.utc).isoformat(),
-                              ),
-                              final=False,
-                          )
-                          task_result_aggregator.process_event(_ce_out_evt)
-                          await event_queue.enqueue_event(_ce_out_evt)
-                      # Capture model's progress text for function_call context
-                      if _event_has_fc:
-                          _event_progress_text = part.text.strip()
-                      # SDK handles: tag detection, JSON buffering, healing,
-                      # validation, and component-level incremental yielding
-                      _fallback_recovered_a2ui = False
-                      try:
-                          _chunk_text = _sanitize_a2ui_text_icons(part.text) if '<a2ui-json>' in part.text else part.text
-                          response_parts = stream_parser.process_chunk(_chunk_text)
-                          # Diagnostic: trace what the parser returned
-                          _has_a2ui = any(rp.a2ui_json for rp in response_parts)
-                          _has_text = any(rp.text for rp in response_parts)
-                          if '<a2ui-json>' in part.text or _has_a2ui:
-                              logger.log_text(f"[a2ui_diag] process_chunk returned {len(response_parts)} parts, has_a2ui={_has_a2ui}, has_text={_has_text}, input_len={len(part.text)}")
-                      except (ValueError, Exception) as parse_err:
-                          logger.log_text(f"A2UI stream parse error ({type(parse_err).__name__}): {parse_err}")
-                          logger.log_text(f"A2UI parse error text (first 200 chars): {part.text[:200]}")
-                          response_parts = []
-                          _fallback_recovered_a2ui = False
+            content = getattr(adk_event, "content", None)
+            if content and hasattr(content, "parts"):
+                # Pre-scan: buffer model text when function_call follows (combine into single status)
+                _event_has_fc = any(
+                    getattr(p, "function_call", None) for p in content.parts
+                )
+                _event_progress_text = ""
+                for part in content.parts:
+                    if part.text:
+                        # --- Detect code execution blocks (AgentEngineSandboxCodeExecutor) ---
+                        # This executor uses text-based delimiters instead of executable_code parts.
+                        # Detect tool_code / python and tool_output fenced code blocks and emit
+                        # status events so they appear in the thinking accordion.
+                        import re as _ce_re
 
-                          # -------------------------------------------------------
-                          # CRITICAL FALLBACK: Extract A2UI JSON via regex when
-                          # the stream parser fails (e.g. malformed JSON).
-                          # Without this, both text AND A2UI are lost from the
-                          # final artifact and trapped inside "thinking".
-                          # -------------------------------------------------------
-                          import re as _re
-                          _a2ui_pattern = _re.compile(r'<a2ui-json>(.*?)</a2ui-json>', _re.DOTALL)
-                          _raw = part.text
-                          _matches = _a2ui_pattern.findall(_raw)
-                          # Strip A2UI blocks from text to get plain text
-                          _plain = _a2ui_pattern.sub('', _raw).strip()
+                        _ce_fence = chr(96) * 3
+                        _ce_code_pattern = _ce_re.compile(
+                            _ce_fence
+                            + r"(?:tool_code|python)"
+                            + chr(92)
+                            + "s*"
+                            + chr(92)
+                            + "n(.*?)"
+                            + _ce_fence,
+                            _ce_re.DOTALL,
+                        )
+                        _ce_output_pattern = _ce_re.compile(
+                            _ce_fence
+                            + r"tool_output"
+                            + chr(92)
+                            + "s*"
+                            + chr(92)
+                            + "n(.*?)"
+                            + _ce_fence,
+                            _ce_re.DOTALL,
+                        )
+                        _ce_code_matches = _ce_code_pattern.findall(part.text)
+                        _ce_output_matches = _ce_output_pattern.findall(part.text)
+                        for _ce_code_block in _ce_code_matches:
+                            _ce_code_text = chr(10).join(
+                                ["🐍 Code Execution (Python)", _ce_code_block.strip()]
+                            )
+                            _ce_code_evt = TaskStatusUpdateEvent(
+                                task_id=context.task_id,
+                                context_id=context.context_id,
+                                status=TaskStatus(
+                                    state=TaskState.working,
+                                    message=Message(
+                                        message_id=str(uuid.uuid4()),
+                                        role=Role.agent,
+                                        parts=[
+                                            a2a_types.Part(
+                                                root=a2a_types.TextPart(
+                                                    text=_ce_code_text
+                                                )
+                                            )
+                                        ],
+                                    ),
+                                    timestamp=datetime.now(timezone.utc).isoformat(),
+                                ),
+                                final=False,
+                            )
+                            task_result_aggregator.process_event(_ce_code_evt)
+                            await event_queue.enqueue_event(_ce_code_evt)
+                        for _ce_out_block in _ce_output_matches:
+                            _ce_out_text = chr(10).join(
+                                ["✅ Code Execution Result", _ce_out_block.strip()]
+                            )
+                            _ce_out_evt = TaskStatusUpdateEvent(
+                                task_id=context.task_id,
+                                context_id=context.context_id,
+                                status=TaskStatus(
+                                    state=TaskState.working,
+                                    message=Message(
+                                        message_id=str(uuid.uuid4()),
+                                        role=Role.agent,
+                                        parts=[
+                                            a2a_types.Part(
+                                                root=a2a_types.TextPart(
+                                                    text=_ce_out_text
+                                                )
+                                            )
+                                        ],
+                                    ),
+                                    timestamp=datetime.now(timezone.utc).isoformat(),
+                                ),
+                                final=False,
+                            )
+                            task_result_aggregator.process_event(_ce_out_evt)
+                            await event_queue.enqueue_event(_ce_out_evt)
+                        # Capture model's progress text for function_call context
+                        if _event_has_fc:
+                            _event_progress_text = part.text.strip()
+                        # SDK handles: tag detection, JSON buffering, healing,
+                        # validation, and component-level incremental yielding
+                        _fallback_recovered_a2ui = False
+                        try:
+                            _chunk_text = (
+                                _sanitize_a2ui_text_icons(part.text)
+                                if "<a2ui-json>" in part.text
+                                else part.text
+                            )
+                            response_parts = stream_parser.process_chunk(_chunk_text)
+                            # Diagnostic: trace what the parser returned
+                            _has_a2ui = any(rp.a2ui_json for rp in response_parts)
+                            _has_text = any(rp.text for rp in response_parts)
+                            if "<a2ui-json>" in part.text or _has_a2ui:
+                                logger.log_text(
+                                    f"[a2ui_diag] process_chunk returned {len(response_parts)} parts, has_a2ui={_has_a2ui}, has_text={_has_text}, input_len={len(part.text)}"
+                                )
+                        except (ValueError, Exception) as parse_err:
+                            logger.log_text(
+                                f"A2UI stream parse error ({type(parse_err).__name__}): {parse_err}"
+                            )
+                            logger.log_text(
+                                f"A2UI parse error text (first 200 chars): {part.text[:200]}"
+                            )
+                            response_parts = []
+                            _fallback_recovered_a2ui = False
 
-                          if _plain:
-                              fallback_text_part = a2a_types.Part(root=a2a_types.TextPart(text=_plain))
-                              artifact_text_parts.append(fallback_text_part)
+                            # -------------------------------------------------------
+                            # CRITICAL FALLBACK: Extract A2UI JSON via regex when
+                            # the stream parser fails (e.g. malformed JSON).
+                            # Without this, both text AND A2UI are lost from the
+                            # final artifact and trapped inside "thinking".
+                            # -------------------------------------------------------
+                            import re as _re
 
-                          for _m in _matches:
-                              try:
-                                  import json as _json
-                                  _parsed = _json.loads(_m)
-                                  # A2UI JSON is always a list — iterate each dict element
-                                  _items = _parsed if isinstance(_parsed, list) else [_parsed]
-                                  _items = _heal_a2ui_message_list(_items)
-                                  for _item in _items:
-                                      if isinstance(_item, dict):
-                                          artifact_media_parts.extend(create_a2ui_parts(_item))
-                                          _fallback_recovered_a2ui = True
-                                  _fb_keys = [list(i.keys())[0] if isinstance(i, dict) and i else '?' for i in _items]
-                                  logger.log_text(f"A2UI fallback: recovered {len(_items)} A2UI component(s) via regex, keys={_fb_keys}")
-                              except Exception as _je:
-                                  logger.log_text(f"A2UI fallback: regex-extracted JSON invalid: {_je}")
+                            _a2ui_pattern = _re.compile(
+                                r"<a2ui-json>(.*?)</a2ui-json>", _re.DOTALL
+                            )
+                            _raw = part.text
+                            _matches = _a2ui_pattern.findall(_raw)
+                            # Strip A2UI blocks from text to get plain text
+                            _plain = _a2ui_pattern.sub("", _raw).strip()
 
-                          # Also stream the fallback text to the user immediately
-                          _fallback_parts = []
-                          if _plain:
-                              _fallback_parts.append(fallback_text_part)
-                          for _m in _matches:
-                              try:
-                                  _parsed = _json.loads(_m)
-                                  _f_items = _parsed if isinstance(_parsed, list) else [_parsed]
-                                  _f_items = _heal_a2ui_message_list(_f_items)
-                                  for _f_item in _f_items:
-                                      if isinstance(_f_item, dict):
-                                          _fallback_parts.extend(create_a2ui_parts(_f_item))
-                              except Exception:
-                                  pass
-                          if not _fallback_parts and _raw:
-                              _fallback_parts = [a2a_types.Part(root=a2a_types.TextPart(text=_raw))]
-                              artifact_text_parts.append(_fallback_parts[0])
-                          if _fallback_parts:
-                              a2a_event = TaskStatusUpdateEvent(
-                                      task_id=context.task_id,
-                                      context_id=context.context_id,
-                                      status=TaskStatus(
-                                          state=TaskState.working,
-                                          message=Message(message_id=str(uuid.uuid4()), role=Role.agent, parts=_fallback_parts),
-                                          timestamp=datetime.now(timezone.utc).isoformat(),
-                                      ),
-                                      final=False
-                                  )
-                              task_result_aggregator.process_event(a2a_event)
-                              await event_queue.enqueue_event(a2a_event)
-                          # Reset parser state to avoid cascading failures
-                          try:
-                              stream_parser._buffer = ''
-                              stream_parser._found_delimiter = False
-                          except Exception:
-                              pass
+                            if _plain:
+                                fallback_text_part = a2a_types.Part(
+                                    root=a2a_types.TextPart(text=_plain)
+                                )
+                                artifact_text_parts.append(fallback_text_part)
 
-                      for rp in response_parts:
-                          synthetic_parts = []
-                          if rp.text:
-                              # Strip stray A2UI tag debris (e.g. a leaked "a2ui-json>"
-                              # fragment the stream parser emits as text when the opening
-                              # tag splits across chunks) before it reaches the chat (v10.100).
-                              _clean_text = _A2UI_TAG_DEBRIS_RE.sub('', rp.text)
-                              _trimmed = _clean_text.strip()
-                              # Drop a text part that was ONLY tag debris / whitespace so it
-                              # does not render as an empty bubble above the card.
-                              if not _trimmed:
-                                  pass
-                              else:
-                                  # Robust Failsafe: Block raw Python dict/list repr leaks from reaching the chat
-                                  _is_repr = _trimmed.startswith('{') or _trimmed.startswith('[')
-                                  if _is_repr and ("'content':" in _trimmed or "'parts':" in _trimmed):
-                                      logger.log_text(f"[leak_failsafe] 🛡️ Blocked raw Python response dict leak: {_trimmed[:100]}...")
-                                      continue
-                                  text_part = a2a_types.Part(root=a2a_types.TextPart(text=_clean_text))
-                                  synthetic_parts.append(text_part)
-                                  artifact_text_parts.append(text_part)  # ★ Cleared on next function_call
-                                  # Keep a copy for the UI-only render guard (short texts only).
-                                  if len(_trimmed) <= 2000:
-                                      _all_model_texts.append(_trimmed)
-                          if rp.a2ui_json:
-                              a2ui_messages = rp.a2ui_json if isinstance(rp.a2ui_json, list) else [rp.a2ui_json]
-                              a2ui_messages = _heal_a2ui_message_list(a2ui_messages)
-                              # Note: "💡 Next Actions" header is injected as text in the final
-                              # artifact assembly, not via A2UI (GE suggestions surface ignores
-                              # non-Button components).
-                              for msg in a2ui_messages:
-                                  for ui_part in create_a2ui_parts(msg):
-                                      synthetic_parts.append(ui_part)
-                                      artifact_media_parts.append(ui_part)  # ★ Never cleared
-                          if synthetic_parts:
-                              # Skip sending text-only events to Thinking when function_call
-                              # follows in the same event — text will be combined into the
-                              # function_call status instead for a cohesive display.
-                              _skip_text_event = _event_has_fc and not any(rp.a2ui_json for rp in response_parts)
-                              if not _skip_text_event:
-                                  a2a_event = TaskStatusUpdateEvent(
-                                          task_id=context.task_id,
-                                          context_id=context.context_id,
-                                          status=TaskStatus(
-                                              state=TaskState.working,
-                                              message=Message(message_id=str(uuid.uuid4()), role=Role.agent, parts=synthetic_parts),
-                                              timestamp=datetime.now(timezone.utc).isoformat(),
-                                          ),
-                                          final=False
-                                      )
-                                  task_result_aggregator.process_event(a2a_event)
-                                  await event_queue.enqueue_event(a2a_event)
+                            for _m in _matches:
+                                try:
+                                    import json as _json
 
-                      # -------------------------------------------------------
-                      # POST-SUCCESS SAFETY NET: The A2uiStreamParser may
-                      # silently drop A2UI JSON (returns text-only parts even
-                      # when input contains <a2ui-json> tags, with empty buffer
-                      # afterwards). When this happens, extract A2UI ourselves.
-                      # -------------------------------------------------------
-                      _parser_found_a2ui = any(rp.a2ui_json for rp in response_parts)
-                      if '<a2ui-json>' in part.text and not _parser_found_a2ui and not _fallback_recovered_a2ui:
-                          import re as _re
-                          import json as _json
-                          _a2ui_re = _re.compile(r'<a2ui-json>(.*?)</a2ui-json>', _re.DOTALL)
-                          _a2ui_matches = _a2ui_re.findall(part.text)
-                          logger.log_text(f"[a2ui_safety_net] Parser missed A2UI! Found {len(_a2ui_matches)} A2UI block(s) via regex in {len(part.text)} chars")
-                          
-                          # Strip A2UI blocks from the already accumulated text parts to prevent double-rendering
-                          if artifact_text_parts:
-                              _last_text_part = artifact_text_parts[-1]
-                              _lt_root = getattr(_last_text_part, 'root', None)
-                              _lt_text = getattr(_lt_root, 'text', '') if _lt_root else ''
-                              if _lt_text:
-                                  _cleaned_text = _a2ui_re.sub('', _lt_text).strip()
-                                  if _cleaned_text:
-                                      artifact_text_parts[-1] = a2a_types.Part(root=a2a_types.TextPart(text=_cleaned_text))
-                                  else:
-                                      artifact_text_parts.pop()
+                                    _parsed = _json.loads(_m)
+                                    # A2UI JSON is always a list — iterate each dict element
+                                    _items = (
+                                        _parsed
+                                        if isinstance(_parsed, list)
+                                        else [_parsed]
+                                    )
+                                    _items = _heal_a2ui_message_list(_items)
+                                    for _item in _items:
+                                        if isinstance(_item, dict):
+                                            artifact_media_parts.extend(
+                                                create_a2ui_parts(_item)
+                                            )
+                                            _fallback_recovered_a2ui = True
+                                    _fb_keys = [
+                                        list(i.keys())[0]
+                                        if isinstance(i, dict) and i
+                                        else "?"
+                                        for i in _items
+                                    ]
+                                    logger.log_text(
+                                        f"A2UI fallback: recovered {len(_items)} A2UI component(s) via regex, keys={_fb_keys}"
+                                    )
+                                except Exception as _je:
+                                    logger.log_text(
+                                        f"A2UI fallback: regex-extracted JSON invalid: {_je}"
+                                    )
 
-                          _safety_parts = []
-                          for _match_str in _a2ui_matches:
-                              try:
-                                  _parsed_json = _json.loads(_match_str)
-                                  # A2UI JSON is always a list — iterate each dict element
-                                  _sn_items = _parsed_json if isinstance(_parsed_json, list) else [_parsed_json]
-                                  _sn_items = _heal_a2ui_message_list(_sn_items)
-                                  for _sn_item in _sn_items:
-                                      if isinstance(_sn_item, dict):
-                                          for _ui_part in create_a2ui_parts(_sn_item):
-                                              _safety_parts.append(_ui_part)
-                                              artifact_media_parts.append(_ui_part)
-                                  _sn_keys = [list(i.keys())[0] if isinstance(i, dict) and i else '?' for i in _sn_items]
-                                  logger.log_text(f"[a2ui_safety_net] Recovered {len(_sn_items)} A2UI component(s) via regex, keys={_sn_keys}")
-                              except Exception as _e:
-                                  logger.log_text(f"[a2ui_safety_net] Failed to parse regex-extracted JSON: {_e}")
-                          if _safety_parts:
-                              a2a_event = TaskStatusUpdateEvent(
-                                      task_id=context.task_id,
-                                      context_id=context.context_id,
-                                      status=TaskStatus(
-                                          state=TaskState.working,
-                                          message=Message(message_id=str(uuid.uuid4()), role=Role.agent, parts=_safety_parts),
-                                          timestamp=datetime.now(timezone.utc).isoformat(),
-                                      ),
-                                      final=False
-                                  )
-                              task_result_aggregator.process_event(a2a_event)
-                              await event_queue.enqueue_event(a2a_event)
+                            # Also stream the fallback text to the user immediately
+                            _fallback_parts = []
+                            if _plain:
+                                _fallback_parts.append(fallback_text_part)
+                            for _m in _matches:
+                                try:
+                                    _parsed = _json.loads(_m)
+                                    _f_items = (
+                                        _parsed
+                                        if isinstance(_parsed, list)
+                                        else [_parsed]
+                                    )
+                                    _f_items = _heal_a2ui_message_list(_f_items)
+                                    for _f_item in _f_items:
+                                        if isinstance(_f_item, dict):
+                                            _fallback_parts.extend(
+                                                create_a2ui_parts(_f_item)
+                                            )
+                                except Exception:
+                                    pass
+                            if not _fallback_parts and _raw:
+                                _fallback_parts = [
+                                    a2a_types.Part(root=a2a_types.TextPart(text=_raw))
+                                ]
+                                artifact_text_parts.append(_fallback_parts[0])
+                            if _fallback_parts:
+                                a2a_event = TaskStatusUpdateEvent(
+                                    task_id=context.task_id,
+                                    context_id=context.context_id,
+                                    status=TaskStatus(
+                                        state=TaskState.working,
+                                        message=Message(
+                                            message_id=str(uuid.uuid4()),
+                                            role=Role.agent,
+                                            parts=_fallback_parts,
+                                        ),
+                                        timestamp=datetime.now(
+                                            timezone.utc
+                                        ).isoformat(),
+                                    ),
+                                    final=False,
+                                )
+                                task_result_aggregator.process_event(a2a_event)
+                                await event_queue.enqueue_event(a2a_event)
+                            # Reset parser state to avoid cascading failures
+                            try:
+                                stream_parser._buffer = ""
+                                stream_parser._found_delimiter = False
+                            except Exception:
+                                pass
 
-                      # -------------------------------------------------------
-                      # SAFETY NET 2 (Robust): Detect untagged A2UI JSON.
-                      # Uses json.JSONDecoder().raw_decode() instead of regex
-                      # to handle both JSON arrays and individual objects.
-                      # This covers models that omit <a2ui-json> tags and/or
-                      # JSON array brackets [].
-                      # -------------------------------------------------------
-                      if not _parser_found_a2ui and '<a2ui-json>' not in part.text:
-                          import json as _json2
-                          _q = chr(34)
-                          _a2ui_keys = tuple(_q + _k + _q for _k in _A2UI_SNIFF_KEYS) + (_q + 'surfaceId' + _q,)
-                          if any(k in part.text for k in _a2ui_keys):
-                              logger.log_text(f"[a2ui_robust_safety] Scanning untagged A2UI in {len(part.text)} chars")
+                        for rp in response_parts:
+                            synthetic_parts = []
+                            if rp.text:
+                                # Strip stray A2UI tag debris (e.g. a leaked "a2ui-json>"
+                                # fragment the stream parser emits as text when the opening
+                                # tag splits across chunks) before it reaches the chat (v10.100).
+                                _clean_text = _A2UI_TAG_DEBRIS_RE.sub("", rp.text)
+                                _trimmed = _clean_text.strip()
+                                # Drop a text part that was ONLY tag debris / whitespace so it
+                                # does not render as an empty bubble above the card.
+                                if not _trimmed:
+                                    pass
+                                else:
+                                    # Robust Failsafe: Block raw Python dict/list repr leaks from reaching the chat
+                                    _is_repr = _trimmed.startswith(
+                                        "{"
+                                    ) or _trimmed.startswith("[")
+                                    if _is_repr and (
+                                        "'content':" in _trimmed
+                                        or "'parts':" in _trimmed
+                                    ):
+                                        logger.log_text(
+                                            f"[leak_failsafe] 🛡️ Blocked raw Python response dict leak: {_trimmed[:100]}..."
+                                        )
+                                        continue
+                                    text_part = a2a_types.Part(
+                                        root=a2a_types.TextPart(text=_clean_text)
+                                    )
+                                    synthetic_parts.append(text_part)
+                                    artifact_text_parts.append(
+                                        text_part
+                                    )  # ★ Cleared on next function_call
+                                    # Keep a copy for the UI-only render guard (short texts only).
+                                    if len(_trimmed) <= 2000:
+                                        _all_model_texts.append(_trimmed)
+                            if rp.a2ui_json:
+                                a2ui_messages = (
+                                    rp.a2ui_json
+                                    if isinstance(rp.a2ui_json, list)
+                                    else [rp.a2ui_json]
+                                )
+                                a2ui_messages = _heal_a2ui_message_list(a2ui_messages)
+                                # Note: "💡 Next Actions" header is injected as text in the final
+                                # artifact assembly, not via A2UI (GE suggestions surface ignores
+                                # non-Button components).
+                                for msg in a2ui_messages:
+                                    for ui_part in create_a2ui_parts(msg):
+                                        synthetic_parts.append(ui_part)
+                                        artifact_media_parts.append(
+                                            ui_part
+                                        )  # ★ Never cleared
+                            if synthetic_parts:
+                                # Skip sending text-only events to Thinking when function_call
+                                # follows in the same event — text will be combined into the
+                                # function_call status instead for a cohesive display.
+                                _skip_text_event = _event_has_fc and not any(
+                                    rp.a2ui_json for rp in response_parts
+                                )
+                                if not _skip_text_event:
+                                    a2a_event = TaskStatusUpdateEvent(
+                                        task_id=context.task_id,
+                                        context_id=context.context_id,
+                                        status=TaskStatus(
+                                            state=TaskState.working,
+                                            message=Message(
+                                                message_id=str(uuid.uuid4()),
+                                                role=Role.agent,
+                                                parts=synthetic_parts,
+                                            ),
+                                            timestamp=datetime.now(
+                                                timezone.utc
+                                            ).isoformat(),
+                                        ),
+                                        final=False,
+                                    )
+                                    task_result_aggregator.process_event(a2a_event)
+                                    await event_queue.enqueue_event(a2a_event)
 
-                              _pos = 0
-                              _extracted_spans = []
-                              _untagged_parts = []
+                        # -------------------------------------------------------
+                        # POST-SUCCESS SAFETY NET: The A2uiStreamParser may
+                        # silently drop A2UI JSON (returns text-only parts even
+                        # when input contains <a2ui-json> tags, with empty buffer
+                        # afterwards). When this happens, extract A2UI ourselves.
+                        # -------------------------------------------------------
+                        _parser_found_a2ui = any(rp.a2ui_json for rp in response_parts)
+                        if (
+                            "<a2ui-json>" in part.text
+                            and not _parser_found_a2ui
+                            and not _fallback_recovered_a2ui
+                        ):
+                            import re as _re
+                            import json as _json
 
-                              while _pos < len(part.text):
-                                  # Find the next potential JSON start character
-                                  _start_brace = part.text.find('{', _pos)
-                                  _start_bracket = part.text.find('[', _pos)
+                            _a2ui_re = _re.compile(
+                                r"<a2ui-json>(.*?)</a2ui-json>", _re.DOTALL
+                            )
+                            _a2ui_matches = _a2ui_re.findall(part.text)
+                            logger.log_text(
+                                f"[a2ui_safety_net] Parser missed A2UI! Found {len(_a2ui_matches)} A2UI block(s) via regex in {len(part.text)} chars"
+                            )
 
-                                  if _start_brace == -1 and _start_bracket == -1:
-                                      break
+                            # Strip A2UI blocks from the already accumulated text parts to prevent double-rendering
+                            if artifact_text_parts:
+                                _last_text_part = artifact_text_parts[-1]
+                                _lt_root = getattr(_last_text_part, "root", None)
+                                _lt_text = (
+                                    getattr(_lt_root, "text", "") if _lt_root else ""
+                                )
+                                if _lt_text:
+                                    _cleaned_text = _a2ui_re.sub("", _lt_text).strip()
+                                    if _cleaned_text:
+                                        artifact_text_parts[-1] = a2a_types.Part(
+                                            root=a2a_types.TextPart(text=_cleaned_text)
+                                        )
+                                    else:
+                                        artifact_text_parts.pop()
 
-                                  if _start_bracket == -1:
-                                      _start_pos = _start_brace
-                                  elif _start_brace == -1:
-                                      _start_pos = _start_bracket
-                                  else:
-                                      _start_pos = min(_start_brace, _start_bracket)
+                            _safety_parts = []
+                            for _match_str in _a2ui_matches:
+                                try:
+                                    _parsed_json = _json.loads(_match_str)
+                                    # A2UI JSON is always a list — iterate each dict element
+                                    _sn_items = (
+                                        _parsed_json
+                                        if isinstance(_parsed_json, list)
+                                        else [_parsed_json]
+                                    )
+                                    _sn_items = _heal_a2ui_message_list(_sn_items)
+                                    for _sn_item in _sn_items:
+                                        if isinstance(_sn_item, dict):
+                                            for _ui_part in create_a2ui_parts(_sn_item):
+                                                _safety_parts.append(_ui_part)
+                                                artifact_media_parts.append(_ui_part)
+                                    _sn_keys = [
+                                        list(i.keys())[0]
+                                        if isinstance(i, dict) and i
+                                        else "?"
+                                        for i in _sn_items
+                                    ]
+                                    logger.log_text(
+                                        f"[a2ui_safety_net] Recovered {len(_sn_items)} A2UI component(s) via regex, keys={_sn_keys}"
+                                    )
+                                except Exception as _e:
+                                    logger.log_text(
+                                        f"[a2ui_safety_net] Failed to parse regex-extracted JSON: {_e}"
+                                    )
+                            if _safety_parts:
+                                a2a_event = TaskStatusUpdateEvent(
+                                    task_id=context.task_id,
+                                    context_id=context.context_id,
+                                    status=TaskStatus(
+                                        state=TaskState.working,
+                                        message=Message(
+                                            message_id=str(uuid.uuid4()),
+                                            role=Role.agent,
+                                            parts=_safety_parts,
+                                        ),
+                                        timestamp=datetime.now(
+                                            timezone.utc
+                                        ).isoformat(),
+                                    ),
+                                    final=False,
+                                )
+                                task_result_aggregator.process_event(a2a_event)
+                                await event_queue.enqueue_event(a2a_event)
 
-                                  _open_char = part.text[_start_pos]
-                                  _close_char = '}' if _open_char == '{' else ']'
-                                  
-                                  _end_pos = _find_balanced_block(part.text, _start_pos, _open_char, _close_char)
-                                  if _end_pos == -1:
-                                      _pos = _start_pos + 1
-                                      continue
-                                      
-                                  _sub_str = part.text[_start_pos:_end_pos]
-                                  _obj = _parse_loose_json(_sub_str)
+                        # -------------------------------------------------------
+                        # SAFETY NET 2 (Robust): Detect untagged A2UI JSON.
+                        # Uses json.JSONDecoder().raw_decode() instead of regex
+                        # to handle both JSON arrays and individual objects.
+                        # This covers models that omit <a2ui-json> tags and/or
+                        # JSON array brackets [].
+                        # -------------------------------------------------------
+                        if not _parser_found_a2ui and "<a2ui-json>" not in part.text:
+                            import json as _json2
 
-                                  if _obj is not None:
-                                      # Validate: is this an A2UI component structure?
-                                      _is_a2ui = False
-                                      if isinstance(_obj, dict):
-                                          _is_a2ui = any(k in _obj for k in _A2UI_SNIFF_KEYS) or ("id" in _obj and "component" in _obj)
-                                      elif isinstance(_obj, list):
-                                          _is_a2ui = any(
-                                              isinstance(i, dict) and (
-                                                  any(k in i for k in _A2UI_SNIFF_KEYS)
-                                                  or ("id" in i and "component" in i)
-                                              ) for i in _obj
-                                          )
+                            _q = chr(34)
+                            _a2ui_keys = tuple(
+                                _q + _k + _q for _k in _A2UI_SNIFF_KEYS
+                            ) + (_q + "surfaceId" + _q,)
+                            if any(k in part.text for k in _a2ui_keys):
+                                logger.log_text(
+                                    f"[a2ui_robust_safety] Scanning untagged A2UI in {len(part.text)} chars"
+                                )
 
-                                      if _is_a2ui:
-                                          _items = _obj if isinstance(_obj, list) else [_obj]
-                                          _items = _heal_a2ui_message_list(_items)
-                                          for _item in _items:
-                                              if isinstance(_item, dict):
-                                                  for _ui_p in create_a2ui_parts(_item):
-                                                      _untagged_parts.append(_ui_p)
-                                                      artifact_media_parts.append(_ui_p)
-                                          _extracted_spans.append((_start_pos, _end_pos))
-                                          _ut_keys = [list(i.keys())[0] if isinstance(i, dict) and i else '?' for i in _items]
-                                          logger.log_text(f"[a2ui_robust_safety] Recovered {len(_items)} component(s), keys={_ut_keys}")
-                                          _pos = _end_pos
-                                      else:
-                                          _pos = _start_pos + 1
-                                  else:
-                                      _pos = _start_pos + 1
+                                _pos = 0
+                                _extracted_spans = []
+                                _untagged_parts = []
 
-                              # Reconstruct clean text by removing extracted spans
-                              if _extracted_spans:
-                                  _clean_text = ""
-                                  _last_idx = 0
-                                  for _s, _e in _extracted_spans:
-                                      _clean_text += part.text[_last_idx:_s]
-                                      _last_idx = _e
-                                  _clean_text += part.text[_last_idx:]
-                                  # Clean up empty list items/commas left behind by extraction
-                                  import re as _re_clean
-                                  _clean_text = _re_clean.sub(r',\s*(?=\s*,)', '', _clean_text)
-                                  _clean_text = _re_clean.sub(r'([\[{])\s*,', r'\1', _clean_text)
-                                  _clean_text = _re_clean.sub(r',\s*([\]}])', r'\1', _clean_text)
-                                  # Collapse multiple empty lines (using chr(10) to avoid backslash-n hazard)
-                                  _clean_text = _re_clean.sub(chr(10) + r'\s*' + chr(10), chr(10), _clean_text)
-                                  _extracted_text = _clean_text.strip()
-                              else:
-                                  _extracted_text = part.text
+                                while _pos < len(part.text):
+                                    # Find the next potential JSON start character
+                                    _start_brace = part.text.find("{", _pos)
+                                    _start_bracket = part.text.find("[", _pos)
 
-                              # Emit recovered A2UI parts as a working status update
-                              if _untagged_parts:
-                                  _ut_event = TaskStatusUpdateEvent(
-                                      task_id=context.task_id,
-                                      context_id=context.context_id,
-                                      status=TaskStatus(
-                                          state=TaskState.working,
-                                          message=Message(message_id=str(uuid.uuid4()), role=Role.agent, parts=_untagged_parts),
-                                          timestamp=datetime.now(timezone.utc).isoformat(),
-                                      ),
-                                      final=False,
-                                  )
-                                  task_result_aggregator.process_event(_ut_event)
-                                  await event_queue.enqueue_event(_ut_event)
-                                  
-                              # Emit remaining clean text (if any) and prevent duplication
-                              if _extracted_spans:
-                                  _clean_text_final = _extracted_text
-                                  if _clean_text_final:
-                                      # Pop the raw dirty text part that was appended upstream at L10082
-                                      if artifact_text_parts:
-                                          artifact_text_parts.pop()
-                                          
-                                      _ct_part = a2a_types.Part(root=a2a_types.TextPart(text=_clean_text_final))
-                                      artifact_text_parts.append(_ct_part)
-                  else:
-                      # Non-text parts (images, function calls) — unchanged
-                      synthetic_parts = part_converters.convert_genai_part_to_a2a_parts(part)
-                      if synthetic_parts:
-                          # ★ Accumulate images for artifact, clear text on tool calls
-                          if part.inline_data:
-                              artifact_media_parts.extend(synthetic_parts)
-                          elif part.function_call:
-                              # --- Tool call status (TextPart → Thinking accordion) ---
-                              _fc_name = part.function_call.name
-                              _fc_args = part.function_call.args or {}
-                              if _fc_name.startswith('transfer_to_') or _fc_name == 'transfer_to_agent':
-                                  _fc_target = _fc_args.get('agent_name', 'sub-agent')
-                                  _fc_status_text = f"🔄 Delegating to {_fc_target}..."
-                              elif _fc_name == 'adk_request_credential':
-                                  _fc_status_text = None
-                              else:
-                                  # Extract context from args for detailed status
-                                  _fc_detail = ''
-                                  if _fc_name in ('execute_sql', 'query', 'run_query', 'execute_query'):
-                                      _sql = _fc_args.get('query', _fc_args.get('sql', _fc_args.get('statement', '')))
-                                      if _sql:
-                                          _fc_detail = _sql.replace(chr(10), ' ')
-                                  elif _fc_name == 'generate_image':
-                                      _prompt = _fc_args.get('prompt', '')
-                                      if _prompt:
-                                          _fc_detail = _prompt
-                                  else:
-                                      # Generic: show all key args
-                                      _arg_previews = []
-                                      for _k, _v in _fc_args.items():
-                                          _arg_previews.append(f"{_k}={str(_v)}")
-                                      _fc_detail = ', '.join(_arg_previews)
-                                  # Combine: tool name + model's progress text (summary) + technical detail
-                                  _fc_lines = [f"🔧 {_fc_name}"]
-                                  if _event_progress_text:
-                                      _fc_lines.append(_event_progress_text)
-                                  if _fc_detail:
-                                      _fc_lines.append(_fc_detail)
-                                  _fc_status_text = chr(10).join(_fc_lines)
-                              if _fc_status_text:
-                                  _fc_text_evt = TaskStatusUpdateEvent(
-                                      task_id=context.task_id,
-                                      context_id=context.context_id,
-                                      status=TaskStatus(
-                                          state=TaskState.working,
-                                          message=Message(
-                                              message_id=str(uuid.uuid4()),
-                                              role=Role.agent,
-                                              parts=[a2a_types.Part(root=a2a_types.TextPart(text=_fc_status_text))],
-                                          ),
-                                          timestamp=datetime.now(timezone.utc).isoformat(),
-                                      ),
-                                      final=False,
-                                  )
-                                  task_result_aggregator.process_event(_fc_text_evt)
-                                  await event_queue.enqueue_event(_fc_text_evt)
-                              # ★ Special handling: adk_request_credential → show auth URL to user
-                              if part.function_call.name == 'adk_request_credential':
-                                  fc_args = part.function_call.args or {}
-                                  logger.log_text(f"[auth_flow] adk_request_credential detected, args keys: {list(fc_args.keys())}")
-                                  # Deep extraction: authConfig.exchangedAuthCredential.oauth2.authUri
-                                  auth_url = ''
-                                  def _deep_get(obj, *keys, default=''):
-                                      cur = obj
-                                      for k in keys:
-                                          if cur is None:
-                                              return default
-                                          if isinstance(cur, dict):
-                                              cur = cur.get(k)
-                                          elif hasattr(cur, k):
-                                              cur = getattr(cur, k, None)
-                                          else:
-                                              return default
-                                      return str(cur) if cur else default
-                                  auth_url = _deep_get(fc_args, 'authConfig', 'exchangedAuthCredential', 'oauth2', 'authUri')
-                                  if not auth_url:
-                                      auth_url = _deep_get(fc_args, 'authConfig', 'exchangedAuthCredential', 'oauth2', 'auth_uri')
-                                  # Recursive fallback: find any string starting with http in nested structure
-                                  if not auth_url:
-                                      def _find_url(obj, depth=0):
-                                          if depth > 8:
-                                              return ''
-                                          if isinstance(obj, str) and obj.startswith('http'):
-                                              return obj
-                                          if isinstance(obj, dict):
-                                              for v in obj.values():
-                                                  r = _find_url(v, depth + 1)
-                                                  if r:
-                                                      return r
-                                          elif hasattr(obj, '__dict__'):
-                                              for v in vars(obj).values():
-                                                  r = _find_url(v, depth + 1)
-                                                  if r:
-                                                      return r
-                                          return ''
-                                      auth_url = _find_url(fc_args)
-                                  logger.log_text(f"[auth_flow] resolved auth_url present: {bool(auth_url)}, url_start: {auth_url[:80] if auth_url else 'N/A'}")
-                                  if auth_url:
-                                      # Extract service name from auth URL domain
-                                      try:
-                                          from urllib.parse import urlparse
-                                          _domain = urlparse(auth_url).netloc.replace('www.', '').split('.')[0].capitalize()
-                                      except Exception:
-                                          _domain = "External Service"
-                                      auth_text = f"🔐 Authentication required. Please click the link below to authorize access.\n\n[Authorize with {_domain}]({auth_url})\n\nAfter completing authorization, please send your message again."
-                                      auth_part = a2a_types.Part(root=a2a_types.TextPart(text=auth_text))
-                                      artifact_text_parts.clear()
-                                      artifact_text_parts.append(auth_part)
-                                      _auth_flow = True
-                                      # Send as final response (don't clear)
-                                      a2a_event = TaskStatusUpdateEvent(
-                                              task_id=context.task_id,
-                                              context_id=context.context_id,
-                                              status=TaskStatus(
-                                                  state=TaskState.working,
-                                                  message=Message(message_id=str(uuid.uuid4()), role=Role.agent, parts=[auth_part]),
-                                                  timestamp=datetime.now(timezone.utc).isoformat(),
-                                              ),
-                                              final=False
-                                          )
-                                      task_result_aggregator.process_event(a2a_event)
-                                      await event_queue.enqueue_event(a2a_event)
-                                      continue
-                                  else:
-                                      # auth_url not found in args — show generic auth-in-progress message
-                                      auth_text = "🔐 Authentication is being processed. Please wait a moment and try again."
-                                      auth_part = a2a_types.Part(root=a2a_types.TextPart(text=auth_text))
-                                      artifact_text_parts.clear()
-                                      artifact_text_parts.append(auth_part)
-                                      _auth_flow = True
-                                      a2a_event = TaskStatusUpdateEvent(
-                                              task_id=context.task_id,
-                                              context_id=context.context_id,
-                                              status=TaskStatus(
-                                                  state=TaskState.working,
-                                                  message=Message(message_id=str(uuid.uuid4()), role=Role.agent, parts=[auth_part]),
-                                                  timestamp=datetime.now(timezone.utc).isoformat(),
-                                              ),
-                                              final=False
-                                          )
-                                      task_result_aggregator.process_event(a2a_event)
-                                      await event_queue.enqueue_event(a2a_event)
-                                      continue
-                              # Tool invocation detected → previous text was just progress.
-                              # Note: A2UI blocks from the same event are already captured
-                              # in artifact_media_parts by process_chunk() above since text
-                              # parts are processed before function_call parts in the loop.
-                              #
-                              # EXCEPTION: transfer_to_agent is ADK's internal agent-
-                              # delegation mechanism, not a real tool call. Text emitted
-                              # alongside it (e.g., deep_analysis_agent's full report)
-                              # is the actual user-facing analysis, not progress text.
-                              # Clearing it here would trap the report in thinking.
-                              # EXCEPTION 2: register_background_task - the LLM
-                              # often emits the full user confirmation alongside the
-                              # function_call. Clearing traps it in thinking.
-                              # EXCEPTION 3: generate_image - the model is instructed
-                              # to emit the full analysis text in the SAME response as
-                              # the generate_image call (TURN SPLITTING rule). Clearing
-                              # here silently discards that report, leaving only the
-                              # auto-attached image (the "image-only response" bug).
-                              # GENERAL RULE: if ADK flagged this model response as the
-                              # genuine user-facing response (custom_metadata
-                              # "a2a:response", set by inject_image_callback /
-                              # a2ui_metadata_callback), its text is deliverable, not
-                              # progress — preserve it regardless of which tool was
-                              # called. This generalizes the fix beyond images.
-                              _is_transfer = part.function_call.name.startswith('transfer_to_') or part.function_call.name == 'transfer_to_agent'
-                              _event_is_response = False
-                              try:
-                                  _cm = getattr(adk_event, 'custom_metadata', None)
-                                  if isinstance(_cm, dict) and _cm.get('a2a:response'):
-                                      _event_is_response = True
-                              except Exception:
-                                  _event_is_response = False
-                              _preserve = (
-                                  _is_transfer
-                                  or part.function_call.name in ('register_background_task', 'generate_image')
-                                  or _event_is_response
-                              )
-                              if not _preserve:
-                                  artifact_text_parts.clear()
-                          elif part.function_response:
-                              # --- Tool response status (TextPart → Thinking accordion) ---
-                              _fr_name = getattr(part.function_response, 'name', None) or 'tool'
-                              _is_transfer = _fr_name.startswith('transfer_to_') or _fr_name == 'transfer_to_agent'
-                              if not _is_transfer and _fr_name != 'adk_request_credential':
-                                  _turn_had_tool_results = True
-                                  if _fr_name == 'get_task_result':
-                                      # Remember the finished report this call handed
-                                      # the model, for the delivery guard below.
-                                      try:
-                                          _fr_payload = getattr(part.function_response, 'response', None)
-                                          # ADK passes a dict return through as-is but
-                                          # wraps anything else under 'result'; accept
-                                          # both so the guard cannot quietly go blind.
-                                          if isinstance(_fr_payload, dict) and 'status' not in _fr_payload:
-                                              _fr_payload = _fr_payload.get('result')
-                                          if isinstance(_fr_payload, dict) and _fr_payload.get('status') == 'completed':
-                                              _rs = _fr_payload.get('result_summary') or ''
-                                              if isinstance(_rs, str):
-                                                  _pending_task_report = _rs
-                                      except Exception:
-                                          pass  # guard is an extra, never a failure mode
-                                  _fr_text_evt = TaskStatusUpdateEvent(
-                                      task_id=context.task_id,
-                                      context_id=context.context_id,
-                                      status=TaskStatus(
-                                          state=TaskState.working,
-                                          message=Message(
-                                              message_id=str(uuid.uuid4()),
-                                              role=Role.agent,
-                                              parts=[a2a_types.Part(root=a2a_types.TextPart(text=f"✅ {_fr_name}"))],
-                                          ),
-                                          timestamp=datetime.now(timezone.utc).isoformat(),
-                                      ),
-                                      final=False,
-                                  )
-                                  task_result_aggregator.process_event(_fr_text_evt)
-                                  await event_queue.enqueue_event(_fr_text_evt)
-                                  # D-1: heartbeat to fill the silent gap during the
-                                  # (non-streamed) model generation that follows the
-                                  # last tool. For intermediate tools it is harmlessly
-                                  # superseded by the next tool's status.
-                                  _hb_evt = TaskStatusUpdateEvent(
-                                      task_id=context.task_id,
-                                      context_id=context.context_id,
-                                      status=TaskStatus(
-                                          state=TaskState.working,
-                                          message=Message(
-                                              message_id=str(uuid.uuid4()),
-                                              role=Role.agent,
-                                              parts=[a2a_types.Part(root=a2a_types.TextPart(text="📝 Synthesizing the results into the report…"))],
-                                          ),
-                                          timestamp=datetime.now(timezone.utc).isoformat(),
-                                      ),
-                                      final=False,
-                                  )
-                                  task_result_aggregator.process_event(_hb_evt)
-                                  await event_queue.enqueue_event(_hb_evt)
-                          elif part.executable_code:
-                              # --- Code execution: show the code being executed ---
-                              _exec_code = getattr(part.executable_code, 'code', '') or ''
-                              _exec_lang = getattr(part.executable_code, 'language', 'PYTHON') or 'PYTHON'
-                              _ce_lines = [f"🐍 Code Execution ({_exec_lang})"]
-                              if _exec_code:
-                                  _ce_lines.append(_exec_code.replace(chr(10), chr(10)))
-                              _ce_status_text = chr(10).join(_ce_lines)
-                              _ce_text_evt = TaskStatusUpdateEvent(
-                                  task_id=context.task_id,
-                                  context_id=context.context_id,
-                                  status=TaskStatus(
-                                      state=TaskState.working,
-                                      message=Message(
-                                          message_id=str(uuid.uuid4()),
-                                          role=Role.agent,
-                                          parts=[a2a_types.Part(root=a2a_types.TextPart(text=_ce_status_text))],
-                                      ),
-                                      timestamp=datetime.now(timezone.utc).isoformat(),
-                                  ),
-                                  final=False,
-                              )
-                              task_result_aggregator.process_event(_ce_text_evt)
-                              await event_queue.enqueue_event(_ce_text_evt)
-                              artifact_text_parts.clear()
-                          elif part.code_execution_result:
-                              _turn_had_tool_results = True
-                              # --- Code execution result: show output ---
-                              _ce_outcome = getattr(part.code_execution_result, 'outcome', '') or ''
-                              _ce_output = getattr(part.code_execution_result, 'output', '') or ''
-                              logger.log_text(f"[code_exec] outcome={repr(_ce_outcome)} type={type(_ce_outcome).__name__} output_len={len(_ce_output)}")
-                              _ce_icon = "❌" if any(kw in str(_ce_outcome).upper() for kw in ('FAILED', 'ERROR', 'DEADLINE')) else "✅"
-                              _cr_lines = [f"{_ce_icon} Code Execution Result"]
-                              if _ce_output:
-                                  _cr_lines.append(_ce_output)
-                              _cr_status_text = chr(10).join(_cr_lines)
-                              _cr_text_evt = TaskStatusUpdateEvent(
-                                  task_id=context.task_id,
-                                  context_id=context.context_id,
-                                  status=TaskStatus(
-                                      state=TaskState.working,
-                                      message=Message(
-                                          message_id=str(uuid.uuid4()),
-                                          role=Role.agent,
-                                          parts=[a2a_types.Part(root=a2a_types.TextPart(text=_cr_status_text))],
-                                      ),
-                                      timestamp=datetime.now(timezone.utc).isoformat(),
-                                  ),
-                                  final=False,
-                              )
-                              task_result_aggregator.process_event(_cr_text_evt)
-                              await event_queue.enqueue_event(_cr_text_evt)
-                          if not part.inline_data:
-                              a2a_event = TaskStatusUpdateEvent(
-                                      task_id=context.task_id,
-                                      context_id=context.context_id,
-                                      status=TaskStatus(
-                                          state=TaskState.working,
-                                          message=Message(message_id=str(uuid.uuid4()), role=Role.agent, parts=synthetic_parts),
-                                          timestamp=datetime.now(timezone.utc).isoformat(),
-                                      ),
-                                      final=False
-                                  )
-                              task_result_aggregator.process_event(a2a_event)
-                              await event_queue.enqueue_event(a2a_event)
+                                    if _start_brace == -1 and _start_bracket == -1:
+                                        break
+
+                                    if _start_bracket == -1:
+                                        _start_pos = _start_brace
+                                    elif _start_brace == -1:
+                                        _start_pos = _start_bracket
+                                    else:
+                                        _start_pos = min(_start_brace, _start_bracket)
+
+                                    _open_char = part.text[_start_pos]
+                                    _close_char = "}" if _open_char == "{" else "]"
+
+                                    _end_pos = _find_balanced_block(
+                                        part.text, _start_pos, _open_char, _close_char
+                                    )
+                                    if _end_pos == -1:
+                                        _pos = _start_pos + 1
+                                        continue
+
+                                    _sub_str = part.text[_start_pos:_end_pos]
+                                    _obj = _parse_loose_json(_sub_str)
+
+                                    if _obj is not None:
+                                        # Validate: is this an A2UI component structure?
+                                        _is_a2ui = False
+                                        if isinstance(_obj, dict):
+                                            _is_a2ui = any(
+                                                k in _obj for k in _A2UI_SNIFF_KEYS
+                                            ) or ("id" in _obj and "component" in _obj)
+                                        elif isinstance(_obj, list):
+                                            _is_a2ui = any(
+                                                isinstance(i, dict)
+                                                and (
+                                                    any(
+                                                        k in i for k in _A2UI_SNIFF_KEYS
+                                                    )
+                                                    or ("id" in i and "component" in i)
+                                                )
+                                                for i in _obj
+                                            )
+
+                                        if _is_a2ui:
+                                            _items = (
+                                                _obj
+                                                if isinstance(_obj, list)
+                                                else [_obj]
+                                            )
+                                            _items = _heal_a2ui_message_list(_items)
+                                            for _item in _items:
+                                                if isinstance(_item, dict):
+                                                    for _ui_p in create_a2ui_parts(
+                                                        _item
+                                                    ):
+                                                        _untagged_parts.append(_ui_p)
+                                                        artifact_media_parts.append(
+                                                            _ui_p
+                                                        )
+                                            _extracted_spans.append(
+                                                (_start_pos, _end_pos)
+                                            )
+                                            _ut_keys = [
+                                                list(i.keys())[0]
+                                                if isinstance(i, dict) and i
+                                                else "?"
+                                                for i in _items
+                                            ]
+                                            logger.log_text(
+                                                f"[a2ui_robust_safety] Recovered {len(_items)} component(s), keys={_ut_keys}"
+                                            )
+                                            _pos = _end_pos
+                                        else:
+                                            _pos = _start_pos + 1
+                                    else:
+                                        _pos = _start_pos + 1
+
+                                # Reconstruct clean text by removing extracted spans
+                                if _extracted_spans:
+                                    _clean_text = ""
+                                    _last_idx = 0
+                                    for _s, _e in _extracted_spans:
+                                        _clean_text += part.text[_last_idx:_s]
+                                        _last_idx = _e
+                                    _clean_text += part.text[_last_idx:]
+                                    # Clean up empty list items/commas left behind by extraction
+                                    import re as _re_clean
+
+                                    _clean_text = _re_clean.sub(
+                                        r",\s*(?=\s*,)", "", _clean_text
+                                    )
+                                    _clean_text = _re_clean.sub(
+                                        r"([\[{])\s*,", r"\1", _clean_text
+                                    )
+                                    _clean_text = _re_clean.sub(
+                                        r",\s*([\]}])", r"\1", _clean_text
+                                    )
+                                    # Collapse multiple empty lines (using chr(10) to avoid backslash-n hazard)
+                                    _clean_text = _re_clean.sub(
+                                        chr(10) + r"\s*" + chr(10), chr(10), _clean_text
+                                    )
+                                    _extracted_text = _clean_text.strip()
+                                else:
+                                    _extracted_text = part.text
+
+                                # Emit recovered A2UI parts as a working status update
+                                if _untagged_parts:
+                                    _ut_event = TaskStatusUpdateEvent(
+                                        task_id=context.task_id,
+                                        context_id=context.context_id,
+                                        status=TaskStatus(
+                                            state=TaskState.working,
+                                            message=Message(
+                                                message_id=str(uuid.uuid4()),
+                                                role=Role.agent,
+                                                parts=_untagged_parts,
+                                            ),
+                                            timestamp=datetime.now(
+                                                timezone.utc
+                                            ).isoformat(),
+                                        ),
+                                        final=False,
+                                    )
+                                    task_result_aggregator.process_event(_ut_event)
+                                    await event_queue.enqueue_event(_ut_event)
+
+                                # Emit remaining clean text (if any) and prevent duplication
+                                if _extracted_spans:
+                                    _clean_text_final = _extracted_text
+                                    if _clean_text_final:
+                                        # Pop the raw dirty text part that was appended upstream at L10082
+                                        if artifact_text_parts:
+                                            artifact_text_parts.pop()
+
+                                        _ct_part = a2a_types.Part(
+                                            root=a2a_types.TextPart(
+                                                text=_clean_text_final
+                                            )
+                                        )
+                                        artifact_text_parts.append(_ct_part)
+                    else:
+                        # Non-text parts (images, function calls) — unchanged
+                        synthetic_parts = (
+                            part_converters.convert_genai_part_to_a2a_parts(part)
+                        )
+                        if synthetic_parts:
+                            # ★ Accumulate images for artifact, clear text on tool calls
+                            if part.inline_data:
+                                artifact_media_parts.extend(synthetic_parts)
+                            elif part.function_call:
+                                # --- Tool call status (TextPart → Thinking accordion) ---
+                                _fc_name = part.function_call.name
+                                _fc_args = part.function_call.args or {}
+                                if (
+                                    _fc_name.startswith("transfer_to_")
+                                    or _fc_name == "transfer_to_agent"
+                                ):
+                                    _fc_target = _fc_args.get("agent_name", "sub-agent")
+                                    _fc_status_text = (
+                                        f"🔄 Delegating to {_fc_target}..."
+                                    )
+                                elif _fc_name == "adk_request_credential":
+                                    _fc_status_text = None
+                                else:
+                                    # Extract context from args for detailed status
+                                    _fc_detail = ""
+                                    if _fc_name in (
+                                        "execute_sql",
+                                        "query",
+                                        "run_query",
+                                        "execute_query",
+                                    ):
+                                        _sql = _fc_args.get(
+                                            "query",
+                                            _fc_args.get(
+                                                "sql", _fc_args.get("statement", "")
+                                            ),
+                                        )
+                                        if _sql:
+                                            _fc_detail = _sql.replace(chr(10), " ")
+                                    elif _fc_name == "generate_image":
+                                        _prompt = _fc_args.get("prompt", "")
+                                        if _prompt:
+                                            _fc_detail = _prompt
+                                    else:
+                                        # Generic: show all key args
+                                        _arg_previews = []
+                                        for _k, _v in _fc_args.items():
+                                            _arg_previews.append(f"{_k}={str(_v)}")
+                                        _fc_detail = ", ".join(_arg_previews)
+                                    # Combine: tool name + model's progress text (summary) + technical detail
+                                    _fc_lines = [f"🔧 {_fc_name}"]
+                                    if _event_progress_text:
+                                        _fc_lines.append(_event_progress_text)
+                                    if _fc_detail:
+                                        _fc_lines.append(_fc_detail)
+                                    _fc_status_text = chr(10).join(_fc_lines)
+                                if _fc_status_text:
+                                    _fc_text_evt = TaskStatusUpdateEvent(
+                                        task_id=context.task_id,
+                                        context_id=context.context_id,
+                                        status=TaskStatus(
+                                            state=TaskState.working,
+                                            message=Message(
+                                                message_id=str(uuid.uuid4()),
+                                                role=Role.agent,
+                                                parts=[
+                                                    a2a_types.Part(
+                                                        root=a2a_types.TextPart(
+                                                            text=_fc_status_text
+                                                        )
+                                                    )
+                                                ],
+                                            ),
+                                            timestamp=datetime.now(
+                                                timezone.utc
+                                            ).isoformat(),
+                                        ),
+                                        final=False,
+                                    )
+                                    task_result_aggregator.process_event(_fc_text_evt)
+                                    await event_queue.enqueue_event(_fc_text_evt)
+                                # ★ Special handling: adk_request_credential → show auth URL to user
+                                if part.function_call.name == "adk_request_credential":
+                                    fc_args = part.function_call.args or {}
+                                    logger.log_text(
+                                        f"[auth_flow] adk_request_credential detected, args keys: {list(fc_args.keys())}"
+                                    )
+                                    # Deep extraction: authConfig.exchangedAuthCredential.oauth2.authUri
+                                    auth_url = ""
+
+                                    def _deep_get(obj, *keys, default=""):
+                                        cur = obj
+                                        for k in keys:
+                                            if cur is None:
+                                                return default
+                                            if isinstance(cur, dict):
+                                                cur = cur.get(k)
+                                            elif hasattr(cur, k):
+                                                cur = getattr(cur, k, None)
+                                            else:
+                                                return default
+                                        return str(cur) if cur else default
+
+                                    auth_url = _deep_get(
+                                        fc_args,
+                                        "authConfig",
+                                        "exchangedAuthCredential",
+                                        "oauth2",
+                                        "authUri",
+                                    )
+                                    if not auth_url:
+                                        auth_url = _deep_get(
+                                            fc_args,
+                                            "authConfig",
+                                            "exchangedAuthCredential",
+                                            "oauth2",
+                                            "auth_uri",
+                                        )
+                                    # Recursive fallback: find any string starting with http in nested structure
+                                    if not auth_url:
+
+                                        def _find_url(obj, depth=0):
+                                            if depth > 8:
+                                                return ""
+                                            if isinstance(obj, str) and obj.startswith(
+                                                "http"
+                                            ):
+                                                return obj
+                                            if isinstance(obj, dict):
+                                                for v in obj.values():
+                                                    r = _find_url(v, depth + 1)
+                                                    if r:
+                                                        return r
+                                            elif hasattr(obj, "__dict__"):
+                                                for v in vars(obj).values():
+                                                    r = _find_url(v, depth + 1)
+                                                    if r:
+                                                        return r
+                                            return ""
+
+                                        auth_url = _find_url(fc_args)
+                                    logger.log_text(
+                                        f"[auth_flow] resolved auth_url present: {bool(auth_url)}, url_start: {auth_url[:80] if auth_url else 'N/A'}"
+                                    )
+                                    if auth_url:
+                                        # Extract service name from auth URL domain
+                                        try:
+                                            from urllib.parse import urlparse
+
+                                            _domain = (
+                                                urlparse(auth_url)
+                                                .netloc.replace("www.", "")
+                                                .split(".")[0]
+                                                .capitalize()
+                                            )
+                                        except Exception:
+                                            _domain = "External Service"
+                                        auth_text = f"🔐 Authentication required. Please click the link below to authorize access.\n\n[Authorize with {_domain}]({auth_url})\n\nAfter completing authorization, please send your message again."
+                                        auth_part = a2a_types.Part(
+                                            root=a2a_types.TextPart(text=auth_text)
+                                        )
+                                        artifact_text_parts.clear()
+                                        artifact_text_parts.append(auth_part)
+                                        _auth_flow = True
+                                        # Send as final response (don't clear)
+                                        a2a_event = TaskStatusUpdateEvent(
+                                            task_id=context.task_id,
+                                            context_id=context.context_id,
+                                            status=TaskStatus(
+                                                state=TaskState.working,
+                                                message=Message(
+                                                    message_id=str(uuid.uuid4()),
+                                                    role=Role.agent,
+                                                    parts=[auth_part],
+                                                ),
+                                                timestamp=datetime.now(
+                                                    timezone.utc
+                                                ).isoformat(),
+                                            ),
+                                            final=False,
+                                        )
+                                        task_result_aggregator.process_event(a2a_event)
+                                        await event_queue.enqueue_event(a2a_event)
+                                        continue
+                                    else:
+                                        # auth_url not found in args — show generic auth-in-progress message
+                                        auth_text = "🔐 Authentication is being processed. Please wait a moment and try again."
+                                        auth_part = a2a_types.Part(
+                                            root=a2a_types.TextPart(text=auth_text)
+                                        )
+                                        artifact_text_parts.clear()
+                                        artifact_text_parts.append(auth_part)
+                                        _auth_flow = True
+                                        a2a_event = TaskStatusUpdateEvent(
+                                            task_id=context.task_id,
+                                            context_id=context.context_id,
+                                            status=TaskStatus(
+                                                state=TaskState.working,
+                                                message=Message(
+                                                    message_id=str(uuid.uuid4()),
+                                                    role=Role.agent,
+                                                    parts=[auth_part],
+                                                ),
+                                                timestamp=datetime.now(
+                                                    timezone.utc
+                                                ).isoformat(),
+                                            ),
+                                            final=False,
+                                        )
+                                        task_result_aggregator.process_event(a2a_event)
+                                        await event_queue.enqueue_event(a2a_event)
+                                        continue
+                                # Tool invocation detected → previous text was just progress.
+                                # Note: A2UI blocks from the same event are already captured
+                                # in artifact_media_parts by process_chunk() above since text
+                                # parts are processed before function_call parts in the loop.
+                                #
+                                # EXCEPTION: transfer_to_agent is ADK's internal agent-
+                                # delegation mechanism, not a real tool call. Text emitted
+                                # alongside it (e.g., deep_analysis_agent's full report)
+                                # is the actual user-facing analysis, not progress text.
+                                # Clearing it here would trap the report in thinking.
+                                # EXCEPTION 2: register_background_task - the LLM
+                                # often emits the full user confirmation alongside the
+                                # function_call. Clearing traps it in thinking.
+                                # EXCEPTION 3: generate_image - the model is instructed
+                                # to emit the full analysis text in the SAME response as
+                                # the generate_image call (TURN SPLITTING rule). Clearing
+                                # here silently discards that report, leaving only the
+                                # auto-attached image (the "image-only response" bug).
+                                # GENERAL RULE: if ADK flagged this model response as the
+                                # genuine user-facing response (custom_metadata
+                                # "a2a:response", set by inject_image_callback /
+                                # a2ui_metadata_callback), its text is deliverable, not
+                                # progress — preserve it regardless of which tool was
+                                # called. This generalizes the fix beyond images.
+                                _is_transfer = (
+                                    part.function_call.name.startswith("transfer_to_")
+                                    or part.function_call.name == "transfer_to_agent"
+                                )
+                                _event_is_response = False
+                                try:
+                                    _cm = getattr(adk_event, "custom_metadata", None)
+                                    if isinstance(_cm, dict) and _cm.get(
+                                        "a2a:response"
+                                    ):
+                                        _event_is_response = True
+                                except Exception:
+                                    _event_is_response = False
+                                _preserve = (
+                                    _is_transfer
+                                    or part.function_call.name
+                                    in ("register_background_task", "generate_image")
+                                    or _event_is_response
+                                )
+                                if not _preserve:
+                                    artifact_text_parts.clear()
+                            elif part.function_response:
+                                # --- Tool response status (TextPart → Thinking accordion) ---
+                                _fr_name = (
+                                    getattr(part.function_response, "name", None)
+                                    or "tool"
+                                )
+                                _is_transfer = (
+                                    _fr_name.startswith("transfer_to_")
+                                    or _fr_name == "transfer_to_agent"
+                                )
+                                if (
+                                    not _is_transfer
+                                    and _fr_name != "adk_request_credential"
+                                ):
+                                    _turn_had_tool_results = True
+                                    if _fr_name == "get_task_result":
+                                        # Remember the finished report this call handed
+                                        # the model, for the delivery guard below.
+                                        try:
+                                            _fr_payload = getattr(
+                                                part.function_response, "response", None
+                                            )
+                                            # ADK passes a dict return through as-is but
+                                            # wraps anything else under 'result'; accept
+                                            # both so the guard cannot quietly go blind.
+                                            if (
+                                                isinstance(_fr_payload, dict)
+                                                and "status" not in _fr_payload
+                                            ):
+                                                _fr_payload = _fr_payload.get("result")
+                                            if (
+                                                isinstance(_fr_payload, dict)
+                                                and _fr_payload.get("status")
+                                                == "completed"
+                                            ):
+                                                _rs = (
+                                                    _fr_payload.get("result_summary")
+                                                    or ""
+                                                )
+                                                if isinstance(_rs, str):
+                                                    _pending_task_report = _rs
+                                        except Exception:
+                                            pass  # guard is an extra, never a failure mode
+                                    _fr_text_evt = TaskStatusUpdateEvent(
+                                        task_id=context.task_id,
+                                        context_id=context.context_id,
+                                        status=TaskStatus(
+                                            state=TaskState.working,
+                                            message=Message(
+                                                message_id=str(uuid.uuid4()),
+                                                role=Role.agent,
+                                                parts=[
+                                                    a2a_types.Part(
+                                                        root=a2a_types.TextPart(
+                                                            text=f"✅ {_fr_name}"
+                                                        )
+                                                    )
+                                                ],
+                                            ),
+                                            timestamp=datetime.now(
+                                                timezone.utc
+                                            ).isoformat(),
+                                        ),
+                                        final=False,
+                                    )
+                                    task_result_aggregator.process_event(_fr_text_evt)
+                                    await event_queue.enqueue_event(_fr_text_evt)
+                                    # D-1: heartbeat to fill the silent gap during the
+                                    # (non-streamed) model generation that follows the
+                                    # last tool. For intermediate tools it is harmlessly
+                                    # superseded by the next tool's status.
+                                    _hb_evt = TaskStatusUpdateEvent(
+                                        task_id=context.task_id,
+                                        context_id=context.context_id,
+                                        status=TaskStatus(
+                                            state=TaskState.working,
+                                            message=Message(
+                                                message_id=str(uuid.uuid4()),
+                                                role=Role.agent,
+                                                parts=[
+                                                    a2a_types.Part(
+                                                        root=a2a_types.TextPart(
+                                                            text="📝 Synthesizing the results into the report…"
+                                                        )
+                                                    )
+                                                ],
+                                            ),
+                                            timestamp=datetime.now(
+                                                timezone.utc
+                                            ).isoformat(),
+                                        ),
+                                        final=False,
+                                    )
+                                    task_result_aggregator.process_event(_hb_evt)
+                                    await event_queue.enqueue_event(_hb_evt)
+                            elif part.executable_code:
+                                # --- Code execution: show the code being executed ---
+                                _exec_code = (
+                                    getattr(part.executable_code, "code", "") or ""
+                                )
+                                _exec_lang = (
+                                    getattr(part.executable_code, "language", "PYTHON")
+                                    or "PYTHON"
+                                )
+                                _ce_lines = [f"🐍 Code Execution ({_exec_lang})"]
+                                if _exec_code:
+                                    _ce_lines.append(
+                                        _exec_code.replace(chr(10), chr(10))
+                                    )
+                                _ce_status_text = chr(10).join(_ce_lines)
+                                _ce_text_evt = TaskStatusUpdateEvent(
+                                    task_id=context.task_id,
+                                    context_id=context.context_id,
+                                    status=TaskStatus(
+                                        state=TaskState.working,
+                                        message=Message(
+                                            message_id=str(uuid.uuid4()),
+                                            role=Role.agent,
+                                            parts=[
+                                                a2a_types.Part(
+                                                    root=a2a_types.TextPart(
+                                                        text=_ce_status_text
+                                                    )
+                                                )
+                                            ],
+                                        ),
+                                        timestamp=datetime.now(
+                                            timezone.utc
+                                        ).isoformat(),
+                                    ),
+                                    final=False,
+                                )
+                                task_result_aggregator.process_event(_ce_text_evt)
+                                await event_queue.enqueue_event(_ce_text_evt)
+                                artifact_text_parts.clear()
+                            elif part.code_execution_result:
+                                _turn_had_tool_results = True
+                                # --- Code execution result: show output ---
+                                _ce_outcome = (
+                                    getattr(part.code_execution_result, "outcome", "")
+                                    or ""
+                                )
+                                _ce_output = (
+                                    getattr(part.code_execution_result, "output", "")
+                                    or ""
+                                )
+                                logger.log_text(
+                                    f"[code_exec] outcome={repr(_ce_outcome)} type={type(_ce_outcome).__name__} output_len={len(_ce_output)}"
+                                )
+                                _ce_icon = (
+                                    "❌"
+                                    if any(
+                                        kw in str(_ce_outcome).upper()
+                                        for kw in ("FAILED", "ERROR", "DEADLINE")
+                                    )
+                                    else "✅"
+                                )
+                                _cr_lines = [f"{_ce_icon} Code Execution Result"]
+                                if _ce_output:
+                                    _cr_lines.append(_ce_output)
+                                _cr_status_text = chr(10).join(_cr_lines)
+                                _cr_text_evt = TaskStatusUpdateEvent(
+                                    task_id=context.task_id,
+                                    context_id=context.context_id,
+                                    status=TaskStatus(
+                                        state=TaskState.working,
+                                        message=Message(
+                                            message_id=str(uuid.uuid4()),
+                                            role=Role.agent,
+                                            parts=[
+                                                a2a_types.Part(
+                                                    root=a2a_types.TextPart(
+                                                        text=_cr_status_text
+                                                    )
+                                                )
+                                            ],
+                                        ),
+                                        timestamp=datetime.now(
+                                            timezone.utc
+                                        ).isoformat(),
+                                    ),
+                                    final=False,
+                                )
+                                task_result_aggregator.process_event(_cr_text_evt)
+                                await event_queue.enqueue_event(_cr_text_evt)
+                            if not part.inline_data:
+                                a2a_event = TaskStatusUpdateEvent(
+                                    task_id=context.task_id,
+                                    context_id=context.context_id,
+                                    status=TaskStatus(
+                                        state=TaskState.working,
+                                        message=Message(
+                                            message_id=str(uuid.uuid4()),
+                                            role=Role.agent,
+                                            parts=synthetic_parts,
+                                        ),
+                                        timestamp=datetime.now(
+                                            timezone.utc
+                                        ).isoformat(),
+                                    ),
+                                    final=False,
+                                )
+                                task_result_aggregator.process_event(a2a_event)
+                                await event_queue.enqueue_event(a2a_event)
 
         # MALFORMED_FUNCTION_CALL retries are handled in-loop by _all_events()
         # above: the body flags _malformed_should_retry + continue, and the wrapper
@@ -5008,9 +6706,14 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
             try:
                 await _events_gen.aclose()
             except Exception as _gen_close_err:
-                logger.log_text('[inline_deadline] abandoned-run close error (non-fatal): ' + str(_gen_close_err)[:200])
+                logger.log_text(
+                    "[inline_deadline] abandoned-run close error (non-fatal): "
+                    + str(_gen_close_err)[:200]
+                )
             try:
-                await _inline_watchdog_task  # ensure the conversion emission fully finished
+                await (
+                    _inline_watchdog_task
+                )  # ensure the conversion emission fully finished
             except Exception:
                 pass
             return
@@ -5025,22 +6728,28 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
         # =============================================================================
 
         try:
-            remaining = getattr(stream_parser, '_buffer', '')
+            remaining = getattr(stream_parser, "_buffer", "")
             if remaining:
-                if getattr(stream_parser, '_found_delimiter', False):
+                if getattr(stream_parser, "_found_delimiter", False):
                     # Incomplete A2UI block — process as if close tag arrived
-                    drain_parts = stream_parser.process_chunk('</a2ui-json>')
+                    drain_parts = stream_parser.process_chunk("</a2ui-json>")
                 else:
                     # Trailing conversational text
                     drain_parts = [ResponsePart(text=remaining)]
-                    stream_parser._buffer = ''
+                    stream_parser._buffer = ""
 
                 for rp in drain_parts:
                     if rp.text:
-                        text_part = a2a_types.Part(root=a2a_types.TextPart(text=rp.text))
+                        text_part = a2a_types.Part(
+                            root=a2a_types.TextPart(text=rp.text)
+                        )
                         artifact_text_parts.append(text_part)
                     if rp.a2ui_json:
-                        a2ui_messages = rp.a2ui_json if isinstance(rp.a2ui_json, list) else [rp.a2ui_json]
+                        a2ui_messages = (
+                            rp.a2ui_json
+                            if isinstance(rp.a2ui_json, list)
+                            else [rp.a2ui_json]
+                        )
                         a2ui_messages = _heal_a2ui_message_list(a2ui_messages)
                         for msg in a2ui_messages:
                             artifact_media_parts.extend(create_a2ui_parts(msg))
@@ -5089,7 +6798,7 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
         # =============================================================================
         if _pending_task_report and len(_pending_task_report) >= 400:
             _emitted_report_chars = sum(
-                len((getattr(getattr(_p, 'root', None), 'text', '') or ''))
+                len((getattr(getattr(_p, "root", None), "text", "") or ""))
                 for _p in artifact_text_parts
             )
             if _emitted_report_chars < int(len(_pending_task_report) * 0.4):
@@ -5097,20 +6806,23 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
                     a2a_types.Part(root=a2a_types.TextPart(text=_pending_task_report))
                 )
                 logger.log_text(
-                    "[task_report_guard] model emitted " + str(_emitted_report_chars)
-                    + " chars for a " + str(len(_pending_task_report))
-                    + "-char finished report - appended it verbatim")
+                    "[task_report_guard] model emitted "
+                    + str(_emitted_report_chars)
+                    + " chars for a "
+                    + str(len(_pending_task_report))
+                    + "-char finished report - appended it verbatim"
+                )
 
         artifact_parts = artifact_text_parts + _normal_media + _suggestion_media
 
         # --- DIAGNOSTIC: Log final artifact composition ---
         def _part_type_label(p):
-            _r = getattr(p, 'root', None)
+            _r = getattr(p, "root", None)
             if _r is None:
-                return 'none'
-            if hasattr(_r, 'text'):
-                return 'text'
-            if hasattr(_r, 'data'):
+                return "none"
+            if hasattr(_r, "text"):
+                return "text"
+            if hasattr(_r, "data"):
                 _d = _r.data
                 if isinstance(_d, dict):
                     # _A2UI_MSG_KEYS, not a local tuple: updateDataModel used to
@@ -5119,21 +6831,31 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
                     for _dk in _A2UI_MSG_KEYS:
                         if _dk in _d:
                             _b = _d[_dk]
-                            _sid = _b.get('surfaceId', '?') if isinstance(_b, dict) else '?'
-                            return _dk + ':' + str(_sid)
-                return 'data'
-            if hasattr(_r, 'inline_data'):
-                return 'inline_data'
+                            _sid = (
+                                _b.get("surfaceId", "?")
+                                if isinstance(_b, dict)
+                                else "?"
+                            )
+                            return _dk + ":" + str(_sid)
+                return "data"
+            if hasattr(_r, "inline_data"):
+                return "inline_data"
             # A FilePart (generated chart or image) carries neither .text nor
             # .data, so it used to log as a bare 'other' - a missing image and
             # a missing card looked identical in the one log line that matters.
-            _f = getattr(_r, 'file', None)
+            _f = getattr(_r, "file", None)
             if _f is not None:
-                return 'file:' + str(getattr(_f, 'mime_type', None)
-                                     or getattr(_f, 'mimeType', None) or '?')
-            return 'other:' + str(getattr(_r, 'kind', None) or type(_r).__name__)
+                return "file:" + str(
+                    getattr(_f, "mime_type", None)
+                    or getattr(_f, "mimeType", None)
+                    or "?"
+                )
+            return "other:" + str(getattr(_r, "kind", None) or type(_r).__name__)
+
         _part_labels = [_part_type_label(p) for p in artifact_parts]
-        logger.log_text(f"[final_artifact] text={len(artifact_text_parts)} normal_media={len(_normal_media)} suggestion_media={len(_suggestion_media)} total={len(artifact_parts)}")
+        logger.log_text(
+            f"[final_artifact] text={len(artifact_text_parts)} normal_media={len(_normal_media)} suggestion_media={len(_suggestion_media)} total={len(artifact_parts)}"
+        )
         logger.log_text(f"[final_artifact_parts] {_part_labels}")
 
         # =============================================================================
@@ -5148,17 +6870,29 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
         # are preserved verbatim; auth and timeout turns are exempt.
         # =============================================================================
         _stub_guard_fired = False
-        if (not _normal_media) and (not _suggestion_media) and (not _timed_out) and (not _auth_flow) and (not _fatal_config_error):
+        if (
+            (not _normal_media)
+            and (not _suggestion_media)
+            and (not _timed_out)
+            and (not _auth_flow)
+            and (not _fatal_config_error)
+        ):
             _stub_len = 0
-            _stub_tail = ''
+            _stub_tail = ""
             for _sg_p in artifact_text_parts:
-                _sg_t = (getattr(getattr(_sg_p, 'root', None), 'text', '') or '').strip()
+                _sg_t = (
+                    getattr(getattr(_sg_p, "root", None), "text", "") or ""
+                ).strip()
                 if _sg_t:
                     _stub_len += len(_sg_t)
                     _stub_tail = _sg_t[-1]
-            if 0 < _stub_len <= 120 and _stub_tail not in ('?', chr(0xFF1F)):
+            if 0 < _stub_len <= 120 and _stub_tail not in ("?", chr(0xFF1F)):
                 _stub_guard_fired = True
-                logger.log_text("[stub_guard] " + str(_stub_len) + "-char stub deliverable, no card/chips - completion re-prompt")
+                logger.log_text(
+                    "[stub_guard] "
+                    + str(_stub_len)
+                    + "-char stub deliverable, no card/chips - completion re-prompt"
+                )
                 artifact_text_parts.clear()
                 artifact_parts = []
 
@@ -5180,7 +6914,11 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
             _sp = A2uiStreamParser(catalog=a2ui_selected_catalog)
             _parse_failed = False
             try:
-                _chunk = _sanitize_a2ui_text_icons(_text) if '<a2ui-json>' in _text else _text
+                _chunk = (
+                    _sanitize_a2ui_text_icons(_text)
+                    if "<a2ui-json>" in _text
+                    else _text
+                )
                 _rps = _sp.process_chunk(_chunk)
             except Exception as _pe:
                 # v11.49: mirror the main loop's CRITICAL FALLBACK instead of
@@ -5193,16 +6931,23 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
                 # ended "no usable card" and the user got prose without the
                 # editor. Healing must run on the extracted JSON here exactly
                 # as it does in the main loop.
-                logger.log_text("[report_extract] A2UI stream parse error (" + type(_pe).__name__ + "): " + str(_pe))
+                logger.log_text(
+                    "[report_extract] A2UI stream parse error ("
+                    + type(_pe).__name__
+                    + "): "
+                    + str(_pe)
+                )
                 _rps = []
                 _parse_failed = True
-            if _parse_failed and '<a2ui-json>' in _text:
+            if _parse_failed and "<a2ui-json>" in _text:
                 import re as _re
-                _tag_re = _re.compile(r'<a2ui-json>(.*?)</a2ui-json>', _re.DOTALL)
-                _plain_txt = _tag_re.sub('', _text).strip()
+
+                _tag_re = _re.compile(r"<a2ui-json>(.*?)</a2ui-json>", _re.DOTALL)
+                _plain_txt = _tag_re.sub("", _text).strip()
                 if _plain_txt and not (
-                        (_plain_txt.startswith('{') or _plain_txt.startswith('['))
-                        and ("'content':" in _plain_txt or "'parts':" in _plain_txt)):
+                    (_plain_txt.startswith("{") or _plain_txt.startswith("["))
+                    and ("'content':" in _plain_txt or "'parts':" in _plain_txt)
+                ):
                     _tp.append(a2a_types.Part(root=a2a_types.TextPart(text=_plain_txt)))
                 for _blk in _tag_re.findall(_text):
                     _pobj = _parse_loose_json(_blk)
@@ -5214,30 +6959,47 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
                             _mp.extend(create_a2ui_parts(_pit))
                             _found = True
                 if _found:
-                    logger.log_text("[report_extract] fallback recovered " + str(len(_mp)) + " part(s) from tagged block")
+                    logger.log_text(
+                        "[report_extract] fallback recovered "
+                        + str(len(_mp))
+                        + " part(s) from tagged block"
+                    )
             for _rp in _rps:
                 if _rp.text and _rp.text.strip():
                     _stripped = _rp.text.strip()
                     # Block raw Python dict/list repr leaks (same guard as main loop).
-                    if not ((_stripped.startswith('{') or _stripped.startswith('[')) and ("'content':" in _stripped or "'parts':" in _stripped)):
-                        _tp.append(a2a_types.Part(root=a2a_types.TextPart(text=_rp.text)))
+                    if not (
+                        (_stripped.startswith("{") or _stripped.startswith("["))
+                        and ("'content':" in _stripped or "'parts':" in _stripped)
+                    ):
+                        _tp.append(
+                            a2a_types.Part(root=a2a_types.TextPart(text=_rp.text))
+                        )
                 if _rp.a2ui_json:
-                    _msgs = _rp.a2ui_json if isinstance(_rp.a2ui_json, list) else [_rp.a2ui_json]
+                    _msgs = (
+                        _rp.a2ui_json
+                        if isinstance(_rp.a2ui_json, list)
+                        else [_rp.a2ui_json]
+                    )
                     for _m in _heal_a2ui_message_list(_msgs):
                         _mp.extend(create_a2ui_parts(_m))
                         _found = True
             # Untagged A2UI safety net (model omitted <a2ui-json> tags).
             _q = chr(34)
-            if not _found and '<a2ui-json>' not in _text and any((_q + _k + _q) in _text for _k in _A2UI_SNIFF_KEYS):
+            if (
+                not _found
+                and "<a2ui-json>" not in _text
+                and any((_q + _k + _q) in _text for _k in _A2UI_SNIFF_KEYS)
+            ):
                 _pos = 0
                 while _pos < len(_text):
-                    _sb = _text.find('{', _pos)
-                    _sk = _text.find('[', _pos)
+                    _sb = _text.find("{", _pos)
+                    _sk = _text.find("[", _pos)
                     if _sb == -1 and _sk == -1:
                         break
                     _start = _sb if _sk == -1 else (_sk if _sb == -1 else min(_sb, _sk))
                     _oc = _text[_start]
-                    _cc = '}' if _oc == '{' else ']'
+                    _cc = "}" if _oc == "{" else "]"
                     _end = _find_balanced_block(_text, _start, _oc, _cc)
                     if _end == -1:
                         _pos = _start + 1
@@ -5245,9 +7007,18 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
                     _obj = _parse_loose_json(_text[_start:_end])
                     _ok = False
                     if isinstance(_obj, list):
-                        _ok = any(isinstance(_i, dict) and (any(_kk in _i for _kk in _A2UI_SNIFF_KEYS) or ("id" in _i and "component" in _i)) for _i in _obj)
+                        _ok = any(
+                            isinstance(_i, dict)
+                            and (
+                                any(_kk in _i for _kk in _A2UI_SNIFF_KEYS)
+                                or ("id" in _i and "component" in _i)
+                            )
+                            for _i in _obj
+                        )
                     elif isinstance(_obj, dict):
-                        _ok = any(_kk in _obj for _kk in _A2UI_SNIFF_KEYS) or ("id" in _obj and "component" in _obj)
+                        _ok = any(_kk in _obj for _kk in _A2UI_SNIFF_KEYS) or (
+                            "id" in _obj and "component" in _obj
+                        )
                     if _ok:
                         _items = _obj if isinstance(_obj, list) else [_obj]
                         for _it in _heal_a2ui_message_list(_items):
@@ -5328,16 +7099,37 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
         )
         _MAX_SYNTH_RETRIES = 3
         _synth_try = 0
-        while (not artifact_text_parts) and (not _normal_media) and (not _timed_out) and (not _inline_converted) and _synth_try < _MAX_SYNTH_RETRIES:
+        while (
+            (not artifact_text_parts)
+            and (not _normal_media)
+            and (not _timed_out)
+            and (not _inline_converted)
+            and _synth_try < _MAX_SYNTH_RETRIES
+        ):
             _synth_try += 1
-            logger.log_text("[synth_retry] empty deliverable - synthesis retry " + str(_synth_try) + "/" + str(_MAX_SYNTH_RETRIES))
-            _hb_msg = "📝 Synthesizing the analysis results into the report… (" + str(_synth_try) + "/" + str(_MAX_SYNTH_RETRIES) + ")"
+            logger.log_text(
+                "[synth_retry] empty deliverable - synthesis retry "
+                + str(_synth_try)
+                + "/"
+                + str(_MAX_SYNTH_RETRIES)
+            )
+            _hb_msg = (
+                "📝 Synthesizing the analysis results into the report… ("
+                + str(_synth_try)
+                + "/"
+                + str(_MAX_SYNTH_RETRIES)
+                + ")"
+            )
             _hb_evt = TaskStatusUpdateEvent(
                 task_id=context.task_id,
                 context_id=context.context_id,
                 status=TaskStatus(
                     state=TaskState.working,
-                    message=Message(message_id=str(uuid.uuid4()), role=Role.agent, parts=[a2a_types.Part(root=a2a_types.TextPart(text=_hb_msg))]),
+                    message=Message(
+                        message_id=str(uuid.uuid4()),
+                        role=Role.agent,
+                        parts=[a2a_types.Part(root=a2a_types.TextPart(text=_hb_msg))],
+                    ),
                     timestamp=datetime.now(timezone.utc).isoformat(),
                 ),
                 final=False,
@@ -5346,14 +7138,20 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
             await event_queue.enqueue_event(_hb_evt)
             # Heal + compress the bloated context (existing mechanism); reset parser.
             _sr_session = await runner.session_service.get_session(
-                app_name=runner.app_name, user_id=run_args['user_id'], session_id=run_args['session_id']
+                app_name=runner.app_name,
+                user_id=run_args["user_id"],
+                session_id=run_args["session_id"],
             )
             if _sr_session is not None:
                 _heal_session_events(_sr_session)
             stream_parser = A2uiStreamParser(catalog=a2ui_selected_catalog)
             artifact_text_parts.clear()
             artifact_media_parts.clear()
-            if _stub_guard_fired and not _turn_had_tool_results and _synth_try < _MAX_SYNTH_RETRIES:
+            if (
+                _stub_guard_fired
+                and not _turn_had_tool_results
+                and _synth_try < _MAX_SYNTH_RETRIES
+            ):
                 # No data was gathered before the stall: re-execute WITH tools
                 # (a toolless synthesis has nothing to synthesize from). Last
                 # retry still falls through to plain-text mode as a final resort.
@@ -5361,41 +7159,59 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
             elif _stub_guard_fired and _synth_try == 1:
                 _synth_msg = _STUB_COMPLETE_MSG
             else:
-                _synth_msg = _SYNTH_TEXT_MSG if _synth_try >= _MAX_SYNTH_RETRIES else _SYNTH_FULL_MSG
+                _synth_msg = (
+                    _SYNTH_TEXT_MSG
+                    if _synth_try >= _MAX_SYNTH_RETRIES
+                    else _SYNTH_FULL_MSG
+                )
             _synth_args = dict(run_args)
-            _synth_args['new_message'] = genai_types.Content(role='user', parts=[genai_types.Part(text=_synth_msg)])
+            _synth_args["new_message"] = genai_types.Content(
+                role="user", parts=[genai_types.Part(text=_synth_msg)]
+            )
             try:
-                async for _sr_event in _run_with_auto_continue(initial_args=_synth_args):
+                async for _sr_event in _run_with_auto_continue(
+                    initial_args=_synth_args
+                ):
                     if _timed_out or _inline_converted:
                         break
-                    _sr_content = getattr(_sr_event, 'content', None)
-                    if not (_sr_content and hasattr(_sr_content, 'parts')):
+                    _sr_content = getattr(_sr_event, "content", None)
+                    if not (_sr_content and hasattr(_sr_content, "parts")):
                         continue
                     for _sr_part in _sr_content.parts:
-                        if getattr(_sr_part, 'function_response', None) or getattr(_sr_part, 'code_execution_result', None):
+                        if getattr(_sr_part, "function_response", None) or getattr(
+                            _sr_part, "code_execution_result", None
+                        ):
                             # A tool ran during this recovery attempt: later
                             # retries may switch to the toolless synthesis mode.
                             _turn_had_tool_results = True
-                        if getattr(_sr_part, 'text', None):
+                        if getattr(_sr_part, "text", None):
                             _t_parts, _m_parts = _extract_report_parts(_sr_part.text)
                             artifact_text_parts.extend(_t_parts)
                             artifact_media_parts.extend(_m_parts)
             except Exception as _sr_err:
-                logger.log_text("[synth_retry] error during synthesis run: " + str(_sr_err))
+                logger.log_text(
+                    "[synth_retry] error during synthesis run: " + str(_sr_err)
+                )
             # Drain any buffered A2UI left in the synthesis parser.
             try:
-                _sr_rem = getattr(stream_parser, '_buffer', '')
+                _sr_rem = getattr(stream_parser, "_buffer", "")
                 if _sr_rem:
-                    if getattr(stream_parser, '_found_delimiter', False):
-                        _drain = stream_parser.process_chunk('</a2ui-json>')
+                    if getattr(stream_parser, "_found_delimiter", False):
+                        _drain = stream_parser.process_chunk("</a2ui-json>")
                     else:
                         _drain = [ResponsePart(text=_sr_rem)]
-                        stream_parser._buffer = ''
+                        stream_parser._buffer = ""
                     for _dp in _drain:
                         if _dp.text and _dp.text.strip():
-                            artifact_text_parts.append(a2a_types.Part(root=a2a_types.TextPart(text=_dp.text)))
+                            artifact_text_parts.append(
+                                a2a_types.Part(root=a2a_types.TextPart(text=_dp.text))
+                            )
                         if _dp.a2ui_json:
-                            _dm = _dp.a2ui_json if isinstance(_dp.a2ui_json, list) else [_dp.a2ui_json]
+                            _dm = (
+                                _dp.a2ui_json
+                                if isinstance(_dp.a2ui_json, list)
+                                else [_dp.a2ui_json]
+                            )
                             for _dmi in _heal_a2ui_message_list(_dm):
                                 artifact_media_parts.extend(create_a2ui_parts(_dmi))
             except Exception:
@@ -5421,18 +7237,41 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
                 # the stub guard itself.
                 _rec_text = ""
                 for _rp2 in artifact_text_parts:
-                    _rec_text = _rec_text + (getattr(getattr(_rp2, 'root', None), 'text', '') or '').strip()
-                _rec_tail = _rec_text[-1] if _rec_text else ''
-                if ((not _normal_media) and (not _suggestion_media)
-                        and len(_rec_text) <= 120 and _rec_tail not in ('?', chr(0xFF1F))):
-                    logger.log_text("[synth_retry] retry " + str(_synth_try) + " returned another stub (" + str(len(_rec_text)) + " chars) - rejected, retrying")
+                    _rec_text = (
+                        _rec_text
+                        + (
+                            getattr(getattr(_rp2, "root", None), "text", "") or ""
+                        ).strip()
+                    )
+                _rec_tail = _rec_text[-1] if _rec_text else ""
+                if (
+                    (not _normal_media)
+                    and (not _suggestion_media)
+                    and len(_rec_text) <= 120
+                    and _rec_tail not in ("?", chr(0xFF1F))
+                ):
+                    logger.log_text(
+                        "[synth_retry] retry "
+                        + str(_synth_try)
+                        + " returned another stub ("
+                        + str(len(_rec_text))
+                        + " chars) - rejected, retrying"
+                    )
                     artifact_text_parts.clear()
                     artifact_media_parts.clear()
                     _normal_media = []
                     _suggestion_media = []
                     artifact_parts = []
                     continue
-                logger.log_text("[synth_retry] recovered deliverable on retry " + str(_synth_try) + " (text=" + str(len(artifact_text_parts)) + ", media=" + str(len(artifact_media_parts)) + ")")
+                logger.log_text(
+                    "[synth_retry] recovered deliverable on retry "
+                    + str(_synth_try)
+                    + " (text="
+                    + str(len(artifact_text_parts))
+                    + ", media="
+                    + str(len(artifact_media_parts))
+                    + ")"
+                )
                 break
 
         # =============================================================================
@@ -5441,7 +7280,9 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
         # so the UI shows a real response instead of hanging on "thinking".
         # =============================================================================
         if (not artifact_parts) and (not _inline_converted):
-            logger.log_text("[synth_retry] all retries exhausted - emitting explicit fallback message")
+            logger.log_text(
+                "[synth_retry] all retries exhausted - emitting explicit fallback message"
+            )
             _b1_text = "⚠️ The report could not be generated. The analysis scope may be too large. Please narrow the target period, entities, or metrics and try again."
             _b1_c1_text = "Narrow the analysis to a single entity"
             _b1_c1_label = "🎯 Narrow scope"
@@ -5451,12 +7292,59 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
             artifact_text_parts.clear()
             artifact_text_parts.append(_b1_part)
             _b1_suggestions = [
-                { 'version': 'v0.9', 'createSurface': { 'surfaceId': 'suggestions', 'catalogId': _a2ui_catalog_id() } },
-                { 'version': 'v0.9', 'updateComponents': { 'surfaceId': 'suggestions', 'components': [
-                    { 'id': 'root', 'component': 'MaterialRow', 'children': ['b1_chip1', 'b1_chip2'], 'justify': 'spaceEvenly', 'align': 'center', 'style': { 'gap': '8px' } },
-                    { 'id': 'b1_chip1', 'component': 'MaterialButton', 'label': _b1_c1_label, 'variant': 'stroked', 'action': { 'event': { 'name': 'suggestion_chip_narrow', 'context': { 'prompt': _b1_c1_text, 'text': _b1_c1_text } } } },
-                    { 'id': 'b1_chip2', 'component': 'MaterialButton', 'label': _b1_c2_label, 'variant': 'stroked', 'action': { 'event': { 'name': 'suggestion_chip_retry', 'context': { 'prompt': _b1_c2_text, 'text': _b1_c2_text } } } }
-                ] } }
+                {
+                    "version": "v0.9",
+                    "createSurface": {
+                        "surfaceId": "suggestions",
+                        "catalogId": _a2ui_catalog_id(),
+                    },
+                },
+                {
+                    "version": "v0.9",
+                    "updateComponents": {
+                        "surfaceId": "suggestions",
+                        "components": [
+                            {
+                                "id": "root",
+                                "component": "MaterialRow",
+                                "children": ["b1_chip1", "b1_chip2"],
+                                "justify": "spaceEvenly",
+                                "align": "center",
+                                "style": {"gap": "8px"},
+                            },
+                            {
+                                "id": "b1_chip1",
+                                "component": "MaterialButton",
+                                "label": _b1_c1_label,
+                                "variant": "stroked",
+                                "action": {
+                                    "event": {
+                                        "name": "suggestion_chip_narrow",
+                                        "context": {
+                                            "prompt": _b1_c1_text,
+                                            "text": _b1_c1_text,
+                                        },
+                                    }
+                                },
+                            },
+                            {
+                                "id": "b1_chip2",
+                                "component": "MaterialButton",
+                                "label": _b1_c2_label,
+                                "variant": "stroked",
+                                "action": {
+                                    "event": {
+                                        "name": "suggestion_chip_retry",
+                                        "context": {
+                                            "prompt": _b1_c2_text,
+                                            "text": _b1_c2_text,
+                                        },
+                                    }
+                                },
+                            },
+                        ],
+                    },
+                },
             ]
             artifact_media_parts = []
             for _b1_item in _b1_suggestions:
@@ -5491,7 +7379,9 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
                 await event_queue.enqueue_event(_b1_evt)
             except Exception as _b1_err:
                 logger.log_text("[synth_retry] B-1 streaming failed: " + str(_b1_err))
-            logger.log_text(f"[final_artifact_after_recovery] text={len(artifact_text_parts)} normal_media={len(_normal_media)} suggestion_media={len(_suggestion_media)} total={len(artifact_parts)}")
+            logger.log_text(
+                f"[final_artifact_after_recovery] text={len(artifact_text_parts)} normal_media={len(_normal_media)} suggestion_media={len(_suggestion_media)} total={len(artifact_parts)}"
+            )
 
         # =============================================================================
         # UI-only render guard (v10.68): GE does NOT render a final artifact that has
@@ -5507,16 +7397,24 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
         if (not artifact_text_parts) and (_normal_media or _suggestion_media):
             _promoted = None
             for _cand in reversed(_all_model_texts):
-                _c = (_cand or '').strip()
+                _c = (_cand or "").strip()
                 if _c:
                     _promoted = _c
                     break
             if _promoted:
-                artifact_text_parts.append(a2a_types.Part(root=a2a_types.TextPart(text=_promoted)))
+                artifact_text_parts.append(
+                    a2a_types.Part(root=a2a_types.TextPart(text=_promoted))
+                )
                 artifact_parts = artifact_text_parts + _normal_media + _suggestion_media
-                logger.log_text("[ui_only_guard] promoted prior model text to prevent blank UI-only render (len=" + str(len(_promoted)) + ")")
+                logger.log_text(
+                    "[ui_only_guard] promoted prior model text to prevent blank UI-only render (len="
+                    + str(len(_promoted))
+                    + ")"
+                )
             else:
-                logger.log_text("[ui_only_guard] UI-only artifact (text=0) and no reusable model text captured - turn may render blank")
+                logger.log_text(
+                    "[ui_only_guard] UI-only artifact (text=0) and no reusable model text captured - turn may render blank"
+                )
 
         # =============================================================================
         # Card recovery (v11.45): the mirror image of the chip recovery below, for
@@ -5536,38 +7434,54 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
             _oc_ids = set(_orphan_cards)
             _oc_dropped = [p for p in _normal_media if _is_surface_part(p, _oc_ids)]
             if _oc_dropped:
-                _normal_media = [p for p in _normal_media if not _is_surface_part(p, _oc_ids)]
-                artifact_media_parts = [p for p in artifact_media_parts if not _is_surface_part(p, _oc_ids)]
+                _normal_media = [
+                    p for p in _normal_media if not _is_surface_part(p, _oc_ids)
+                ]
+                artifact_media_parts = [
+                    p for p in artifact_media_parts if not _is_surface_part(p, _oc_ids)
+                ]
                 artifact_parts = artifact_text_parts + _normal_media + _suggestion_media
             logger.log_text(
                 "[card_reprompt] orphan surface(s) opened without updateComponents: "
-                + ", ".join(_orphan_cards) + " - dropped " + str(len(_oc_dropped)) + " part(s)"
+                + ", ".join(_orphan_cards)
+                + " - dropped "
+                + str(len(_oc_dropped))
+                + " part(s)"
             )
             if (not _auth_flow) and (not _fatal_config_error):
                 logger.log_text("[card_reprompt] one card-only re-prompt")
                 _cd_args = dict(run_args)
-                _cd_args['new_message'] = genai_types.Content(role='user', parts=[genai_types.Part(text=_SYNTH_CARD_MSG)])
+                _cd_args["new_message"] = genai_types.Content(
+                    role="user", parts=[genai_types.Part(text=_SYNTH_CARD_MSG)]
+                )
                 _cd_media = []
                 try:
-                    async for _cd_event in _run_with_auto_continue(initial_args=_cd_args):
+                    async for _cd_event in _run_with_auto_continue(
+                        initial_args=_cd_args
+                    ):
                         if _timed_out or _inline_converted:
                             break
-                        _cd_content = getattr(_cd_event, 'content', None)
-                        if not (_cd_content and hasattr(_cd_content, 'parts')):
+                        _cd_content = getattr(_cd_event, "content", None)
+                        if not (_cd_content and hasattr(_cd_content, "parts")):
                             continue
                         for _cd_part in _cd_content.parts:
-                            if getattr(_cd_part, 'text', None):
+                            if getattr(_cd_part, "text", None):
                                 _cd_tp, _cd_mp = _extract_report_parts(_cd_part.text)
                                 _cd_media.extend(_cd_mp)
                 except Exception as _cd_err:
-                    logger.log_text("[card_reprompt] error during card re-prompt: " + str(_cd_err))
+                    logger.log_text(
+                        "[card_reprompt] error during card re-prompt: " + str(_cd_err)
+                    )
                 # Keep ONLY card parts, and only if they are populated AND free of
                 # fresh orphans - a re-prompt that repeats the same mistake must
                 # not reintroduce a blank surface.
                 _recovered_cards = [p for p in _cd_media if not _is_suggestions_part(p)]
-                if (_recovered_cards and _has_populated_card(_recovered_cards)
-                        and (not _orphan_card_surface_ids(_recovered_cards))
-                        and (not _inline_converted)):
+                if (
+                    _recovered_cards
+                    and _has_populated_card(_recovered_cards)
+                    and (not _orphan_card_surface_ids(_recovered_cards))
+                    and (not _inline_converted)
+                ):
                     # v11.63: the recovered card ships in the final artifact ONLY.
                     # Until now it was also streamed as a WORKING event, which under
                     # A2UI v0.9 sends createSurface twice for the same surfaceId -
@@ -5576,10 +7490,18 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
                     # had no uniqueness rule, hence the original streaming pattern.
                     artifact_media_parts.extend(_recovered_cards)
                     _normal_media = _normal_media + _recovered_cards
-                    artifact_parts = artifact_text_parts + _normal_media + _suggestion_media
-                    logger.log_text("[card_reprompt] recovered " + str(len(_recovered_cards)) + " card part(s)")
+                    artifact_parts = (
+                        artifact_text_parts + _normal_media + _suggestion_media
+                    )
+                    logger.log_text(
+                        "[card_reprompt] recovered "
+                        + str(len(_recovered_cards))
+                        + " card part(s)"
+                    )
                 else:
-                    logger.log_text("[card_reprompt] re-prompt yielded no usable card - leaving turn as-is")
+                    logger.log_text(
+                        "[card_reprompt] re-prompt yielded no usable card - leaving turn as-is"
+                    )
 
         # =============================================================================
         # Chip recovery (v10.70): intermittently the model omits the Next Actions
@@ -5599,48 +7521,77 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
         if (not _chips_ok) and _suggestion_media:
             _orphan_count = len(_suggestion_media)
             _suggestion_media = []
-            artifact_media_parts = [p for p in artifact_media_parts if not _is_suggestions_part(p)]
+            artifact_media_parts = [
+                p for p in artifact_media_parts if not _is_suggestions_part(p)
+            ]
             artifact_parts = artifact_text_parts + _normal_media + _suggestion_media
-            logger.log_text("[chip_reprompt] dropped " + str(_orphan_count) + " orphan suggestion part(s) (no populated updateComponents)")
-        if ((not _chips_ok) and (not _timed_out) and (not _auth_flow)
-                and (not _fatal_config_error) and (not _inline_converted)
-                and (not _has_interactive_card(_normal_media))):
+            logger.log_text(
+                "[chip_reprompt] dropped "
+                + str(_orphan_count)
+                + " orphan suggestion part(s) (no populated updateComponents)"
+            )
+        if (
+            (not _chips_ok)
+            and (not _timed_out)
+            and (not _auth_flow)
+            and (not _fatal_config_error)
+            and (not _inline_converted)
+            and (not _has_interactive_card(_normal_media))
+        ):
             _cr_text_len = sum(
-                len((getattr(getattr(p, 'root', None), 'text', '') or '').strip())
+                len((getattr(getattr(p, "root", None), "text", "") or "").strip())
                 for p in artifact_text_parts
             )
             if _normal_media or _cr_text_len > 120:
-                logger.log_text("[chip_reprompt] substantive deliverable without chips - one chip-only re-prompt")
+                logger.log_text(
+                    "[chip_reprompt] substantive deliverable without chips - one chip-only re-prompt"
+                )
                 _cr_args = dict(run_args)
-                _cr_args['new_message'] = genai_types.Content(role='user', parts=[genai_types.Part(text=_SYNTH_CHIPS_MSG)])
+                _cr_args["new_message"] = genai_types.Content(
+                    role="user", parts=[genai_types.Part(text=_SYNTH_CHIPS_MSG)]
+                )
                 _cr_media = []
                 try:
-                    async for _cr_event in _run_with_auto_continue(initial_args=_cr_args):
+                    async for _cr_event in _run_with_auto_continue(
+                        initial_args=_cr_args
+                    ):
                         if _timed_out or _inline_converted:
                             break
-                        _cr_content = getattr(_cr_event, 'content', None)
-                        if not (_cr_content and hasattr(_cr_content, 'parts')):
+                        _cr_content = getattr(_cr_event, "content", None)
+                        if not (_cr_content and hasattr(_cr_content, "parts")):
                             continue
                         for _cr_part in _cr_content.parts:
-                            if getattr(_cr_part, 'text', None):
+                            if getattr(_cr_part, "text", None):
                                 _cr_tp, _cr_mp = _extract_report_parts(_cr_part.text)
                                 _cr_media.extend(_cr_mp)
                 except Exception as _cr_err:
-                    logger.log_text("[chip_reprompt] error during chip re-prompt: " + str(_cr_err))
+                    logger.log_text(
+                        "[chip_reprompt] error during chip re-prompt: " + str(_cr_err)
+                    )
                 # Keep ONLY suggestion parts - any re-emitted text or cards are
                 # discarded so the re-prompt can never duplicate the deliverable.
                 _recovered_chips = [p for p in _cr_media if _is_suggestions_part(p)]
-                if _has_populated_suggestions(_recovered_chips) and (not _inline_converted):
+                if _has_populated_suggestions(_recovered_chips) and (
+                    not _inline_converted
+                ):
                     # v11.63: chips ship in the final artifact ONLY - see the card
                     # recovery above. The v10.70 note that "chips only in the final
                     # artifact may not render" predates v0.9; the normal path already
                     # delivers its suggestions surface through the artifact alone.
                     artifact_media_parts.extend(_recovered_chips)
                     _suggestion_media = list(_recovered_chips)
-                    artifact_parts = artifact_text_parts + _normal_media + _suggestion_media
-                    logger.log_text("[chip_reprompt] recovered " + str(len(_recovered_chips)) + " suggestion part(s)")
+                    artifact_parts = (
+                        artifact_text_parts + _normal_media + _suggestion_media
+                    )
+                    logger.log_text(
+                        "[chip_reprompt] recovered "
+                        + str(len(_recovered_chips))
+                        + " suggestion part(s)"
+                    )
                 else:
-                    logger.log_text("[chip_reprompt] re-prompt yielded no usable chips - leaving turn as-is")
+                    logger.log_text(
+                        "[chip_reprompt] re-prompt yielded no usable chips - leaving turn as-is"
+                    )
 
         # v11.90: retire the surface this press came from, so the next press has
         # no stale anchor to scroll to. Last thing appended to the artifact -
@@ -5663,10 +7614,14 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
         _turn_finalizing = True
         if _inline_converted:
             try:
-                await _inline_watchdog_task  # ensure the conversion emission fully finished
+                await (
+                    _inline_watchdog_task
+                )  # ensure the conversion emission fully finished
             except Exception:
                 pass
-            logger.log_text('[inline_deadline] salvage result suppressed - conversion already finalized this turn')
+            logger.log_text(
+                "[inline_deadline] salvage result suppressed - conversion already finalized this turn"
+            )
             return
         _inline_watchdog_task.cancel()
 
@@ -5675,123 +7630,140 @@ class AdkAgentToA2AExecutor(A2aAgentExecutor):
         if idem_key:
             _replay_parts = artifact_parts or (
                 task_result_aggregator.task_status_message.parts
-                if (task_result_aggregator.task_status_message is not None
-                    and task_result_aggregator.task_status_message.parts) else None)
+                if (
+                    task_result_aggregator.task_status_message is not None
+                    and task_result_aggregator.task_status_message.parts
+                )
+                else None
+            )
             _store_idem_result(idem_key, _replay_parts)
 
         # H1 (v10.66): signature of THIS turn's request, used to detect a
         # regenerate/re-send of the same request that produced the last report.
         _cur_sig = _msg_signature(run_args)
 
-        if (
-            task_result_aggregator.task_state == TaskState.working
-            and artifact_parts
-        ):
-          _store_session_artifact(session_id, _cur_sig, artifact_parts)
-          await event_queue.enqueue_event(
-              TaskArtifactUpdateEvent(
-                  task_id=context.task_id,
-                  last_chunk=True,
-                  context_id=context.context_id,
-                  artifact=Artifact(
-                      artifact_id=str(uuid.uuid4()),
-                      parts=artifact_parts,  # ★ Final text + all media
-                  ),
-              )
-          )
-          await event_queue.enqueue_event(
-              TaskStatusUpdateEvent(
-                  task_id=context.task_id,
-                  status=TaskStatus(
-                      state=TaskState.completed,
-                      timestamp=datetime.now(timezone.utc).isoformat(),
-                  ),
-                  context_id=context.context_id,
-                  final=True,
-              )
-          )
+        if task_result_aggregator.task_state == TaskState.working and artifact_parts:
+            _store_session_artifact(session_id, _cur_sig, artifact_parts)
+            await event_queue.enqueue_event(
+                TaskArtifactUpdateEvent(
+                    task_id=context.task_id,
+                    last_chunk=True,
+                    context_id=context.context_id,
+                    artifact=Artifact(
+                        artifact_id=str(uuid.uuid4()),
+                        parts=artifact_parts,  # ★ Final text + all media
+                    ),
+                )
+            )
+            await event_queue.enqueue_event(
+                TaskStatusUpdateEvent(
+                    task_id=context.task_id,
+                    status=TaskStatus(
+                        state=TaskState.completed,
+                        timestamp=datetime.now(timezone.utc).isoformat(),
+                    ),
+                    context_id=context.context_id,
+                    final=True,
+                )
+            )
         elif (
             task_result_aggregator.task_state == TaskState.working
             and task_result_aggregator.task_status_message is not None
             and task_result_aggregator.task_status_message.parts
         ):
-          # Fallback: use last message if no artifact parts accumulated
-          _store_session_artifact(session_id, _cur_sig, task_result_aggregator.task_status_message.parts)
-          await event_queue.enqueue_event(
-              TaskArtifactUpdateEvent(
-                  task_id=context.task_id,
-                  last_chunk=True,
-                  context_id=context.context_id,
-                  artifact=Artifact(
-                      artifact_id=str(uuid.uuid4()),
-                      parts=task_result_aggregator.task_status_message.parts,
-                  ),
-              )
-          )
-          await event_queue.enqueue_event(
-              TaskStatusUpdateEvent(
-                  task_id=context.task_id,
-                  status=TaskStatus(
-                      state=TaskState.completed,
-                      timestamp=datetime.now(timezone.utc).isoformat(),
-                  ),
-                  context_id=context.context_id,
-                  final=True,
-              )
-          )
+            # Fallback: use last message if no artifact parts accumulated
+            _store_session_artifact(
+                session_id, _cur_sig, task_result_aggregator.task_status_message.parts
+            )
+            await event_queue.enqueue_event(
+                TaskArtifactUpdateEvent(
+                    task_id=context.task_id,
+                    last_chunk=True,
+                    context_id=context.context_id,
+                    artifact=Artifact(
+                        artifact_id=str(uuid.uuid4()),
+                        parts=task_result_aggregator.task_status_message.parts,
+                    ),
+                )
+            )
+            await event_queue.enqueue_event(
+                TaskStatusUpdateEvent(
+                    task_id=context.task_id,
+                    status=TaskStatus(
+                        state=TaskState.completed,
+                        timestamp=datetime.now(timezone.utc).isoformat(),
+                    ),
+                    context_id=context.context_id,
+                    final=True,
+                )
+            )
         else:
-          # H1: the model produced NO new deliverable this turn. If this is a
-          # re-send/regenerate of the same request that produced the last report
-          # (matching signature), replay that report so GE's "Regenerate" does not
-          # blank the turn. Otherwise emit a clean terminal status (never a
-          # non-completed state with final=True, which GE treats as incomplete).
-          _last = _session_last_artifact.get(session_id)
-          if (_last and _last[0] == _cur_sig and _cur_sig
-                  and task_result_aggregator.task_state != TaskState.failed):
-              logger.log_text("[empty_turn] no new deliverable - replaying last session report (" + str(len(_last[1])) + " parts)")
-              await event_queue.enqueue_event(
-                  TaskArtifactUpdateEvent(
-                      task_id=context.task_id,
-                      last_chunk=True,
-                      context_id=context.context_id,
-                      # Re-scope surfaceIds so replayed cards render on the
-                      # regenerated turn (v10.72, see _rescope_replay_parts).
-                      artifact=Artifact(artifact_id=str(uuid.uuid4()), parts=_rescope_replay_parts(_last[1], context.task_id)),
-                  )
-              )
-              await event_queue.enqueue_event(
-                  TaskStatusUpdateEvent(
-                      task_id=context.task_id,
-                      status=TaskStatus(
-                          state=TaskState.completed,
-                          timestamp=datetime.now(timezone.utc).isoformat(),
-                      ),
-                      context_id=context.context_id,
-                      final=True,
-                  )
-              )
-          else:
-              _final_state = task_result_aggregator.task_state
-              if _final_state == TaskState.working:
-                  _final_state = TaskState.completed
-              await event_queue.enqueue_event(
-                  TaskStatusUpdateEvent(
-                      task_id=context.task_id,
-                      status=TaskStatus(
-                          state=_final_state,
-                          timestamp=datetime.now(timezone.utc).isoformat(),
-                          message=task_result_aggregator.task_status_message,
-                      ),
-                      context_id=context.context_id,
-                      final=True,
-                  )
-              )
+            # H1: the model produced NO new deliverable this turn. If this is a
+            # re-send/regenerate of the same request that produced the last report
+            # (matching signature), replay that report so GE's "Regenerate" does not
+            # blank the turn. Otherwise emit a clean terminal status (never a
+            # non-completed state with final=True, which GE treats as incomplete).
+            _last = _session_last_artifact.get(session_id)
+            if (
+                _last
+                and _last[0] == _cur_sig
+                and _cur_sig
+                and task_result_aggregator.task_state != TaskState.failed
+            ):
+                logger.log_text(
+                    "[empty_turn] no new deliverable - replaying last session report ("
+                    + str(len(_last[1]))
+                    + " parts)"
+                )
+                await event_queue.enqueue_event(
+                    TaskArtifactUpdateEvent(
+                        task_id=context.task_id,
+                        last_chunk=True,
+                        context_id=context.context_id,
+                        # Re-scope surfaceIds so replayed cards render on the
+                        # regenerated turn (v10.72, see _rescope_replay_parts).
+                        artifact=Artifact(
+                            artifact_id=str(uuid.uuid4()),
+                            parts=_rescope_replay_parts(_last[1], context.task_id),
+                        ),
+                    )
+                )
+                await event_queue.enqueue_event(
+                    TaskStatusUpdateEvent(
+                        task_id=context.task_id,
+                        status=TaskStatus(
+                            state=TaskState.completed,
+                            timestamp=datetime.now(timezone.utc).isoformat(),
+                        ),
+                        context_id=context.context_id,
+                        final=True,
+                    )
+                )
+            else:
+                _final_state = task_result_aggregator.task_state
+                if _final_state == TaskState.working:
+                    _final_state = TaskState.completed
+                await event_queue.enqueue_event(
+                    TaskStatusUpdateEvent(
+                        task_id=context.task_id,
+                        status=TaskStatus(
+                            state=_final_state,
+                            timestamp=datetime.now(timezone.utc).isoformat(),
+                            message=task_result_aggregator.task_status_message,
+                        ),
+                        context_id=context.context_id,
+                        final=True,
+                    )
+                )
+
 
 request_handler = DefaultRequestHandler(
-    agent_executor=AdkAgentToA2AExecutor(runner=runner, use_legacy=True), task_store=InMemoryTaskStore()
+    agent_executor=AdkAgentToA2AExecutor(runner=runner, use_legacy=True),
+    task_store=InMemoryTaskStore(),
 )
 
 A2A_RPC_PATH = f"/a2a/{adk_app.name}"
+
 
 def _build_static_agent_card() -> AgentCard:
     """Build a static AgentCard WITHOUT connecting to MCP servers.
@@ -5834,6 +7806,7 @@ def _build_static_agent_card() -> AgentCard:
         ],
     )
 
+
 @asynccontextmanager
 async def lifespan(app_instance: FastAPI) -> AsyncIterator[None]:
     # CRITICAL: Register A2A routes IMMEDIATELY with a static agent card.
@@ -5853,15 +7826,18 @@ async def lifespan(app_instance: FastAPI) -> AsyncIterator[None]:
     try:
         import importlib.metadata as _meta
         import inspect as _insp
+
         _dep_issues = []
         # A2UI: version parameter must exist for GE compatibility
         _a2ui_sig = _insp.signature(_original_create_a2ui_part)
-        if 'version' not in _a2ui_sig.parameters:
-            _dep_issues.append("a2ui-agent-sdk: 'version' param missing from create_a2ui_part")
+        if "version" not in _a2ui_sig.parameters:
+            _dep_issues.append(
+                "a2ui-agent-sdk: 'version' param missing from create_a2ui_part"
+            )
         # ADK: warn on untested major version
         try:
-            _adk_v = _meta.version('google-adk')
-            if int(_adk_v.split('.')[0]) >= 2:
+            _adk_v = _meta.version("google-adk")
+            if int(_adk_v.split(".")[0]) >= 2:
                 _dep_issues.append("google-adk " + _adk_v + ": untested major version")
         except Exception:
             pass
@@ -5874,6 +7850,7 @@ async def lifespan(app_instance: FastAPI) -> AsyncIterator[None]:
         logger.log_text("[dep_check] check failed: " + str(_dep_err))
 
     yield
+
 
 app = FastAPI(
     title="tmp-ref-run",
@@ -5889,75 +7866,94 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 import builtins
 
+
 class TokenExtractionMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         token = None
         auth_id = os.environ.get("GEMINI_AUTHORIZATION_ID", "")
-        
+
         # Strategy 1: Authorization header (Gemini Enterprise passes user token here)
         auth_header = request.headers.get("authorization", "")
         if auth_header.startswith("Bearer "):
             token = auth_header[7:]
-            logger.log_text(f"MIDDLEWARE: ✅ Token from Authorization header (fp={_tok_fp(token)}, len={len(token)})")
-        
+            logger.log_text(
+                f"MIDDLEWARE: ✅ Token from Authorization header (fp={_tok_fp(token)}, len={len(token)})"
+            )
+
         # Strategy 2: x-authorization header (fallback)
         if not token:
             x_auth = request.headers.get("x-authorization", "")
             if x_auth.startswith("Bearer "):
                 token = x_auth[7:]
-                logger.log_text(f"MIDDLEWARE: ✅ Token from x-authorization header (fp={_tok_fp(token)}, len={len(token)})")
-        
+                logger.log_text(
+                    f"MIDDLEWARE: ✅ Token from x-authorization header (fp={_tok_fp(token)}, len={len(token)})"
+                )
+
         # Strategy 3: Parse JSON body for call_context.state.headers.authorization
         if not token and request.url.path.startswith("/a2a/"):
             try:
                 body = await request.body()
                 if body:
                     import json
+
                     body_json = json.loads(body)
                     # Try JSON-RPC params.context or direct context
                     ctx = None
-                    if 'params' in body_json and isinstance(body_json['params'], dict):
-                        ctx = body_json['params'].get('context', {})
-                    elif 'context' in body_json:
-                        ctx = body_json.get('context', {})
-                    
+                    if "params" in body_json and isinstance(body_json["params"], dict):
+                        ctx = body_json["params"].get("context", {})
+                    elif "context" in body_json:
+                        ctx = body_json.get("context", {})
+
                     if ctx and isinstance(ctx, dict):
-                        state = ctx.get('state', {})
+                        state = ctx.get("state", {})
                         if isinstance(state, dict):
                             # Check for auth_id key directly
                             if auth_id and auth_id in state:
                                 token = state[auth_id]
-                                logger.log_text(f"MIDDLEWARE: ✅ Token from body context.state['{auth_id}'] (fp={_tok_fp(str(token))}, len={len(str(token))})")
+                                logger.log_text(
+                                    f"MIDDLEWARE: ✅ Token from body context.state['{auth_id}'] (fp={_tok_fp(str(token))}, len={len(str(token))})"
+                                )
                             # Check for headers.authorization in state
-                            elif 'headers' in state and isinstance(state['headers'], dict):
-                                h_auth = state['headers'].get('authorization', '')
+                            elif "headers" in state and isinstance(
+                                state["headers"], dict
+                            ):
+                                h_auth = state["headers"].get("authorization", "")
                                 if h_auth.startswith("Bearer "):
                                     token = h_auth[7:]
-                                    logger.log_text(f"MIDDLEWARE: ✅ Token from body state.headers.authorization (fp={_tok_fp(token)}, len={len(token)})")
+                                    logger.log_text(
+                                        f"MIDDLEWARE: ✅ Token from body state.headers.authorization (fp={_tok_fp(token)}, len={len(token)})"
+                                    )
             except Exception as e:
-                logger.log_text(f"MIDDLEWARE: ⚠️ Body parse error: {type(e).__name__}: {e}")
-        
+                logger.log_text(
+                    f"MIDDLEWARE: ⚠️ Body parse error: {type(e).__name__}: {e}"
+                )
+
         if token:
             builtins._workspace_oauth_token = token
             # Also store in a request-scoped way via state
             request.state.oauth_token = token
         else:
             if request.url.path.startswith("/a2a/"):
-                logger.log_text(f"MIDDLEWARE: ❌ No token found in request to {request.url.path}. Headers: {list(request.headers.keys())}")
-        
+                logger.log_text(
+                    f"MIDDLEWARE: ❌ No token found in request to {request.url.path}. Headers: {list(request.headers.keys())}"
+                )
+
         response = await call_next(request)
         return response
+
 
 class DisableBufferingMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         response = await call_next(request)
-        if response.headers.get('content-type') == 'text/event-stream':
-            response.headers['X-Accel-Buffering'] = 'no'
-            response.headers['Cache-Control'] = 'no-cache, no-transform'
+        if response.headers.get("content-type") == "text/event-stream":
+            response.headers["X-Accel-Buffering"] = "no"
+            response.headers["Cache-Control"] = "no-cache, no-transform"
         return response
 
+
 # The one A2UI extension URI this agent advertises (see _build_static_agent_card).
-_A2UI_EXT_URI = 'https://a2ui.org/a2a-extension/a2ui/v0.9'
+_A2UI_EXT_URI = "https://a2ui.org/a2a-extension/a2ui/v0.9"
+
 
 class A2uiExtensionEchoMiddleware(BaseHTTPMiddleware):
     # A2UI v0.9 activation echo. Per the A2A extension protocol, GE requests
@@ -5975,17 +7971,25 @@ class A2uiExtensionEchoMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request, call_next):
         response = await call_next(request)
         try:
-            _req = request.headers.get('X-A2A-Extensions', '')
+            _req = request.headers.get("X-A2A-Extensions", "")
             if _req:
-                _wanted = [u.strip() for u in _req.split(',') if u.strip()]
-                if _A2UI_EXT_URI in _wanted and 'X-A2A-Extensions' not in response.headers:
-                    response.headers['X-A2A-Extensions'] = _A2UI_EXT_URI
-            if request.method == 'POST' and request.url.path.startswith('/a2a/'):
-                print('[a2ui_ext] requested=' + (_req or '(none)')
-                      + ' echoed=' + response.headers.get('X-A2A-Extensions', '(none)'))
+                _wanted = [u.strip() for u in _req.split(",") if u.strip()]
+                if (
+                    _A2UI_EXT_URI in _wanted
+                    and "X-A2A-Extensions" not in response.headers
+                ):
+                    response.headers["X-A2A-Extensions"] = _A2UI_EXT_URI
+            if request.method == "POST" and request.url.path.startswith("/a2a/"):
+                print(
+                    "[a2ui_ext] requested="
+                    + (_req or "(none)")
+                    + " echoed="
+                    + response.headers.get("X-A2A-Extensions", "(none)")
+                )
         except Exception as _ext_err:
-            print('[a2ui_ext] echo failed: ' + str(_ext_err))
+            print("[a2ui_ext] echo failed: " + str(_ext_err))
         return response
+
 
 app.add_middleware(DisableBufferingMiddleware)
 app.add_middleware(TokenExtractionMiddleware)
@@ -6015,6 +8019,7 @@ _WORKER_HEARTBEAT_STALE_S = int(os.environ.get("WORKER_HEARTBEAT_STALE_S", "600"
 def _worker_beat_age_s(_doc):
     """Seconds since a task doc's last heartbeat, or None if unknown."""
     import datetime as _bdt
+
     for _key in ("updated_at", "started_at"):
         _raw = (_doc or {}).get(_key) or ""
         if not _raw:
@@ -6028,9 +8033,11 @@ def _worker_beat_age_s(_doc):
         return (_bdt.datetime.now(_bdt.timezone.utc) - _when).total_seconds()
     return None
 
+
 # --- Mitigation #4: OpenTelemetry tracing for worker visibility ---
 try:
     from opentelemetry import trace as _otel_trace
+
     _worker_tracer = _otel_trace.get_tracer("background_worker")
 except ImportError:
     _worker_tracer = None
@@ -6039,16 +8046,27 @@ except ImportError:
 def _fs_update_with_retry(_ref, _data, _max_retries=3):
     """Firestore update with exponential backoff for critical state transitions."""
     import time as _time, logging as _rlog
+
     for _attempt in range(_max_retries):
         try:
             _ref.update(_data)
             return True
         except Exception as _e:
             if _attempt == _max_retries - 1:
-                _rlog.getLogger("bg_worker").error("Firestore update FAILED after %d retries: %s", _max_retries, str(_e)[:300])
+                _rlog.getLogger("bg_worker").error(
+                    "Firestore update FAILED after %d retries: %s",
+                    _max_retries,
+                    str(_e)[:300],
+                )
                 return False
-            _wait = (2 ** _attempt) + 0.5
-            _rlog.getLogger("bg_worker").warning("Firestore retry %d/%d in %.1fs: %s", _attempt + 1, _max_retries, _wait, str(_e)[:200])
+            _wait = (2**_attempt) + 0.5
+            _rlog.getLogger("bg_worker").warning(
+                "Firestore retry %d/%d in %.1fs: %s",
+                _attempt + 1,
+                _max_retries,
+                _wait,
+                str(_e)[:200],
+            )
             _time.sleep(_wait)
 
 
@@ -6060,6 +8078,7 @@ async def execute_task(request: Request):
     import builtins, traceback as _tb
     import datetime as _dt
     import base64 as _b64, json as _bjson, logging as _wlog
+
     _wlogger = _wlog.getLogger("bg_worker")
 
     # Read ids from the QUERY STRING first. The localhost fire-and-forget caller
@@ -6090,8 +8109,14 @@ async def execute_task(request: Request):
         try:
             _body = await request.json()
         except Exception as _bjerr:
-            _wlogger.error("execute_task: no query ids and body read failed (%s)", type(_bjerr).__name__)
-            return {"status": "error", "message": "Missing task id (no query params, body unreadable)"}
+            _wlogger.error(
+                "execute_task: no query ids and body read failed (%s)",
+                type(_bjerr).__name__,
+            )
+            return {
+                "status": "error",
+                "message": "Missing task id (no query params, body unreadable)",
+            }
 
     # --- Support both direct calls and Pub/Sub push messages ---
     # Direct call (from LRFT/localhost): {"task_id": "...", "demo_id": "..."}
@@ -6108,9 +8133,16 @@ async def execute_task(request: Request):
                 _decoded = _bjson.loads(_b64.b64decode(_msg_data).decode("utf-8"))
                 _task_id = _decoded.get("task_id", "")
                 _demo_id = _decoded.get("demo_id", "")
-                _wlogger.warning("execute_task: Pub/Sub trigger task_id=%s demo_id=%s msg_id=%s", _task_id, _demo_id, _msg_id)
+                _wlogger.warning(
+                    "execute_task: Pub/Sub trigger task_id=%s demo_id=%s msg_id=%s",
+                    _task_id,
+                    _demo_id,
+                    _msg_id,
+                )
             except Exception as _parse_err:
-                _wlogger.error("execute_task: Failed to parse Pub/Sub data: %s", str(_parse_err))
+                _wlogger.error(
+                    "execute_task: Failed to parse Pub/Sub data: %s", str(_parse_err)
+                )
                 _task_id = ""
                 _demo_id = ""
         else:
@@ -6123,9 +8155,14 @@ async def execute_task(request: Request):
         # task whose execution doc already holds a terminal status.
         _force_run = bool(_body.get("force_run"))
 
-    _fs = getattr(builtins, '_firestore_client', None)
+    _fs = getattr(builtins, "_firestore_client", None)
     if not _fs or not _task_id or not _demo_id:
-        _wlogger.error("execute_task: Missing config (fs=%s, task_id=%s, demo_id=%s)", bool(_fs), repr(_task_id), repr(_demo_id))
+        _wlogger.error(
+            "execute_task: Missing config (fs=%s, task_id=%s, demo_id=%s)",
+            bool(_fs),
+            repr(_task_id),
+            repr(_demo_id),
+        )
         return {"status": "error", "message": "Missing config"}
 
     _exec_ref = _fs.collection(_demo_id + "_task_executions").document(_task_id)
@@ -6140,12 +8177,15 @@ async def execute_task(request: Request):
 
     # --- Mitigation #3: Acquire semaphore before execution ---
     async with _WORKER_SEMAPHORE:
-
         # --- Mitigation #4: Create OTel span for Cloud Trace visibility ---
-        _span_ctx = _worker_tracer.start_as_current_span(
-            "background_task." + _task_name,
-            attributes={"task_id": _task_id, "task_name": _task_name}
-        ) if _worker_tracer else _nullcontext()
+        _span_ctx = (
+            _worker_tracer.start_as_current_span(
+                "background_task." + _task_name,
+                attributes={"task_id": _task_id, "task_name": _task_name},
+            )
+            if _worker_tracer
+            else _nullcontext()
+        )
 
         with _span_ctx:
             # Ensure execution document exists (scheduled tasks don't pre-create one)
@@ -6154,9 +8194,20 @@ async def execute_task(request: Request):
 
             # Same Pub/Sub message redelivered (ack lost, or the run exceeded
             # the ack deadline): this exact fire already ran or is running.
-            if _current and _msg_id and _msg_id == _current.get("last_sched_msg_id", ""):
-                _wlogger.warning("execute_task: duplicate delivery of msg %s for task %s, skipping", _msg_id, _task_id)
-                return {"status": _current.get("status", "unknown"), "task_id": _task_id}
+            if (
+                _current
+                and _msg_id
+                and _msg_id == _current.get("last_sched_msg_id", "")
+            ):
+                _wlogger.warning(
+                    "execute_task: duplicate delivery of msg %s for task %s, skipping",
+                    _msg_id,
+                    _task_id,
+                )
+                return {
+                    "status": _current.get("status", "unknown"),
+                    "task_id": _task_id,
+                }
 
             # A NEW Cloud Scheduler fire (fresh messageId) of a recurring task,
             # or an explicit manual test run (force_run from
@@ -6164,7 +8215,10 @@ async def execute_task(request: Request):
             # per-definition execution doc still holds the previous run's
             # terminal status. Without this exception the 2nd+ fire of every
             # recurring scheduled task is skipped forever.
-            _is_refire = bool(_msg_id and _def_data.get("task_type") == "scheduled") or _force_run
+            _is_refire = (
+                bool(_msg_id and _def_data.get("task_type") == "scheduled")
+                or _force_run
+            )
 
             # Check if cancelled before starting
             if _current and _current.get("status") == "cancelled" and not _is_refire:
@@ -6172,8 +8226,16 @@ async def execute_task(request: Request):
 
             # Idempotency guard: skip if already completed or failed
             # (prevents stray re-posts of the same execution from overwriting status)
-            if _current and _current.get("status") in ("completed", "failed") and not _is_refire:
-                _wlogger.warning("execute_task: task %s already %s, skipping re-execution", _task_id, _current.get("status"))
+            if (
+                _current
+                and _current.get("status") in ("completed", "failed")
+                and not _is_refire
+            ):
+                _wlogger.warning(
+                    "execute_task: task %s already %s, skipping re-execution",
+                    _task_id,
+                    _current.get("status"),
+                )
                 return {"status": _current.get("status"), "task_id": _task_id}
 
             # In-flight guard: a second delivery can arrive while the first is
@@ -6192,13 +8254,29 @@ async def execute_task(request: Request):
             # (_ma_recover_orphaned_task), so they are never taken over here.
             if _current and _current.get("status") == "working" and not _force_run:
                 _beat_age = _worker_beat_age_s(_current)
-                _may_take_over = (_ct_retry > 0) or (_beat_age is None) or (_beat_age >= _WORKER_HEARTBEAT_STALE_S)
+                _may_take_over = (
+                    (_ct_retry > 0)
+                    or (_beat_age is None)
+                    or (_beat_age >= _WORKER_HEARTBEAT_STALE_S)
+                )
                 if _current.get("interaction_id") or not _may_take_over:
-                    _wlogger.warning("execute_task: task %s already working (heartbeat %ss old, ct_retry=%d), dropping duplicate delivery",
-                                     _task_id, "?" if _beat_age is None else int(_beat_age), _ct_retry)
-                    return {"status": "working", "task_id": _task_id, "skipped": "duplicate_delivery"}
-                _wlogger.warning("execute_task: taking over 'working' task %s (heartbeat=%s, ct_retry=%d)",
-                                 _task_id, "unknown" if _beat_age is None else str(int(_beat_age)) + "s", _ct_retry)
+                    _wlogger.warning(
+                        "execute_task: task %s already working (heartbeat %ss old, ct_retry=%d), dropping duplicate delivery",
+                        _task_id,
+                        "?" if _beat_age is None else int(_beat_age),
+                        _ct_retry,
+                    )
+                    return {
+                        "status": "working",
+                        "task_id": _task_id,
+                        "skipped": "duplicate_delivery",
+                    }
+                _wlogger.warning(
+                    "execute_task: taking over 'working' task %s (heartbeat=%s, ct_retry=%d)",
+                    _task_id,
+                    "unknown" if _beat_age is None else str(int(_beat_age)) + "s",
+                    _ct_retry,
+                )
 
             # Scheduled AUTONOMOUS fire (v11.33): delegate to the sandbox
             # agent instead of running the background worker. Each fire
@@ -6206,33 +8284,51 @@ async def execute_task(request: Request):
             # execution doc only records fire metadata and stays status
             # 'scheduled', so cancelling it stops future fires via the
             # cancelled guard above.
-            if os.environ.get("ENABLE_MANAGED_AGENT") == "1" and _def_data.get("task_type") == "scheduled_autonomous":
+            if (
+                os.environ.get("ENABLE_MANAGED_AGENT") == "1"
+                and _def_data.get("task_type") == "scheduled_autonomous"
+            ):
                 _fire_res = {}
                 try:
-                    _fire_res = _agent_tools._ma_fire_scheduled_autonomous(_def_data, _msg_id)
+                    _fire_res = _agent_tools._ma_fire_scheduled_autonomous(
+                        _def_data, _msg_id
+                    )
                 except Exception as _fire_err:
                     _fire_res = {"status": "error", "message": str(_fire_err)[:200]}
-                _wlogger.warning("execute_task: scheduled_autonomous %s fire -> %s (ticket=%s)",
-                                 _task_id, str(_fire_res.get("status", "")), str(_fire_res.get("ticket-id", "")))
+                _wlogger.warning(
+                    "execute_task: scheduled_autonomous %s fire -> %s (ticket=%s)",
+                    _task_id,
+                    str(_fire_res.get("status", "")),
+                    str(_fire_res.get("ticket-id", "")),
+                )
                 try:
                     _fire_now = _dt.datetime.now(_dt.timezone.utc)
-                    _fire_line = ("[" + _fire_now.strftime("%H:%M:%S") + "] SCHEDULER: fire -> "
-                                  + str(_fire_res.get("status", "")) + " ticket "
-                                  + str(_fire_res.get("ticket-id", "") or "-") + chr(10))
+                    _fire_line = (
+                        "["
+                        + _fire_now.strftime("%H:%M:%S")
+                        + "] SCHEDULER: fire -> "
+                        + str(_fire_res.get("status", ""))
+                        + " ticket "
+                        + str(_fire_res.get("ticket-id", "") or "-")
+                        + chr(10)
+                    )
                     _sched_update = {
                         "status": "scheduled",
                         "last_fired_at": _fire_now.isoformat(),
-                        "log_tail": (((_current or {}).get("log_tail", "") or "") + _fire_line)[-1500:],
+                        "log_tail": (
+                            ((_current or {}).get("log_tail", "") or "") + _fire_line
+                        )[-1500:],
                     }
                     if _msg_id:
                         _sched_update["last_sched_msg_id"] = _msg_id
                     _exec_ref.set(_sched_update, merge=True)
                 except Exception:
                     pass
-                return {"status": str(_fire_res.get("status", "error")), "task_id": _task_id,
-                        "ticket": str(_fire_res.get("ticket-id", ""))}
-
-
+                return {
+                    "status": str(_fire_res.get("status", "error")),
+                    "task_id": _task_id,
+                    "ticket": str(_fire_res.get("ticket-id", "")),
+                }
 
             # Update status to working — use set(merge=True) so it works for
             # both pre-existing docs (immediate tasks) and new docs (scheduled tasks)
@@ -6255,7 +8351,13 @@ async def execute_task(request: Request):
                 # message is skipped while a fresh fire still re-runs.
                 _working_doc["last_sched_msg_id"] = _msg_id
             _exec_ref.set(_working_doc, merge=True)
-            _wlogger.warning("execute_task: STARTING task=%s name=%s prompt_len=%d prompt_head=%s", _task_id, _task_name, len(_task_prompt), repr(_task_prompt[:200]))
+            _wlogger.warning(
+                "execute_task: STARTING task=%s name=%s prompt_len=%d prompt_head=%s",
+                _task_id,
+                _task_name,
+                len(_task_prompt),
+                repr(_task_prompt[:200]),
+            )
 
             try:
                 # Run agent with task prompt using the background runner (Pro model)
@@ -6327,12 +8429,18 @@ async def execute_task(request: Request):
                 async def _bg_heal_session():
                     try:
                         _hs = await _runner.session_service.get_session(
-                            app_name=_runner.app_name, user_id=_user_id, session_id=_session_id,
+                            app_name=_runner.app_name,
+                            user_id=_user_id,
+                            session_id=_session_id,
                         )
                         if _hs is not None:
                             _heal_session_events(_hs)
                     except Exception as _he:
-                        _wlogger.warning("execute_task: session heal failed task=%s err=%s", _task_id, str(_he)[:200])
+                        _wlogger.warning(
+                            "execute_task: session heal failed task=%s err=%s",
+                            _task_id,
+                            str(_he)[:200],
+                        )
 
                 async def _bg_run_with_auto_continue(_msg_text):
                     # Re-invoke run_async on LlmCallsLimitExceededError with a healed
@@ -6345,18 +8453,29 @@ async def execute_task(request: Request):
                             async for _ev in _runner.run_async(
                                 user_id=_user_id,
                                 session_id=_session_id,
-                                new_message=_genai_types.Content(role="user", parts=[_genai_types.Part(text=_cur_text)]),
+                                new_message=_genai_types.Content(
+                                    role="user",
+                                    parts=[_genai_types.Part(text=_cur_text)],
+                                ),
                             ):
                                 yield _ev
                             return
                         except Exception as _ace:
-                            if type(_ace).__name__ != 'LlmCallsLimitExceededError':
+                            if type(_ace).__name__ != "LlmCallsLimitExceededError":
                                 raise
                             if _auto >= _BG_MAX_AUTO_CONTINUES:
-                                _wlogger.warning("execute_task: LlmCallsLimit budget exhausted task=%s — emitting partial", _task_id)
+                                _wlogger.warning(
+                                    "execute_task: LlmCallsLimit budget exhausted task=%s — emitting partial",
+                                    _task_id,
+                                )
                                 return
                             _auto += 1
-                            _wlogger.warning("execute_task: LlmCallsLimit auto-continue task=%s (%d/%d)", _task_id, _auto, _BG_MAX_AUTO_CONTINUES)
+                            _wlogger.warning(
+                                "execute_task: LlmCallsLimit auto-continue task=%s (%d/%d)",
+                                _task_id,
+                                _auto,
+                                _BG_MAX_AUTO_CONTINUES,
+                            )
                             await _bg_heal_session()
                             _cur_text = _BG_CONTINUE_MESSAGE
 
@@ -6369,10 +8488,19 @@ async def execute_task(request: Request):
                     while True:
                         _should_retry = False
                         async for _ev in _bg_run_with_auto_continue(_retry_text):
-                            _ec = getattr(_ev, 'error_code', None)
-                            if _ec and 'MALFORMED_FUNCTION_CALL' in str(_ec) and _bg_malformed_retries < _BG_MAX_MALFORMED_RETRIES:
+                            _ec = getattr(_ev, "error_code", None)
+                            if (
+                                _ec
+                                and "MALFORMED_FUNCTION_CALL" in str(_ec)
+                                and _bg_malformed_retries < _BG_MAX_MALFORMED_RETRIES
+                            ):
                                 _bg_malformed_retries += 1
-                                _wlogger.warning("execute_task: MALFORMED auto-retry task=%s (%d/%d)", _task_id, _bg_malformed_retries, _BG_MAX_MALFORMED_RETRIES)
+                                _wlogger.warning(
+                                    "execute_task: MALFORMED auto-retry task=%s (%d/%d)",
+                                    _task_id,
+                                    _bg_malformed_retries,
+                                    _BG_MAX_MALFORMED_RETRIES,
+                                )
                                 _should_retry = True
                                 break
                             yield _ev
@@ -6385,6 +8513,7 @@ async def execute_task(request: Request):
                 # Monotonic timestamp of the last heartbeat write, boxed so the
                 # nested consumer can update it without a nonlocal chain.
                 import time as _hb_time
+
                 _hb_last = [_hb_time.monotonic()]
 
                 async def _bg_consume(_gen):
@@ -6397,16 +8526,35 @@ async def execute_task(request: Request):
                         # Track tool calls for diagnostics + robust text capture
                         if event.content and event.content.parts:
                             for _ep in event.content.parts:
-                                if hasattr(_ep, 'function_call') and _ep.function_call:
-                                    _fc_name = _ep.function_call.name if _ep.function_call.name else "unknown"
+                                if hasattr(_ep, "function_call") and _ep.function_call:
+                                    _fc_name = (
+                                        _ep.function_call.name
+                                        if _ep.function_call.name
+                                        else "unknown"
+                                    )
                                     _tool_calls.append(_fc_name)
-                                    _wlogger.warning("execute_task: TOOL_CALL task=%s tool=%s", _task_id, _fc_name)
-                                if hasattr(_ep, 'function_response') and _ep.function_response:
-                                    _fr_name = _ep.function_response.name if _ep.function_response.name else "unknown"
-                                    _wlogger.warning("execute_task: TOOL_RESULT task=%s tool=%s", _task_id, _fr_name)
+                                    _wlogger.warning(
+                                        "execute_task: TOOL_CALL task=%s tool=%s",
+                                        _task_id,
+                                        _fc_name,
+                                    )
+                                if (
+                                    hasattr(_ep, "function_response")
+                                    and _ep.function_response
+                                ):
+                                    _fr_name = (
+                                        _ep.function_response.name
+                                        if _ep.function_response.name
+                                        else "unknown"
+                                    )
+                                    _wlogger.warning(
+                                        "execute_task: TOOL_RESULT task=%s tool=%s",
+                                        _task_id,
+                                        _fr_name,
+                                    )
                                 # Robust capture: retain ANY text part as a fallback so a
                                 # missing final-response text never silently loses content.
-                                if hasattr(_ep, 'text') and _ep.text:
+                                if hasattr(_ep, "text") and _ep.text:
                                     _all_text.append(_ep.text)
 
                         # Cooperative cancellation check (every 10 events to reduce Firestore reads)
@@ -6414,9 +8562,15 @@ async def execute_task(request: Request):
                         if _cancel_check_counter % 10 == 0:
                             try:
                                 _check_snap = _exec_ref.get()
-                                _check = _check_snap.to_dict() if _check_snap.exists else {}
+                                _check = (
+                                    _check_snap.to_dict() if _check_snap.exists else {}
+                                )
                                 if _check.get("status") == "cancelled":
-                                    _wlogger.warning("execute_task: CANCELLED task=%s after %d events", _task_id, _event_count)
+                                    _wlogger.warning(
+                                        "execute_task: CANCELLED task=%s after %d events",
+                                        _task_id,
+                                        _event_count,
+                                    )
                                     return True
                             except Exception:
                                 pass  # Check failure should not stop task execution
@@ -6426,16 +8580,29 @@ async def execute_task(request: Request):
                         # abandoned-run sweep in _inject_completed_tasks.
                         # Rate-limited by time, not by event count, so a chatty
                         # turn does not hammer Firestore.
-                        if _hb_time.monotonic() - _hb_last[0] >= _WORKER_HEARTBEAT_EVERY_S:
+                        if (
+                            _hb_time.monotonic() - _hb_last[0]
+                            >= _WORKER_HEARTBEAT_EVERY_S
+                        ):
                             _hb_last[0] = _hb_time.monotonic()
                             try:
-                                _exec_ref.update({"updated_at": _dt.datetime.now(_dt.timezone.utc).isoformat()})
+                                _exec_ref.update(
+                                    {
+                                        "updated_at": _dt.datetime.now(
+                                            _dt.timezone.utc
+                                        ).isoformat()
+                                    }
+                                )
                             except Exception:
                                 pass  # Heartbeat is best-effort
 
-                        if event.is_final_response() and event.content and event.content.parts:
+                        if (
+                            event.is_final_response()
+                            and event.content
+                            and event.content.parts
+                        ):
                             for _p in event.content.parts:
-                                if hasattr(_p, 'text') and _p.text:
+                                if hasattr(_p, "text") and _p.text:
                                     _results.append(_p.text)
                     return False
 
@@ -6449,31 +8616,55 @@ async def execute_task(request: Request):
                 _synth_try = 0
                 while (not _results) and _synth_try < _BG_MAX_SYNTH_RETRIES:
                     _synth_try += 1
-                    _wlogger.warning("execute_task: synthesis recovery task=%s (%d/%d) — empty final text, re-synthesizing", _task_id, _synth_try, _BG_MAX_SYNTH_RETRIES)
+                    _wlogger.warning(
+                        "execute_task: synthesis recovery task=%s (%d/%d) — empty final text, re-synthesizing",
+                        _task_id,
+                        _synth_try,
+                        _BG_MAX_SYNTH_RETRIES,
+                    )
                     await _bg_heal_session()
                     try:
-                        if await _bg_consume(_bg_run_with_auto_continue(_BG_SYNTH_MESSAGE)):
+                        if await _bg_consume(
+                            _bg_run_with_auto_continue(_BG_SYNTH_MESSAGE)
+                        ):
                             return {"status": "cancelled", "task_id": _task_id}
                     except Exception as _se:
-                        _wlogger.warning("execute_task: synthesis recovery error task=%s err=%s", _task_id, str(_se)[:200])
+                        _wlogger.warning(
+                            "execute_task: synthesis recovery error task=%s err=%s",
+                            _task_id,
+                            str(_se)[:200],
+                        )
 
                 # Prefer final-response text; fall back to any captured text; else empty.
                 if _results:
                     _result_text = chr(10).join(_results)
                 elif _all_text:
-                    _wlogger.warning("execute_task: using fallback text capture task=%s (no final-response text)", _task_id)
+                    _wlogger.warning(
+                        "execute_task: using fallback text capture task=%s (no final-response text)",
+                        _task_id,
+                    )
                     _result_text = chr(10).join(_all_text)
                 else:
                     _result_text = "No output"
                 # Strip A2UI blocks from result — they are session-specific UI artifacts
                 # that become meaningless when stored and replayed later.
                 import re as _re_strip
-                _result_text = _re_strip.sub(r'<a2ui-json>.*?</a2ui-json>', '', _result_text, flags=_re_strip.DOTALL).strip()
+
+                _result_text = _re_strip.sub(
+                    r"<a2ui-json>.*?</a2ui-json>",
+                    "",
+                    _result_text,
+                    flags=_re_strip.DOTALL,
+                ).strip()
                 _completed_at = _dt.datetime.now(_dt.timezone.utc).isoformat()
 
                 # Warn if no tool calls were made — the agent likely just planned/described
                 if not _tool_calls:
-                    _wlogger.warning("execute_task: NO_TOOL_CALLS task=%s events=%d — agent may not have executed operations", _task_id, _event_count)
+                    _wlogger.warning(
+                        "execute_task: NO_TOOL_CALLS task=%s events=%d — agent may not have executed operations",
+                        _task_id,
+                        _event_count,
+                    )
 
                 _final_status = "completed"
                 # Persist the FULL report (was [:2000], which truncated the deliverable
@@ -6486,45 +8677,76 @@ async def execute_task(request: Request):
                 if len(_result_bytes) > _RESULT_CAP_BYTES:
                     _result_summary_store = (
                         _result_bytes[:_RESULT_CAP_BYTES].decode("utf-8", "ignore")
-                        + chr(10) + "...[truncated: report exceeded storage limit]"
+                        + chr(10)
+                        + "...[truncated: report exceeded storage limit]"
                     )
                 else:
                     _result_summary_store = _result_text
-                _fs_update_with_retry(_exec_ref, {
-                    "status": _final_status,
-                    "progress_pct": 100,
-                    "result_summary": _result_summary_store,
-                    "completed_at": _completed_at,
-                    "reported_to_user": False,
-                    "tool_calls": _tool_calls[:50],
-                    "event_count": _event_count,
-                })
-                _wlogger.warning("execute_task: COMPLETED task=%s events=%d tools=%s result_len=%d", _task_id, _event_count, repr(_tool_calls[:10]), len(_result_text))
+                _fs_update_with_retry(
+                    _exec_ref,
+                    {
+                        "status": _final_status,
+                        "progress_pct": 100,
+                        "result_summary": _result_summary_store,
+                        "completed_at": _completed_at,
+                        "reported_to_user": False,
+                        "tool_calls": _tool_calls[:50],
+                        "event_count": _event_count,
+                    },
+                )
+                _wlogger.warning(
+                    "execute_task: COMPLETED task=%s events=%d tools=%s result_len=%d",
+                    _task_id,
+                    _event_count,
+                    repr(_tool_calls[:10]),
+                    len(_result_text),
+                )
 
                 # Send A2A push notification if configured
-                await _send_push_notification(_fs, _demo_id, _task_id, _final_status, _result_text[:500])
+                await _send_push_notification(
+                    _fs, _demo_id, _task_id, _final_status, _result_text[:500]
+                )
 
                 # Publish to result topic for trigger EP notification
                 try:
                     from google.cloud import pubsub_v1
                     import json as _pjson
+
                     _publisher = pubsub_v1.PublisherClient()
                     _project = os.environ.get("GOOGLE_CLOUD_PROJECT", "")
-                    _topic = "projects/" + _project + "/topics/" + _demo_id + "-task-results"
-                    _publisher.publish(_topic, _pjson.dumps({"task_id": _task_id, "demo_id": _demo_id, "status": _final_status}).encode("utf-8"))
+                    _topic = (
+                        "projects/" + _project + "/topics/" + _demo_id + "-task-results"
+                    )
+                    _publisher.publish(
+                        _topic,
+                        _pjson.dumps(
+                            {
+                                "task_id": _task_id,
+                                "demo_id": _demo_id,
+                                "status": _final_status,
+                            }
+                        ).encode("utf-8"),
+                    )
                 except Exception:
                     pass
 
                 return {"status": _final_status, "task_id": _task_id}
 
             except Exception as _e:
-                _wlogger.error("execute_task: FAILED task=%s error=%s", _task_id, str(_e)[:500])
-                _fs_update_with_retry(_exec_ref, {
-                    "status": "failed",
-                    "log_tail": str(_e)[:500],
-                    "completed_at": _dt.datetime.now(_dt.timezone.utc).isoformat(),
-                })
-                await _send_push_notification(_fs, _demo_id, _task_id, "failed", str(_e)[:200])
+                _wlogger.error(
+                    "execute_task: FAILED task=%s error=%s", _task_id, str(_e)[:500]
+                )
+                _fs_update_with_retry(
+                    _exec_ref,
+                    {
+                        "status": "failed",
+                        "log_tail": str(_e)[:500],
+                        "completed_at": _dt.datetime.now(_dt.timezone.utc).isoformat(),
+                    },
+                )
+                await _send_push_notification(
+                    _fs, _demo_id, _task_id, "failed", str(_e)[:200]
+                )
                 # The detail is already in the log line above and in the ticket's
                 # log_tail, which is what the viewer and get_autonomous_task_status
                 # read. The HTTP body goes back over a public Cloud Run URL and the
@@ -6548,6 +8770,7 @@ async def _send_push_notification(_fs, _demo_id, _task_id, _status, _message):
 
         import httpx as _httpx
         import json as _pjson
+
         _payload = {
             "jsonrpc": "2.0",
             "method": "tasks/pushNotification",
@@ -6567,22 +8790,28 @@ async def _send_push_notification(_fs, _demo_id, _task_id, _status, _message):
 async def set_push_notification(request: Request):
     """A2A-compliant endpoint for clients to register push notification webhooks."""
     import builtins
+
     _body = await request.json()
     _params = _body.get("params", {})
     _task_id = _params.get("taskId", "")
     _config = _params.get("pushNotificationConfig", {})
     _webhook_url = _config.get("url", "")
 
-    _fs = getattr(builtins, '_firestore_client', None)
+    _fs = getattr(builtins, "_firestore_client", None)
     _demo_id = os.environ.get("DEMO_ID", "")
     if not _fs or not _demo_id or not _task_id:
-        return {"jsonrpc": "2.0", "error": {"code": -32602, "message": "Invalid params"}}
+        return {
+            "jsonrpc": "2.0",
+            "error": {"code": -32602, "message": "Invalid params"},
+        }
 
-    _fs.collection(_demo_id + "_task_push_configs").document(_task_id).set({
-        "task_id": _task_id,
-        "webhook_url": _webhook_url,
-        "authentication": _config.get("authentication", {}),
-    })
+    _fs.collection(_demo_id + "_task_push_configs").document(_task_id).set(
+        {
+            "task_id": _task_id,
+            "webhook_url": _webhook_url,
+            "authentication": _config.get("authentication", {}),
+        }
+    )
     return {"jsonrpc": "2.0", "result": {"taskId": _task_id, "status": "configured"}}
 
 
@@ -6591,6 +8820,8 @@ def collect_feedback(feedback: Feedback) -> dict[str, str]:
     logger.log_struct(feedback.model_dump(), severity="INFO")
     return {"status": "success"}
 
+
 if __name__ == "__main__":
     import uvicorn
+
     uvicorn.run(app, host="0.0.0.0", port=8000)

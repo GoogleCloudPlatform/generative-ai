@@ -38,6 +38,7 @@ dotenv.load_dotenv(override=True)
 # =============================================================================
 import google.adk.tools._gemini_schema_util
 
+
 def _safe_dereference_schema(schema: dict) -> dict:
     defs = schema.get("$defs", {})
     _memo = {}  # Memoization cache: ref_key -> resolved schema
@@ -136,8 +137,16 @@ def _safe_dereference_schema(schema: dict) -> dict:
         # Flatten anyOf/oneOf to first non-null variant (Gemini doesn't support these)
         for key in ("anyOf", "oneOf"):
             if key in node and isinstance(node[key], list):
-                variants = [v for v in node[key] if isinstance(v, dict) and v.get("type") != "null"]
-                _obj_variants = [v for v in variants if v.get("type") == "object" or "properties" in v]
+                variants = [
+                    v
+                    for v in node[key]
+                    if isinstance(v, dict) and v.get("type") != "null"
+                ]
+                _obj_variants = [
+                    v
+                    for v in variants
+                    if v.get("type") == "object" or "properties" in v
+                ]
                 if len(_obj_variants) >= 3:
                     # Rich discriminated union (v10.72), e.g. a recursive UI
                     # component union with many object variants. Forcing the
@@ -152,13 +161,17 @@ def _safe_dereference_schema(schema: dict) -> dict:
                     # that were already being declared unusably.
                     _names = []
                     for _v in _obj_variants:
-                        _c = (((_v.get("properties") or {}).get("type")) or {})
+                        _c = ((_v.get("properties") or {}).get("type")) or {}
                         if isinstance(_c, dict) and _c.get("const"):
                             _names.append(str(_c["const"]))
                     del node[key]
                     _desc = node.get("description", "")
                     if _names:
-                        _desc = (_desc + " " if _desc else "") + "JSON object; one of types: " + ", ".join(_names[:12])
+                        _desc = (
+                            (_desc + " " if _desc else "")
+                            + "JSON object; one of types: "
+                            + ", ".join(_names[:12])
+                        )
                     node["type"] = "object"
                     node.pop("properties", None)
                     node.pop("required", None)
@@ -192,16 +205,26 @@ def _safe_dereference_schema(schema: dict) -> dict:
                 for _sub_name, _sub in list(_map_val.items()):
                     if isinstance(_sub, dict):
                         _map_val[_sub_name] = _ensure_types(_sub)
-        for _one_key in ("items", "additionalProperties", "propertyNames", "not", "contains"):
+        for _one_key in (
+            "items",
+            "additionalProperties",
+            "propertyNames",
+            "not",
+            "contains",
+        ):
             _one_val = node.get(_one_key)
             if isinstance(_one_val, dict):
                 node[_one_key] = _ensure_types(_one_val)
             elif isinstance(_one_val, list):
-                node[_one_key] = [_ensure_types(i) if isinstance(i, dict) else i for i in _one_val]
+                node[_one_key] = [
+                    _ensure_types(i) if isinstance(i, dict) else i for i in _one_val
+                ]
         for _list_key in ("anyOf", "oneOf", "allOf", "prefixItems"):
             _list_val = node.get(_list_key)
             if isinstance(_list_val, list):
-                node[_list_key] = [_ensure_types(i) if isinstance(i, dict) else i for i in _list_val]
+                node[_list_key] = [
+                    _ensure_types(i) if isinstance(i, dict) else i for i in _list_val
+                ]
         # Ensure every property in 'properties' is a valid schema dict
         if "properties" in node and isinstance(node["properties"], dict):
             for prop_name, prop_schema in list(node["properties"].items()):
@@ -231,6 +254,7 @@ def _safe_dereference_schema(schema: dict) -> dict:
     deref = _ensure_types(deref)
     return deref
 
+
 google.adk.tools._gemini_schema_util._dereference_schema = _safe_dereference_schema
 
 from . import tools
@@ -238,7 +262,9 @@ from google.adk.agents import LlmAgent
 from google.adk.agents.readonly_context import ReadonlyContext
 from google.adk.models import Gemini
 from google.genai import types
-from google.adk.code_executors.agent_engine_sandbox_code_executor import AgentEngineSandboxCodeExecutor
+from google.adk.code_executors.agent_engine_sandbox_code_executor import (
+    AgentEngineSandboxCodeExecutor,
+)
 from google.adk.agents import callback_context as adk_callback_context
 from google.adk.models import llm_response as adk_llm_response
 from google.adk.apps.app import App, EventsCompactionConfig
@@ -249,7 +275,11 @@ from a2ui.schema.manager import A2uiSchemaManager
 from a2ui.schema.catalog import CatalogConfig
 from a2ui.schema.common_modifiers import remove_strict_validation
 
-PROJECT_ID = os.environ.get("PROJECT_ID") or os.environ.get("PROJECT_ID") or os.environ.get("GOOGLE_CLOUD_PROJECT", "")
+PROJECT_ID = (
+    os.environ.get("PROJECT_ID")
+    or os.environ.get("PROJECT_ID")
+    or os.environ.get("GOOGLE_CLOUD_PROJECT", "")
+)
 
 # Gemini Enterprise A2UI v0.9 composite catalog: the Material component set plus
 # the basic v0.9 primitives plus the GE-only components (Canvas, VegaChart,
@@ -257,7 +287,9 @@ PROJECT_ID = os.environ.get("PROJECT_ID") or os.environ.get("PROJECT_ID") or os.
 # for healer interception, as GE disables inline iframe rendering by default). Fetched
 # into the build context by the setup script and baked into the image by the
 # Dockerfile's "COPY . ." - see A2UI_COMPOSITE_CATALOG_PATH below.
-A2UI_COMPOSITE_CATALOG_PATH = "adk_agent/app/catalogs/gemini_enterprise_composite_catalog.json"
+A2UI_COMPOSITE_CATALOG_PATH = (
+    "adk_agent/app/catalogs/gemini_enterprise_composite_catalog.json"
+)
 A2UI_EXAMPLES_PATH = "adk_agent/app/examples/0.9"
 
 maps_toolset = tools.get_maps_mcp_toolset()
@@ -689,6 +721,7 @@ COLLECTION_ID = os.environ.get("FIRESTORE_COLLECTION", "demo_tasks")
 
 public_info = ""
 
+
 # The data-asset catalog is written next to this file at deploy time - by
 # scripts/build_data_catalog.py in the Agent Skill path, by a base64 heredoc in
 # the Web UI path - and both produce the same Markdown. It is a FILE and not a
@@ -710,9 +743,13 @@ def _load_data_asset_catalog():
         pass
     except Exception as _exc:  # noqa: BLE001 - never block startup on this
         print("  [CATALOG] Could not read data_assets.md: %s" % _exc)
-    print("  [CATALOG] No data_assets.md; the agent will discover the schema at runtime.")
-    return ("(Not available in this deployment - discover the schema with "
-            "`search_entries` / `get_table_info` before writing SQL.)")
+    print(
+        "  [CATALOG] No data_assets.md; the agent will discover the schema at runtime."
+    )
+    return (
+        "(Not available in this deployment - discover the schema with "
+        "`search_entries` / `get_table_info` before writing SQL.)"
+    )
 
 
 data_asset_catalog = _load_data_asset_catalog()
@@ -761,17 +798,19 @@ You are the "[AGENT_ROLE]" agent for [COMPANY_NAME].
 """
 
 import datetime as _ge_real_dt
+
 _ge_real_today = _ge_real_dt.datetime.now(_ge_real_dt.timezone.utc).strftime("%Y-%m-%d")
 
-instruction = base_instruction \
-    .replace("[PROJECT_ID]", PROJECT_ID) \
-    .replace("[DATASET_ID]", DATASET_ID) \
-    .replace("[COLLECTION_ID]", COLLECTION_ID) \
-    .replace("[REFERENCE_DATE]", _ge_real_today) \
-    .replace("[CURRENT_REAL_DATE]", _ge_real_today) \
-    .replace("[PUBLIC_DATASET_INFO]", public_info) \
-    .replace("[DATA_ASSET_CATALOG]", data_asset_catalog) \
+instruction = (
+    base_instruction.replace("[PROJECT_ID]", PROJECT_ID)
+    .replace("[DATASET_ID]", DATASET_ID)
+    .replace("[COLLECTION_ID]", COLLECTION_ID)
+    .replace("[REFERENCE_DATE]", _ge_real_today)
+    .replace("[CURRENT_REAL_DATE]", _ge_real_today)
+    .replace("[PUBLIC_DATASET_INFO]", public_info)
+    .replace("[DATA_ASSET_CATALOG]", data_asset_catalog)
     .replace("[GENERATED_SYSTEM_INSTRUCTION]", gen_instruction)
+)
 
 # --- Data exploration routing ---
 # Two modes, and BOTH get a routing block. The expensive habit this replaces is
@@ -793,8 +832,10 @@ _DATA_EXPLORATION_MODE = os.environ.get("DATA_EXPLORATION_MODE", "").strip().low
 if not _DATA_EXPLORATION_MODE:
     # Pre-v11.73 deployments carry the boolean instead.
     _DATA_EXPLORATION_MODE = (
-        "rag" if os.environ.get("ENABLE_DATASTORE_CONNECTORS", "").lower()
-        in ("true", "1", "yes") else "mcp"
+        "rag"
+        if os.environ.get("ENABLE_DATASTORE_CONNECTORS", "").lower()
+        in ("true", "1", "yes")
+        else "mcp"
     )
 _RAG_WIRED = bool(
     os.environ.get("DEFAULT_DATASTORE_ID", "").strip()
@@ -850,19 +891,19 @@ if _DATA_EXPLORATION_MODE == "rag" and _RAG_WIRED:
         "PATH 3 - CATALOG: `search_entries` / `lookup_entry` / `lookup_context`, then SQL. Two "
         "extra round trips before the user sees anything.\n\n"
         "ROUTING:\n"
-        "- \"What data do you have\", \"what can you analyse\" -> PATH 0. Zero tool calls.\n"
+        '- "What data do you have", "what can you analyse" -> PATH 0. Zero tool calls.\n'
         "- EVERY read that is not a computation -> PATH 1. Lookups by name, id or keyword; "
-        "\"what do we have on X\"; \"find the manual/report/spec covering Y\"; the opening "
+        '"what do we have on X"; "find the manual/report/spec covering Y"; the opening '
         "exploratory question of a conversation; anything a person would answer by searching "
         "rather than by calculating.\n"
         "- NAMED-ENTITY FIRST TOUCH (the bullet most often broken). The user names ONE thing - "
         "a store, a tenant, a customer, a campaign, a part, a document - and asks an open "
-        "question about it: \"tell me about X\", \"what do we know about X\", \"give me X's "
-        "profile\", \"what can you tell me on X\". That is PATH 1: exactly ONE "
+        'question about it: "tell me about X", "what do we know about X", "give me X\'s '
+        'profile", "what can you tell me on X". That is PATH 1: exactly ONE '
         "`search_datastore` call, then answer from what comes back. Opening such a turn with "
         "`execute_sql` is a DEFECT, and it is still a defect when the profile you had in mind "
         "contains numbers - the record's own stored fields come back in that one call. "
-        "Answer the question that was actually asked: \"tell me about X\" asks who or what X "
+        'Answer the question that was actually asked: "tell me about X" asks who or what X '
         "is, NOT for a full analytical work-up. Offer the sales trend, the customer mix and "
         "the ranking as follow-up buttons; run them when the user presses one.\n"
         "- ANY figure the user will read as a number - an aggregate, a comparison, a variance, "
@@ -873,8 +914,9 @@ if _DATA_EXPLORATION_MODE == "rag" and _RAG_WIRED:
         "fix it.\n"
         "- Escalate from PATH 1 the moment the snippets do not actually answer the question. "
         "Escalating costs one extra call; guessing from a snippet costs the demo.\n\n"
-        + _ONE_QUERY_RULE + _PARALLEL_CALLS_RULE +
-        "TWO HARD RULES:\n"
+        + _ONE_QUERY_RULE
+        + _PARALLEL_CALLS_RULE
+        + "TWO HARD RULES:\n"
         "1. WRITES NEVER USE PATH 1. Every INSERT / UPDATE / DELETE / MERGE and every "
         "Firestore write goes through the MCP toolsets. `search_datastore` is read-only.\n"
         "2. DERIVED NUMBERS COME FROM SQL. Anything you COMPUTE - a sum, count, average, "
@@ -886,8 +928,9 @@ if _DATA_EXPLORATION_MODE == "rag" and _RAG_WIRED:
         "stand - that is what PATH 1 is for. Use PATH 1 to find WHAT to compute on; use SQL to "
         "compute it.\n\n"
         "If `search_datastore` errors or returns nothing, fall back to SQL and answer the "
-        "question. " + _NO_NARRATION_RULE +
-        "--- END RAG-PREFERRED DATA EXPLORATION ---\n"
+        "question. "
+        + _NO_NARRATION_RULE
+        + "--- END RAG-PREFERRED DATA EXPLORATION ---\n"
     )
 else:
     instruction += (
@@ -902,20 +945,19 @@ else:
         "PATH 2 - CATALOG: `search_entries` / `lookup_entry` / `lookup_context`, then SQL. Two "
         "extra round trips before the user sees anything.\n\n"
         "ROUTING:\n"
-        "- \"What data do you have\", \"what can you analyse\" -> PATH 0. Zero tool calls.\n"
+        '- "What data do you have", "what can you analyse" -> PATH 0. Zero tool calls.\n'
         "- EVERYTHING that touches actual records - a lookup by name or id, a profile, an "
         "aggregate, a comparison, a ranking, a trend, a filter over a date or numeric range, "
         "a join, or any write -> PATH 1, directly. Do not stop at PATH 2 on the way.\n"
         "- PATH 2 ONLY when the question is about the metadata itself, when a column you need "
         "is not described above, or when `execute_sql` failed and you need the real schema to "
         "fix it.\n\n"
-        + _ONE_QUERY_RULE + _PARALLEL_CALLS_RULE +
-        "ANSWER THE QUESTION THAT WAS ASKED. \"Tell me about X\" asks who or what X is - ONE "
+        + _ONE_QUERY_RULE
+        + _PARALLEL_CALLS_RULE
+        + 'ANSWER THE QUESTION THAT WAS ASKED. "Tell me about X" asks who or what X is - ONE '
         "query for that record's own row, NOT a full analytical work-up. Offer the sales "
         "trend, the customer mix and the ranking as follow-up buttons; run them when the user "
-        "presses one.\n\n"
-        + _NO_NARRATION_RULE +
-        "--- END DATA EXPLORATION ---\n"
+        "presses one.\n\n" + _NO_NARRATION_RULE + "--- END DATA EXPLORATION ---\n"
     )
 
 # --- Conditional Data Viewer integration ---
@@ -933,12 +975,18 @@ if _viewer_url:
         "This dashboard shows live Firestore data with auto-refresh, KPI cards, status charts, "
         "and an activity log. Present it as the customer's operational console.\n\n"
         "WHEN TO SHOW THE LINK:\n"
-        "1. After Firestore WRITE operations: include [Open Operations Console](" + _viewer_url + ") so the user can witness changes live.\n"
+        "1. After Firestore WRITE operations: include [Open Operations Console]("
+        + _viewer_url
+        + ") so the user can witness changes live.\n"
         "2. After bulk or high-impact actions: emphasize dashboard KPIs and include the Markdown link.\n"
-        "3. In confirmation cards: include [View changes live](" + _viewer_url + ") as clickable inline text.\n"
+        "3. In confirmation cards: include [View changes live]("
+        + _viewer_url
+        + ") as clickable inline text.\n"
         "4. In the Welcome Card (MANDATORY):\n"
         "   Include a MaterialIcon (icon: home) + MaterialText row. The MaterialText text MUST contain:\n"
-        "   Real-time Operations Console - Monitor live operational data: [Open Dashboard](" + _viewer_url + ")\n"
+        "   Real-time Operations Console - Monitor live operational data: [Open Dashboard]("
+        + _viewer_url
+        + ")\n"
         "   Do NOT use a Button. Use inline Markdown link text only.\n\n"
         "WHEN NOT TO SHOW:\n"
         "- After merely READING from Firestore (no write).\n"
@@ -1142,6 +1190,7 @@ instruction += (
 # No-op once upstream handles 'content' itself.
 try:
     import a2ui.schema.validator as _a2ui_validator_mod
+
     _a2ui_orig_get_refs = _a2ui_validator_mod.get_refs_recursively
 
     def _a2ui_get_refs_with_tab_content(_comp_type_name, _props, _ref_fields_map):
@@ -1150,12 +1199,14 @@ try:
         for _key, _value in (_props or {}).items():
             if isinstance(_value, list):
                 for _idx, _item in enumerate(_value):
-                    if isinstance(_item, dict) and isinstance(_item.get('content'), str):
-                        yield _item['content'], _key + '[' + str(_idx) + '].content'
+                    if isinstance(_item, dict) and isinstance(
+                        _item.get("content"), str
+                    ):
+                        yield _item["content"], _key + "[" + str(_idx) + "].content"
 
     _a2ui_validator_mod.get_refs_recursively = _a2ui_get_refs_with_tab_content
 except Exception as _shim_err:
-    print('[a2ui] MaterialTabs reachability shim not installed: ' + str(_shim_err))
+    print("[a2ui] MaterialTabs reachability shim not installed: " + str(_shim_err))
 
 schema_manager = A2uiSchemaManager(
     version=VERSION_0_9,
@@ -1179,6 +1230,7 @@ final_instruction = schema_manager.generate_system_prompt(
     validate_examples=True,
 )
 
+
 # ADK treats a plain-STRING instruction as a template: inject_session_state
 # raises KeyError on any brace-wrapped identifier it cannot resolve from
 # session state. The composite catalog embedded above contains a literal
@@ -1191,27 +1243,33 @@ final_instruction = schema_manager.generate_system_prompt(
 def _static_instruction(_text):
     def _provider(_ctx):
         return _text
+
     return _provider
+
 
 # Configure models with automatic retries for 429/5xx errors
 _RETRY_OPTIONS = types.HttpRetryOptions(
-    attempts=8,              # Increase attempts to handle higher load
-    initial_delay=2.0,       # Initial backoff delay
-    max_delay=60.0,          # Cap wait time at 60s
-    exp_base=2.0,            # Exponential backoff
-    http_status_codes=[429, 500, 503]  # Retry on Resource Exhausted + transient server errors
+    attempts=8,  # Increase attempts to handle higher load
+    initial_delay=2.0,  # Initial backoff delay
+    max_delay=60.0,  # Cap wait time at 60s
+    exp_base=2.0,  # Exponential backoff
+    http_status_codes=[
+        429,
+        500,
+        503,
+    ],  # Retry on Resource Exhausted + transient server errors
 )
 
 # Pro model — used by deep_analysis_agent for complex multi-step reasoning
 gemini_pro_model = Gemini(
     model=os.environ.get("AGENT_MODEL", "gemini-3.8-flash"),
-    retry_options=_RETRY_OPTIONS
+    retry_options=_RETRY_OPTIONS,
 )
 
 # Flash-Lite model — used by root_agent (coordinator) for most interactions
 gemini_lite_model = Gemini(
     model=os.environ.get("AGENT_MODEL_LITE", "gemini-3.8-flash"),
-    retry_options=_RETRY_OPTIONS
+    retry_options=_RETRY_OPTIONS,
 )
 
 # Configure validated tool config to prevent MALFORMED_FUNCTION_CALL on Flash
@@ -1224,22 +1282,29 @@ _validated_generate_config = types.GenerateContentConfig(
     tool_config=_validated_tool_config
 )
 
-async def inject_image_callback(callback_context: adk_callback_context.CallbackContext, llm_response: adk_llm_response.LlmResponse) -> adk_llm_response.LlmResponse | None:
+
+async def inject_image_callback(
+    callback_context: adk_callback_context.CallbackContext,
+    llm_response: adk_llm_response.LlmResponse,
+) -> adk_llm_response.LlmResponse | None:
     """Injects the generated image into the final LLM response."""
     if llm_response.content and llm_response.content.parts:
         for part in llm_response.content.parts:
             if part.function_call:
-                return None # Allow other callbacks to run
+                return None  # Allow other callbacks to run
             if part.text and (chr(96) * 3 + "python") in part.text:
-                return None # Sandbox code execution pending; hold image pop
-        
-    image_bytes = callback_context.session.state.pop('pending_generated_image', None)
+                return None  # Sandbox code execution pending; hold image pop
+
+    image_bytes = callback_context.session.state.pop("pending_generated_image", None)
 
     if image_bytes and llm_response and llm_response.content:
         llm_response.content.parts.append(
             types.Part.from_bytes(data=image_bytes, mime_type="image/jpeg")
         )
-        if not hasattr(llm_response, 'custom_metadata') or llm_response.custom_metadata is None:
+        if (
+            not hasattr(llm_response, "custom_metadata")
+            or llm_response.custom_metadata is None
+        ):
             llm_response.custom_metadata = {}
         llm_response.custom_metadata["a2a:response"] = True
 
@@ -1247,7 +1312,9 @@ async def inject_image_callback(callback_context: adk_callback_context.CallbackC
     # captured during a computer_use_browse run so the user sees what happened
     # directly in the chat (same mechanism as generate_image). This is the
     # fallback view when the Data Viewer live-view page cannot be deployed.
-    browser_shots = callback_context.session.state.pop('pending_browser_screenshots', None)
+    browser_shots = callback_context.session.state.pop(
+        "pending_browser_screenshots", None
+    )
     if browser_shots and llm_response and llm_response.content:
         for _bshot in browser_shots:
             try:
@@ -1256,31 +1323,46 @@ async def inject_image_callback(callback_context: adk_callback_context.CallbackC
                 )
             except Exception:
                 pass
-        if not hasattr(llm_response, 'custom_metadata') or llm_response.custom_metadata is None:
+        if (
+            not hasattr(llm_response, "custom_metadata")
+            or llm_response.custom_metadata is None
+        ):
             llm_response.custom_metadata = {}
         llm_response.custom_metadata["a2a:response"] = True
 
-    return None # Allow other callbacks to run
+    return None  # Allow other callbacks to run
 
-async def a2ui_metadata_callback(callback_context: adk_callback_context.CallbackContext, llm_response: adk_llm_response.LlmResponse) -> adk_llm_response.LlmResponse | None:
+
+async def a2ui_metadata_callback(
+    callback_context: adk_callback_context.CallbackContext,
+    llm_response: adk_llm_response.LlmResponse,
+) -> adk_llm_response.LlmResponse | None:
     """Sets a2a:response metadata for A2UI responses.
 
     Checks if the response contains A2UI tags and sets the metadata flag.
     """
     import re
+
     if llm_response.content and llm_response.content.parts:
         for part in llm_response.content.parts:
-            if part.text and re.search(r'<a2ui[-_]json>', part.text, re.IGNORECASE):
-                if not hasattr(llm_response, 'custom_metadata') or llm_response.custom_metadata is None:
+            if part.text and re.search(r"<a2ui[-_]json>", part.text, re.IGNORECASE):
+                if (
+                    not hasattr(llm_response, "custom_metadata")
+                    or llm_response.custom_metadata is None
+                ):
                     llm_response.custom_metadata = {}
                 llm_response.custom_metadata["a2a:response"] = True
                 break
     return None
 
-async def _enforce_task_result_text(callback_context: adk_callback_context.CallbackContext, llm_response: adk_llm_response.LlmResponse) -> adk_llm_response.LlmResponse | None:
+
+async def _enforce_task_result_text(
+    callback_context: adk_callback_context.CallbackContext,
+    llm_response: adk_llm_response.LlmResponse,
+) -> adk_llm_response.LlmResponse | None:
     """General server-side enforcement: if ANY tool returned substantial data
     but the model response has no meaningful text, force-inject the result."""
-    _pending = callback_context.session.state.pop('_last_tool_result', None)
+    _pending = callback_context.session.state.pop("_last_tool_result", None)
     if not _pending:
         return None
     # Do NOT inject into error responses (e.g. MALFORMED_FUNCTION_CALL).
@@ -1291,34 +1373,45 @@ async def _enforce_task_result_text(callback_context: adk_callback_context.Callb
         for _p in llm_response.content.parts:
             if _p.function_call:
                 _fn_name = _p.function_call.name
-                if _fn_name.startswith('transfer_to_') or _fn_name == 'transfer_to_agent':
+                if (
+                    _fn_name.startswith("transfer_to_")
+                    or _fn_name == "transfer_to_agent"
+                ):
                     # This is a transition/delegation tool call! Clear the state permanently
                     # and do NOT restore _pending.
                     return None
                 else:
                     # Standard tool call - restore _pending to wait for results
-                    callback_context.session.state['_last_tool_result'] = _pending
+                    callback_context.session.state["_last_tool_result"] = _pending
                     return None
     import re as _re_enf
+
     _has_text = False
     if llm_response.content and llm_response.content.parts:
         for _p in llm_response.content.parts:
             if _p.text:
-                _stripped = _re_enf.sub(r'<a2ui[-_]json>.*?</a2ui[-_]json>', '', _p.text, flags=_re_enf.DOTALL).strip()
+                _stripped = _re_enf.sub(
+                    r"<a2ui[-_]json>.*?</a2ui[-_]json>",
+                    "",
+                    _p.text,
+                    flags=_re_enf.DOTALL,
+                ).strip()
                 if len(_stripped) > 20:
                     _has_text = True
                     break
     if not _has_text:
         import logging as _enf_log
-        _enf_log.getLogger('enforce_result').warning(
-            'LLM omitted tool result text, force-injecting (%d chars)', len(_pending)
+
+        _enf_log.getLogger("enforce_result").warning(
+            "LLM omitted tool result text, force-injecting (%d chars)", len(_pending)
         )
         _result_part = types.Part.from_text(text=_pending)
         if llm_response.content and llm_response.content.parts:
             llm_response.content.parts.insert(0, _result_part)
         else:
-            llm_response.content = types.Content(parts=[_result_part], role='model')
+            llm_response.content = types.Content(parts=[_result_part], role="model")
     return None
+
 
 # --- Before-Model Callback: strip unsupported part_metadata ---
 # Files uploaded via the Gemini Enterprise frontend arrive as genai Parts that
@@ -1336,19 +1429,20 @@ async def _enforce_task_result_text(callback_context: adk_callback_context.Callb
 # any unexpected shape just returns None, leaving behavior no worse than before.
 def _strip_part_metadata(callback_context, llm_request):
     try:
-        _contents = getattr(llm_request, 'contents', None)
+        _contents = getattr(llm_request, "contents", None)
         if not _contents:
             return None
         for _content in _contents:
-            _parts = getattr(_content, 'parts', None)
+            _parts = getattr(_content, "parts", None)
             if not _parts:
                 continue
             for _part in _parts:
-                if getattr(_part, 'part_metadata', None) is not None:
+                if getattr(_part, "part_metadata", None) is not None:
                     _part.part_metadata = None
     except Exception:
         pass
     return None
+
 
 # --- Shared tools list ---
 _ws_tools = []
@@ -1360,7 +1454,21 @@ if os.environ.get("ENABLE_WORKSPACE_MCP", "").lower() in ("true", "1", "yes"):
         tools.get_chat_mcp_toolset(),
         tools.get_people_mcp_toolset(),
     ]
-_all_tools = [t for t in [maps_toolset, bigquery_toolset, firestore_toolset, knowledge_catalog_toolset, tools.generate_image, slack_mcp_toolset] + custom_mcp_toolsets + remote_mcp_toolsets + _ws_tools if t is not None]
+_all_tools = [
+    t
+    for t in [
+        maps_toolset,
+        bigquery_toolset,
+        firestore_toolset,
+        knowledge_catalog_toolset,
+        tools.generate_image,
+        slack_mcp_toolset,
+    ]
+    + custom_mcp_toolsets
+    + remote_mcp_toolsets
+    + _ws_tools
+    if t is not None
+]
 
 _all_tools.append(tools.write_operational_alert)
 _all_tools.append(tools.save_document_to_db)
@@ -1405,7 +1513,6 @@ for _tool_name in (
         _all_tools.append(_tool)
 
 
-
 # --- Agent Sandbox Code Executor (always enabled) ---
 _sandbox_res = os.environ.get("SANDBOX_RESOURCE_NAME", "").strip()
 if _sandbox_res:
@@ -1414,7 +1521,10 @@ if _sandbox_res:
             sandbox_resource_name=_sandbox_res,
         )
     except Exception as _ce_err:
-        print("[agent.py] Failed to initialize AgentEngineSandboxCodeExecutor: " + str(_ce_err))
+        print(
+            "[agent.py] Failed to initialize AgentEngineSandboxCodeExecutor: "
+            + str(_ce_err)
+        )
         _code_executor = None
 else:
     _code_executor = None
@@ -1429,7 +1539,8 @@ _WORKER_ABANDON_AFTER_S = float(os.environ.get("WORKER_ABANDON_AFTER_S", "1800")
 def _inject_completed_tasks(callback_context):
     """Checks Firestore for completed tasks not yet reported and injects results."""
     import builtins, logging as _logging
-    _fs = getattr(builtins, '_firestore_client', None)
+
+    _fs = getattr(builtins, "_firestore_client", None)
     _demo_id = os.environ.get("DEMO_ID", "")
     if not _fs or not _demo_id:
         callback_context.state["_bg_task_results"] = ""
@@ -1438,8 +1549,13 @@ def _inject_completed_tasks(callback_context):
     # here is announced in this same turn.
     try:
         import datetime as _sdt
-        _wdocs = _fs.collection(_demo_id + "_task_executions").where(
-            "status", "==", "working").limit(5).stream()
+
+        _wdocs = (
+            _fs.collection(_demo_id + "_task_executions")
+            .where("status", "==", "working")
+            .limit(5)
+            .stream()
+        )
         for _wdoc in _wdocs:
             _wd = _wdoc.to_dict()
             # Autonomous tickets (v11.32) are monitored by in-process daemon
@@ -1471,7 +1587,9 @@ def _inject_completed_tasks(callback_context):
             if not _raw_beat:
                 continue
             try:
-                _beat = _sdt.datetime.fromisoformat(str(_raw_beat).replace("Z", "+00:00"))
+                _beat = _sdt.datetime.fromisoformat(
+                    str(_raw_beat).replace("Z", "+00:00")
+                )
                 if _beat.tzinfo is None:
                     _beat = _beat.replace(tzinfo=_sdt.timezone.utc)
                 _age = (_sdt.datetime.now(_sdt.timezone.utc) - _beat).total_seconds()
@@ -1479,31 +1597,49 @@ def _inject_completed_tasks(callback_context):
                 continue
             if _age < _WORKER_ABANDON_AFTER_S:
                 continue
-            _logging.warning("Abandoned background task " + str(_wd.get("task_id", ""))
-                             + ": no heartbeat for " + str(int(_age)) + "s - marking failed.")
-            _wdoc.reference.update({
-                "status": "failed",
-                "result_summary": ("The worker running this task stopped responding about "
-                                   + str(max(1, int(_age // 60))) + " minutes ago, so the run was "
-                                   "abandoned. Nothing was lost that had already been reported; "
-                                   "the task can simply be started again."),
-                "completed_at": _sdt.datetime.now(_sdt.timezone.utc).isoformat(),
-                "reported_to_user": False,
-            })
+            _logging.warning(
+                "Abandoned background task "
+                + str(_wd.get("task_id", ""))
+                + ": no heartbeat for "
+                + str(int(_age))
+                + "s - marking failed."
+            )
+            _wdoc.reference.update(
+                {
+                    "status": "failed",
+                    "result_summary": (
+                        "The worker running this task stopped responding about "
+                        + str(max(1, int(_age // 60)))
+                        + " minutes ago, so the run was "
+                        "abandoned. Nothing was lost that had already been reported; "
+                        "the task can simply be started again."
+                    ),
+                    "completed_at": _sdt.datetime.now(_sdt.timezone.utc).isoformat(),
+                    "reported_to_user": False,
+                }
+            )
     except Exception:
         pass
     try:
-        _docs = _fs.collection(_demo_id + "_task_executions").where(
-            "reported_to_user", "==", False
-        ).where(
-            "status", "in", ["completed", "failed"]
-        ).limit(5).stream()
+        _docs = (
+            _fs.collection(_demo_id + "_task_executions")
+            .where("reported_to_user", "==", False)
+            .where("status", "in", ["completed", "failed"])
+            .limit(5)
+            .stream()
+        )
         _summaries = []
         for _doc in _docs:
             _d = _doc.to_dict()
             _status_icon = "completed" if _d.get("status") == "completed" else "failed"
-            _entry = ("[" + _status_icon.upper() + "] Task '" + _d.get("task_id", "") + "': "
-                      + _d.get("result_summary", "")[:300])
+            _entry = (
+                "["
+                + _status_icon.upper()
+                + "] Task '"
+                + _d.get("task_id", "")
+                + "': "
+                + _d.get("result_summary", "")[:300]
+            )
             # The excerpt is truncated at 300 chars, so the link block that
             # completion appends to result_summary never survives into this
             # announcement - and those signatures would be stale by now anyway.
@@ -1518,16 +1654,29 @@ def _inject_completed_tasks(callback_context):
                 except Exception:
                     _dl_links = []
                 if _dl_links:
-                    _entry = (_entry + chr(10)
-                              + "DELIVERABLE DOWNLOADS for this task (freshly signed, valid 7 days). "
-                                "You MUST reproduce EVERY link below verbatim as markdown links "
-                                "whenever you tell the user this task finished - the user cannot see "
-                                "this block:" + chr(10) + chr(10).join(_dl_links))
+                    _entry = (
+                        _entry
+                        + chr(10)
+                        + "DELIVERABLE DOWNLOADS for this task (freshly signed, valid 7 days). "
+                        "You MUST reproduce EVERY link below verbatim as markdown links "
+                        "whenever you tell the user this task finished - the user cannot see "
+                        "this block:" + chr(10) + chr(10).join(_dl_links)
+                    )
             _summaries.append(_entry)
             _doc.reference.update({"reported_to_user": True})
         if _summaries:
-            _msg = "--- BACKGROUND TASK RESULTS ---" + chr(10) + chr(10).join(_summaries) + chr(10) + "--- END RESULTS ---"
-            _logging.warning("Injecting " + str(len(_summaries)) + " completed task results into session.")
+            _msg = (
+                "--- BACKGROUND TASK RESULTS ---"
+                + chr(10)
+                + chr(10).join(_summaries)
+                + chr(10)
+                + "--- END RESULTS ---"
+            )
+            _logging.warning(
+                "Injecting "
+                + str(len(_summaries))
+                + " completed task results into session."
+            )
             callback_context.state["_bg_task_results"] = _msg
         else:
             callback_context.state["_bg_task_results"] = ""
@@ -1537,13 +1686,20 @@ def _inject_completed_tasks(callback_context):
         # into otherwise unrelated turns (running != completed; the
         # instruction block explains how to phrase it).
         try:
-            _running_docs = _fs.collection(_demo_id + "_task_executions").where(
-                "status", "in", ["working", "submitted"]
-            ).limit(3).stream()
+            _running_docs = (
+                _fs.collection(_demo_id + "_task_executions")
+                .where("status", "in", ["working", "submitted"])
+                .limit(3)
+                .stream()
+            )
             _rlines = []
             for _rdoc in _running_docs:
                 _rd = _rdoc.to_dict()
-                _tail_lines = [_l for _l in (_rd.get("log_tail", "") or "").split(chr(10)) if _l.strip()]
+                _tail_lines = [
+                    _l
+                    for _l in (_rd.get("log_tail", "") or "").split(chr(10))
+                    if _l.strip()
+                ]
                 _last_line = _tail_lines[-1][-140:] if _tail_lines else ""
                 # Honest progress (v11.32): lead with elapsed time + monitor
                 # liveness; the percentage is an activity estimate capped at
@@ -1551,25 +1707,49 @@ def _inject_completed_tasks(callback_context):
                 _age_bits = []
                 try:
                     import datetime as _dt
+
                     _now = _dt.datetime.now(_dt.timezone.utc)
                     _rstarted = tools._ma_parse_iso_utc(_rd.get("started_at"))
                     if _rstarted is not None:
-                        _age_bits.append(str(int((_now - _rstarted).total_seconds() / 60)) + " min elapsed")
+                        _age_bits.append(
+                            str(int((_now - _rstarted).total_seconds() / 60))
+                            + " min elapsed"
+                        )
                     _rbeat = tools._ma_parse_iso_utc(_rd.get("updated_at"))
                     if _rbeat is not None:
-                        _age_bits.append("last activity " + str(int((_now - _rbeat).total_seconds() / 60)) + " min ago")
+                        _age_bits.append(
+                            "last activity "
+                            + str(int((_now - _rbeat).total_seconds() / 60))
+                            + " min ago"
+                        )
                 except Exception:
                     pass
                 _age_txt = (" (" + ", ".join(_age_bits) + ")") if _age_bits else ""
-                _rlines.append("Task '" + _rd.get("task_id", "") + "' still running" + _age_txt + ": "
-                               + str(_rd.get("progress_pct", 0)) + "% - " + _last_line)
+                _rlines.append(
+                    "Task '"
+                    + _rd.get("task_id", "")
+                    + "' still running"
+                    + _age_txt
+                    + ": "
+                    + str(_rd.get("progress_pct", 0))
+                    + "% - "
+                    + _last_line
+                )
             if _rlines:
                 _prev = callback_context.state.get("_bg_task_results", "") or ""
-                _rmsg = ("--- TASKS STILL RUNNING (progress info, NOT completed; the percentage is an "
-                         "activity estimate CAPPED at 90, not a completion fraction - when mentioning "
-                         "progress, lead with elapsed time / latest activity and never say 'almost done' "
-                         "from the number) ---" + chr(10) + chr(10).join(_rlines) + chr(10) + "--- END RUNNING ---")
-                callback_context.state["_bg_task_results"] = (_prev + chr(10) + _rmsg).strip()
+                _rmsg = (
+                    "--- TASKS STILL RUNNING (progress info, NOT completed; the percentage is an "
+                    "activity estimate CAPPED at 90, not a completion fraction - when mentioning "
+                    "progress, lead with elapsed time / latest activity and never say 'almost done' "
+                    "from the number) ---"
+                    + chr(10)
+                    + chr(10).join(_rlines)
+                    + chr(10)
+                    + "--- END RUNNING ---"
+                )
+                callback_context.state["_bg_task_results"] = (
+                    _prev + chr(10) + _rmsg
+                ).strip()
         except Exception:
             pass
 
@@ -1577,6 +1757,7 @@ def _inject_completed_tasks(callback_context):
         _logging.error("Failed to inject task results: " + str(_e))
         callback_context.state["_bg_task_results"] = ""
     return None
+
 
 # =============================================================================
 # Before Tool Callback — suppress duplicate Workspace write calls
@@ -1586,12 +1767,22 @@ def _inject_completed_tasks(callback_context):
 # by recording each successful write's (tool_name, args_hash) + timestamp in
 # session state and blocking identical calls within a cooldown window.
 # =============================================================================
-_WORKSPACE_WRITE_TOOLS = frozenset((
-    'send_message', 'create_message',
-    'create_event', 'update_event', 'delete_event',
-    'create_draft', 'update_draft', 'send_draft',
-    'create_file', 'copy_file', 'create_folder', 'update_file',
-))
+_WORKSPACE_WRITE_TOOLS = frozenset(
+    (
+        "send_message",
+        "create_message",
+        "create_event",
+        "update_event",
+        "delete_event",
+        "create_draft",
+        "update_draft",
+        "send_draft",
+        "create_file",
+        "copy_file",
+        "create_folder",
+        "update_file",
+    )
+)
 _WS_WRITE_COOLDOWN_SEC = 120
 
 # =============================================================================
@@ -1616,14 +1807,26 @@ _WS_WRITE_COOLDOWN_SEC = 120
 # =============================================================================
 import time as _itb_time
 import contextvars as _itb_contextvars
-INLINE_TOOL_DEADLINE = _itb_contextvars.ContextVar('inline_tool_deadline', default=None)
+
+INLINE_TOOL_DEADLINE = _itb_contextvars.ContextVar("inline_tool_deadline", default=None)
 # Separate, EARLIER deadline for generate_image (v10.85). generate_image adds
 # ~20-40s; if it starts late (but still before the soft tool deadline) it sinks
 # the synthesis window and the turn overruns the chat render cutoff with NO
 # inline result (confirmed: image at +74s -> overran 115s). Blocking it after
 # this earlier cutoff reserves time for the headline compute + report synthesis.
-INLINE_IMAGE_DEADLINE = _itb_contextvars.ContextVar('inline_image_deadline', default=None)
-_INLINE_GATE_EXEMPT_TOOLS = frozenset(('transfer_to_agent', 'register_background_task', 'computer_use_browse', 'start_browser_session', 'publish_dashboard', 'delegate_autonomous_task'))
+INLINE_IMAGE_DEADLINE = _itb_contextvars.ContextVar(
+    "inline_image_deadline", default=None
+)
+_INLINE_GATE_EXEMPT_TOOLS = frozenset(
+    (
+        "transfer_to_agent",
+        "register_background_task",
+        "computer_use_browse",
+        "start_browser_session",
+        "publish_dashboard",
+        "delegate_autonomous_task",
+    )
+)
 # delegate_autonomous_task is exempt (v11.8): it always returns within its
 # ~30s sync window and ends the turn cleanly, and it must stay callable after
 # a long pre-browse (computer_use_browse can legitimately consume most of the
@@ -1635,7 +1838,7 @@ def _inline_tool_budget_gate(tool, args, tool_context):
     _deadline = INLINE_TOOL_DEADLINE.get()
     if _deadline is None:
         return None  # background /execute_task run - no inline time constraints
-    _name = getattr(tool, 'name', '') or ''
+    _name = getattr(tool, "name", "") or ""
     # v11.21: inline delegation-status POLL CAP. Observed live: deep_analysis
     # delegated mid-turn, then spin-polled get_autonomous_task_status 15x
     # inline until the wall-clock gate finally fired - minutes wasted, and the
@@ -1643,9 +1846,10 @@ def _inline_tool_budget_gate(tool, args, tool_context):
     # state; completion is announced automatically by the background machinery.
     # Keyed on the deadline timestamp (unique per inline turn) via builtins so
     # it works regardless of contextvar propagation across runner tasks.
-    if _name == 'get_autonomous_task_status':
+    if _name == "get_autonomous_task_status":
         import builtins as _itb_b
-        _pc = getattr(_itb_b, '_inline_status_poll_counts', None)
+
+        _pc = getattr(_itb_b, "_inline_status_poll_counts", None)
         if _pc is None:
             _pc = {}
             _itb_b._inline_status_poll_counts = _pc
@@ -1669,7 +1873,7 @@ def _inline_tool_budget_gate(tool, args, tool_context):
     if _name in _INLINE_GATE_EXEMPT_TOOLS:
         return None
     _now = _itb_time.monotonic()
-    if _name == 'generate_image':
+    if _name == "generate_image":
         # Block generate_image once EITHER its earlier image deadline OR the soft
         # tool deadline has passed - reserving the remaining budget for synthesis.
         _img_deadline = INLINE_IMAGE_DEADLINE.get()
@@ -1699,30 +1903,37 @@ def _inline_tool_budget_gate(tool, args, tool_context):
         ),
     }
 
+
 def _dedup_workspace_writes(tool, args, tool_context):
     """Block duplicate Workspace write calls within the cooldown window."""
-    _name = getattr(tool, 'name', '')
+    _name = getattr(tool, "name", "")
     if _name not in _WORKSPACE_WRITE_TOOLS:
         return None
     import json as _dj, hashlib as _dh, time as _dtm
+
     try:
         _hash = _dh.md5(
-            _dj.dumps(args, sort_keys=True, default=str).encode('utf-8')).hexdigest()
+            _dj.dumps(args, sort_keys=True, default=str).encode("utf-8")
+        ).hexdigest()
     except Exception:
         return None
-    _key = _name + ':' + _hash
+    _key = _name + ":" + _hash
     _now = _dtm.time()
-    _seen = tool_context.state.get('_ws_write_seen') or {}
+    _seen = tool_context.state.get("_ws_write_seen") or {}
     _prev = _seen.get(_key, 0)
     if _prev and (_now - _prev) < _WS_WRITE_COOLDOWN_SEC:
         return {
-            'status': 'duplicate_suppressed',
-            'message': 'This exact ' + _name + ' call already succeeded '
-                       + str(int(_now - _prev)) + 's ago. Suppressed to '
-                       'avoid a duplicate. Report the original success to '
-                       'the user and do NOT retry.',
+            "status": "duplicate_suppressed",
+            "message": "This exact "
+            + _name
+            + " call already succeeded "
+            + str(int(_now - _prev))
+            + "s ago. Suppressed to "
+            "avoid a duplicate. Report the original success to "
+            "the user and do NOT retry.",
         }
     return None
+
 
 # =============================================================================
 # BigQuery scope + SQL error-recovery gate
@@ -1743,26 +1954,57 @@ def _dedup_workspace_writes(tool, args, tool_context):
 # A rule in a 100k-token prompt is a suggestion. These are the enforcement.
 import re as _ge_re
 
-_BQ_SQL_TOOLS = frozenset(('execute_sql', 'execute_sql_readonly', 'query',
-                           'run_query', 'execute_query'))
+_BQ_SQL_TOOLS = frozenset(
+    ("execute_sql", "execute_sql_readonly", "query", "run_query", "execute_query")
+)
 # Only identifiers in table position are inspected. Matching every dotted token
 # in the statement would trip over struct field access (`t.address.city`) and
 # string literals, and a false positive here does not slow a demo down, it
 # breaks it.
-_BQ_REF_TOKEN = r'(?:`[^`]+`|[A-Za-z_][\w\-]*)'
+_BQ_REF_TOKEN = r"(?:`[^`]+`|[A-Za-z_][\w\-]*)"
 _BQ_REF_AT_RE = _ge_re.compile(
-    r'\s*(' + _BQ_REF_TOKEN + r'(?:\s*\.\s*' + _BQ_REF_TOKEN + r')*)')
-_BQ_KEYWORD_RE = _ge_re.compile(r'\b(?:FROM|JOIN|INTO|UPDATE|TABLE)\b',
-                                _ge_re.IGNORECASE)
-_BQ_ALIAS_RE = _ge_re.compile(r'\s*(?:AS\s+)?([A-Za-z_]\w*)', _ge_re.IGNORECASE)
-_BQ_COMMA_RE = _ge_re.compile(r'\s*,')
+    r"\s*(" + _BQ_REF_TOKEN + r"(?:\s*\.\s*" + _BQ_REF_TOKEN + r")*)"
+)
+_BQ_KEYWORD_RE = _ge_re.compile(
+    r"\b(?:FROM|JOIN|INTO|UPDATE|TABLE)\b", _ge_re.IGNORECASE
+)
+_BQ_ALIAS_RE = _ge_re.compile(r"\s*(?:AS\s+)?([A-Za-z_]\w*)", _ge_re.IGNORECASE)
+_BQ_COMMA_RE = _ge_re.compile(r"\s*,")
 # Words that can follow a table reference but are never its alias. Consuming one
 # as an alias would let the scan walk past the end of the FROM clause.
-_BQ_NOT_AN_ALIAS = frozenset((
-    'ON', 'USING', 'WHERE', 'GROUP', 'ORDER', 'HAVING', 'LIMIT', 'OFFSET',
-    'WINDOW', 'QUALIFY', 'UNION', 'INTERSECT', 'EXCEPT', 'JOIN', 'INNER',
-    'LEFT', 'RIGHT', 'FULL', 'CROSS', 'SELECT', 'SET', 'VALUES', 'WITH',
-    'TABLESAMPLE', 'PIVOT', 'UNPIVOT', 'FOR', 'WHEN', 'USE'))
+_BQ_NOT_AN_ALIAS = frozenset(
+    (
+        "ON",
+        "USING",
+        "WHERE",
+        "GROUP",
+        "ORDER",
+        "HAVING",
+        "LIMIT",
+        "OFFSET",
+        "WINDOW",
+        "QUALIFY",
+        "UNION",
+        "INTERSECT",
+        "EXCEPT",
+        "JOIN",
+        "INNER",
+        "LEFT",
+        "RIGHT",
+        "FULL",
+        "CROSS",
+        "SELECT",
+        "SET",
+        "VALUES",
+        "WITH",
+        "TABLESAMPLE",
+        "PIVOT",
+        "UNPIVOT",
+        "FOR",
+        "WHEN",
+        "USE",
+    )
+)
 # Comments and string literals are blanked before the scan. A note column
 # reading 'escalated from siu.queue' is not a table reference, and neither is a
 # -- comment saying where the numbers came from; both used to be blocked.
@@ -1775,13 +2017,23 @@ _BQ_SQL_NOISE_RE = _ge_re.compile(
     r'|""".*?"""'
     r"|'(?:\\.|[^'\\\n])*'"
     r'|"(?:\\.|[^"\\\n])*"',
-    _ge_re.DOTALL)
+    _ge_re.DOTALL,
+)
 # Anchored, because "error" appears in plenty of legitimate result rows - a
 # status column, an incident description, an audit note.
 _BQ_ERROR_PREFIXES = (
-    'not found', 'syntax error', 'unrecognized name', 'invalid ',
-    'access denied', 'permission denied', 'table not found',
-    'no matching signature', 'query error', 'bad request', '400 ', '403 ',
+    "not found",
+    "syntax error",
+    "unrecognized name",
+    "invalid ",
+    "access denied",
+    "permission denied",
+    "table not found",
+    "no matching signature",
+    "query error",
+    "bad request",
+    "400 ",
+    "403 ",
 )
 _BQ_MAX_CONSECUTIVE_ERRORS = 3
 
@@ -1796,7 +2048,9 @@ def _bq_allowed_datasets():
     # this arrives through `gcloud run deploy --set-env-vars`, whose own
     # separator is the comma - a comma-separated value there would be read as
     # the start of the next variable.
-    for _extra in _ge_re.split(r'[,;]', os.environ.get("BQ_ALLOWED_DATASETS", "") or ""):
+    for _extra in _ge_re.split(
+        r"[,;]", os.environ.get("BQ_ALLOWED_DATASETS", "") or ""
+    ):
         _extra = _extra.strip().lower()
         if _extra:
             _allowed.add(_extra.split(".")[-1])
@@ -1808,9 +2062,9 @@ def _bq_skip_parens(sql, i):
     """Index just past the parenthesised group that starts at sql[i] == '('."""
     _depth = 0
     while i < len(sql):
-        if sql[i] == '(':
+        if sql[i] == "(":
             _depth += 1
-        elif sql[i] == ')':
+        elif sql[i] == ")":
             _depth -= 1
             if _depth == 0:
                 return i + 1
@@ -1833,7 +2087,7 @@ def _bq_refs_after_keyword(sql, pos):
         if not _m:
             break
         pos = _m.end()
-        if pos < len(sql) and sql[pos] == '(':
+        if pos < len(sql) and sql[pos] == "(":
             # UNNEST(...), EXTERNAL_QUERY(...): a call, not a table.
             pos = _bq_skip_parens(sql, pos)
         else:
@@ -1857,14 +2111,16 @@ def _bq_out_of_scope_refs(sql):
     _allowed = _bq_allowed_datasets()
     if not _allowed:
         return []
-    _clean = _BQ_SQL_NOISE_RE.sub(' ', str(sql or ""))
+    _clean = _BQ_SQL_NOISE_RE.sub(" ", str(sql or ""))
     _bad = []
     _raws = []
     for _kw in _BQ_KEYWORD_RE.finditer(_clean):
         _raws.extend(_bq_refs_after_keyword(_clean, _kw.end()))
     for _raw in _raws:
-        _parts = [_p.strip().strip('`').strip()
-                  for _p in _ge_re.split(r'\s*\.\s*', _raw.strip().strip('`'))]
+        _parts = [
+            _p.strip().strip("`").strip()
+            for _p in _ge_re.split(r"\s*\.\s*", _raw.strip().strip("`"))
+        ]
         _parts = [_p for _p in _parts if _p]
         if len(_parts) < 2:
             # A CTE name, an alias, UNNEST(...), or an unqualified table. None
@@ -1872,23 +2128,23 @@ def _bq_out_of_scope_refs(sql):
             continue
         # region-us.INFORMATION_SCHEMA.JOBS and friends are project-wide by
         # definition: there is no dataset to scope them to.
-        if _parts[0].lower().startswith('region-'):
+        if _parts[0].lower().startswith("region-"):
             _bad.append(_raw.strip())
             continue
         _upper = [_p.upper() for _p in _parts]
-        if 'INFORMATION_SCHEMA' in _upper:
+        if "INFORMATION_SCHEMA" in _upper:
             # Its position, not the part count, says which token is the dataset:
             # `ds.INFORMATION_SCHEMA.COLUMNS` and
             # `proj.ds.INFORMATION_SCHEMA.COLUMNS` are both scoped to the part
             # immediately before the keyword. Reading parts[1] as the dataset
             # here would reject the agent's own dataset.
-            _idx = _upper.index('INFORMATION_SCHEMA')
+            _idx = _upper.index("INFORMATION_SCHEMA")
             _project = _parts[0].lower() if _idx >= 2 else ""
             _dataset = _parts[_idx - 1].lower() if _idx >= 1 else ""
         else:
             _project = _parts[0].lower() if len(_parts) >= 3 else ""
             _dataset = _parts[1].lower() if len(_parts) >= 3 else _parts[0].lower()
-        if _project == 'bigquery-public-data':
+        if _project == "bigquery-public-data":
             continue
         if _dataset in _allowed:
             continue
@@ -1901,9 +2157,9 @@ def _bq_out_of_scope_refs(sql):
 def _looks_like_sql_error(tool_response):
     """True when a BigQuery MCP response is a failure rather than a result set."""
     if isinstance(tool_response, dict):
-        if tool_response.get('error') or tool_response.get('isError'):
+        if tool_response.get("error") or tool_response.get("isError"):
             return True
-        if str(tool_response.get('status', '')).lower() in ('error', 'failed'):
+        if str(tool_response.get("status", "")).lower() in ("error", "failed"):
             return True
     _txt = str(tool_response or "").strip().lower()[:400]
     if not _txt:
@@ -1918,27 +2174,27 @@ def _bq_error_state(tool_context):
     not leave the next turn pre-blocked, and the user's follow-up question is
     frequently the thing that fixes the query.
     """
-    _inv = str(getattr(tool_context, 'invocation_id', '') or '')
-    _state = tool_context.state.get('_bq_err') or {}
-    if _state.get('inv') != _inv:
-        _state = {'inv': _inv, 'n': 0}
+    _inv = str(getattr(tool_context, "invocation_id", "") or "")
+    _state = tool_context.state.get("_bq_err") or {}
+    if _state.get("inv") != _inv:
+        _state = {"inv": _inv, "n": 0}
     return _state
 
 
 def _bigquery_scope_gate(tool, args, tool_context):
     """Block cross-dataset SQL, and stop the agent flailing after N failures."""
-    _name = getattr(tool, 'name', '') or ''
+    _name = getattr(tool, "name", "") or ""
     if _name not in _BQ_SQL_TOOLS:
         return None
     if os.environ.get("BQ_SCOPE_GATE_OFF", "").lower() in ("1", "true", "yes"):
         return None
 
     _state = _bq_error_state(tool_context)
-    if _state.get('n', 0) >= _BQ_MAX_CONSECUTIVE_ERRORS:
+    if _state.get("n", 0) >= _BQ_MAX_CONSECUTIVE_ERRORS:
         return {
             "status": "blocked",
             "message": (
-                "SQL RECOVERY BUDGET EXHAUSTED: " + str(_state['n']) + " queries in a "
+                "SQL RECOVERY BUDGET EXHAUSTED: " + str(_state["n"]) + " queries in a "
                 "row have failed, so this one was not run. Stop rewriting the query. "
                 "Tell the user plainly, in one or two sentences, WHAT you were trying "
                 "to work out and WHAT the database said, answer whatever part of their "
@@ -1949,17 +2205,20 @@ def _bigquery_scope_gate(tool, args, tool_context):
         }
 
     _a = args or {}
-    _sql = _a.get('query') or _a.get('sql') or _a.get('statement') or ''
+    _sql = _a.get("query") or _a.get("sql") or _a.get("statement") or ""
     _bad = _bq_out_of_scope_refs(str(_sql))
     if not _bad:
         return None
     _dataset = os.environ.get("BIGQUERY_DATASET", "")
-    print("  [SCOPE GATE] Blocked out-of-scope SQL reference(s): " + ", ".join(_bad[:5]))
+    print(
+        "  [SCOPE GATE] Blocked out-of-scope SQL reference(s): " + ", ".join(_bad[:5])
+    )
     return {
         "status": "blocked",
         "message": (
             "DATASET ISOLATION VIOLATION - this query was NOT run. It references "
-            + ", ".join("`" + _b + "`" for _b in _bad[:5]) + ", which is outside this "
+            + ", ".join("`" + _b + "`" for _b in _bad[:5])
+            + ", which is outside this "
             "demo. The only dataset you may read is `" + _dataset + "` (plus "
             "`bigquery-public-data` when the instruction names a public table). Other "
             "datasets in this project belong to OTHER demos and their numbers are not "
@@ -1973,18 +2232,20 @@ def _bigquery_scope_gate(tool, args, tool_context):
 
 def _bq_track_sql_errors(tool, args, tool_context, tool_response):
     """Count consecutive BigQuery failures so _bigquery_scope_gate can cap them."""
-    _name = getattr(tool, 'name', '') or ''
+    _name = getattr(tool, "name", "") or ""
     if _name not in _BQ_SQL_TOOLS:
         return None
     try:
         _state = _bq_error_state(tool_context)
         if _looks_like_sql_error(tool_response):
-            _state['n'] = _state.get('n', 0) + 1
-            print("  [SQL RECOVERY] Failure %d/%d this turn."
-                  % (_state['n'], _BQ_MAX_CONSECUTIVE_ERRORS))
+            _state["n"] = _state.get("n", 0) + 1
+            print(
+                "  [SQL RECOVERY] Failure %d/%d this turn."
+                % (_state["n"], _BQ_MAX_CONSECUTIVE_ERRORS)
+            )
         else:
-            _state['n'] = 0
-        tool_context.state['_bq_err'] = _state
+            _state["n"] = 0
+        tool_context.state["_bq_err"] = _state
     except Exception:  # noqa: BLE001 - a broken counter must not break the tool
         pass
     return None
@@ -1992,111 +2253,126 @@ def _bq_track_sql_errors(tool, args, tool_context, tool_response):
 
 def _record_workspace_write(tool, args, tool_context, tool_response):
     """After a Workspace write succeeds, record it for dedup."""
-    _name = getattr(tool, 'name', '')
+    _name = getattr(tool, "name", "")
     if _name not in _WORKSPACE_WRITE_TOOLS:
         return None
-    if isinstance(tool_response, dict) and tool_response.get('error'):
+    if isinstance(tool_response, dict) and tool_response.get("error"):
         return None
-    if isinstance(tool_response, dict) and tool_response.get('status') == 'duplicate_suppressed':
+    if (
+        isinstance(tool_response, dict)
+        and tool_response.get("status") == "duplicate_suppressed"
+    ):
         return None
     import json as _dj, hashlib as _dh, time as _dtm
+
     try:
         _hash = _dh.md5(
-            _dj.dumps(args, sort_keys=True, default=str).encode('utf-8')).hexdigest()
+            _dj.dumps(args, sort_keys=True, default=str).encode("utf-8")
+        ).hexdigest()
     except Exception:
         return None
-    _key = _name + ':' + _hash
-    _seen = dict(tool_context.state.get('_ws_write_seen') or {})
+    _key = _name + ":" + _hash
+    _seen = dict(tool_context.state.get("_ws_write_seen") or {})
     _seen[_key] = _dtm.time()
     if len(_seen) > 200:
         _cutoff = _dtm.time() - _WS_WRITE_COOLDOWN_SEC
         _seen = {k: v for k, v in _seen.items() if v > _cutoff}
-    tool_context.state['_ws_write_seen'] = _seen
+    tool_context.state["_ws_write_seen"] = _seen
     return None
+
 
 # =============================================================================
 # After Tool Callback — BigQuery DML Activity Logging
 # Intercepts execute_sql tool responses containing DML results and
 # records them in the {DEMO_ID}_activity_log Firestore collection.
 # =============================================================================
-_DML_KEYWORDS = ('INSERT', 'UPDATE', 'DELETE', 'MERGE')
+_DML_KEYWORDS = ("INSERT", "UPDATE", "DELETE", "MERGE")
+
 
 def _log_bq_activity(tool, args, tool_context, tool_response):
     """Log data operations + store tool result for text enforcement."""
-    _tool_name = getattr(tool, 'name', '')
+    _tool_name = getattr(tool, "name", "")
     # Skip system delegation tools to prevent corrupting the _last_tool_result state
-    if _tool_name.startswith('transfer_to_') or _tool_name == 'transfer_to_agent':
+    if _tool_name.startswith("transfer_to_") or _tool_name == "transfer_to_agent":
         return None
-    
+
     # Skip background task management and database write utility tools from text enforcement injection
     _skip_enforce = [
-        'register_background_task',
-        'register_scheduled_task',
-        'update_scheduled_task',
-        'delete_scheduled_task',
-        'run_scheduled_task_now',
-        'cancel_background_task',
-        'update_task_progress',
-        'write_operational_alert',
-        'save_document_to_db'
+        "register_background_task",
+        "register_scheduled_task",
+        "update_scheduled_task",
+        "delete_scheduled_task",
+        "run_scheduled_task_now",
+        "cancel_background_task",
+        "update_task_progress",
+        "write_operational_alert",
+        "save_document_to_db",
     ]
-    
+
     # --- General: store last substantial tool result for after_model enforcement ---
     try:
-        _summ = ''
+        _summ = ""
         if _tool_name not in _skip_enforce:
-            if isinstance(tool_response, dict) and not tool_response.get('error'):
-                _summ = tool_response.get('result_summary', '') or tool_response.get('result', '')
+            if isinstance(tool_response, dict) and not tool_response.get("error"):
+                _summ = tool_response.get("result_summary", "") or tool_response.get(
+                    "result", ""
+                )
                 if not _summ:
                     _summ = str(tool_response)
             elif isinstance(tool_response, str) and len(tool_response) > 30:
                 _summ = tool_response
             if _summ and len(str(_summ)) > 30:
-                tool_context.state['_last_tool_result'] = str(_summ)
+                tool_context.state["_last_tool_result"] = str(_summ)
     except Exception:
         pass
     # --- Activity logging ---
     try:
         import builtins
-        _fs = getattr(builtins, '_firestore_client', None)
+
+        _fs = getattr(builtins, "_firestore_client", None)
         _demo_id = os.environ.get("DEMO_ID", "")
         if not _fs or not _demo_id:
             return None
         _col_name = _demo_id + "_activity_log"
         from datetime import datetime, timezone
+
         # --- Firestore document operations ---
-        _firestore_ops = {'add_document': 'INSERT', 'update_document': 'UPDATE', 'delete_document': 'DELETE'}
+        _firestore_ops = {
+            "add_document": "INSERT",
+            "update_document": "UPDATE",
+            "delete_document": "DELETE",
+        }
         if _tool_name in _firestore_ops:
             _op = _firestore_ops[_tool_name]
             _a = args or {}
-            _collection = _a.get('collection', _a.get('collection_id', ''))
-            _doc_id = _a.get('document_id', _a.get('doc_id', ''))
-            
+            _collection = _a.get("collection", _a.get("collection_id", ""))
+            _doc_id = _a.get("document_id", _a.get("doc_id", ""))
+
             # Fallback to parse 'name' parameter
-            _name = _a.get('name', '')
+            _name = _a.get("name", "")
             if _name and not (_collection or _doc_id):
-                if '/documents/' in _name:
-                    _path = _name.split('/documents/', 1)[1]
-                    _parts = _path.split('/')
+                if "/documents/" in _name:
+                    _path = _name.split("/documents/", 1)[1]
+                    _parts = _path.split("/")
                     if len(_parts) >= 2:
                         _collection = _parts[0]
-                        _doc_id = '/'.join(_parts[1:])
+                        _doc_id = "/".join(_parts[1:])
                     elif len(_parts) == 1:
                         _collection = _parts[0]
 
-            _target = _collection + '/' + _doc_id if _doc_id else _collection
-            
+            _target = _collection + "/" + _doc_id if _doc_id else _collection
+
             # Extract operation details (updated fields)
             _op_details = []
-            _doc_body = _a.get('document', _a.get('fields', _a.get('data', {})))
+            _doc_body = _a.get("document", _a.get("fields", _a.get("data", {})))
             if isinstance(_doc_body, dict):
-                _fields = _doc_body.get('fields', _doc_body)
+                _fields = _doc_body.get("fields", _doc_body)
                 if isinstance(_fields, dict):
                     for _k, _v in _fields.items():
-                        _val_str = ''
+                        _val_str = ""
                         if isinstance(_v, dict):
                             for _t, _val in _v.items():
-                                if _t.endswith('Value'):
+                                if _t.endswith("Value"):
                                     _val_str = str(_val)
                                     break
                             if not _val_str:
@@ -2104,76 +2380,89 @@ def _log_bq_activity(tool, args, tool_context, tool_response):
                         else:
                             _val_str = str(_v)
                         _op_details.append(f"{_k}: {_val_str}")
-            
-            _detail_lines = [_tool_name + '(' + _target + ')']
+
+            _detail_lines = [_tool_name + "(" + _target + ")"]
             if _op_details:
-                _detail_lines.append("Fields: {" + ', '.join(_op_details) + "}")
+                _detail_lines.append("Fields: {" + ", ".join(_op_details) + "}")
             _detail = chr(10).join(_detail_lines)
 
-            _fs.collection(_col_name).add({
-                "source": "firestore",
-                "operation": _op,
-                "target": _target,
-                "detail": _detail,
-                "rows_affected": 1,
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-                "status": "success",
-            })
+            _fs.collection(_col_name).add(
+                {
+                    "source": "firestore",
+                    "operation": _op,
+                    "target": _target,
+                    "detail": _detail,
+                    "rows_affected": 1,
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "status": "success",
+                }
+            )
             return None
         # --- BigQuery DML operations ---
-        if _tool_name not in ('execute_sql', 'query', 'run_query', 'execute_query'):
+        if _tool_name not in ("execute_sql", "query", "run_query", "execute_query"):
             return None
-        _sql = (args or {}).get('query', (args or {}).get('sql', (args or {}).get('statement', '')))
+        _sql = (args or {}).get(
+            "query", (args or {}).get("sql", (args or {}).get("statement", ""))
+        )
         if not _sql:
             return None
         _sql_upper = _sql.strip().upper()
         _is_dml = any(_sql_upper.startswith(kw) for kw in _DML_KEYWORDS)
         if not _is_dml:
             return None
-        _op = _sql_upper.split()[0] if _sql_upper else 'DML'
+        _op = _sql_upper.split()[0] if _sql_upper else "DML"
         # Extract target table from SQL (best-effort)
         _parts = _sql.strip().split()
-        _target = ''
-        if _op == 'INSERT' and 'INTO' in _sql.upper():
+        _target = ""
+        if _op == "INSERT" and "INTO" in _sql.upper():
             for _i, _p in enumerate(_parts):
-                if _p.upper() == 'INTO' and _i + 1 < len(_parts):
-                    _target = _parts[_i + 1].strip('(').strip(chr(96)).strip(chr(34))
+                if _p.upper() == "INTO" and _i + 1 < len(_parts):
+                    _target = _parts[_i + 1].strip("(").strip(chr(96)).strip(chr(34))
                     break
-        elif _op in ('UPDATE', 'DELETE', 'MERGE') and len(_parts) > 1:
+        elif _op in ("UPDATE", "DELETE", "MERGE") and len(_parts) > 1:
             _target = _parts[1].strip(chr(96)).strip(chr(34))
         # Extract rows affected from tool_response (best-effort)
         _rows = 0
         if isinstance(tool_response, dict):
-            _rows = tool_response.get('num_dml_affected_rows', tool_response.get('numDmlAffectedRows', 0))
+            _rows = tool_response.get(
+                "num_dml_affected_rows", tool_response.get("numDmlAffectedRows", 0)
+            )
             if not _rows:
-                _result = tool_response.get('result', tool_response)
+                _result = tool_response.get("result", tool_response)
                 if isinstance(_result, dict):
-                    _rows = _result.get('num_dml_affected_rows', _result.get('numDmlAffectedRows', 0))
-        _fs.collection(_col_name).add({
-            "source": "bigquery",
-            "operation": _op,
-            "target": _target,
-            "detail": _sql[:300],
-            "rows_affected": int(_rows) if _rows else 0,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-            "status": "success",
-        })
+                    _rows = _result.get(
+                        "num_dml_affected_rows", _result.get("numDmlAffectedRows", 0)
+                    )
+        _fs.collection(_col_name).add(
+            {
+                "source": "bigquery",
+                "operation": _op,
+                "target": _target,
+                "detail": _sql[:300],
+                "rows_affected": int(_rows) if _rows else 0,
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "status": "success",
+            }
+        )
     except Exception:
         pass  # Best-effort: never break tool execution
     return None
+
 
 # --- Deep analysis sub-agent (Pro) ---
 # Delegated to by root_agent for complex multi-step reasoning tasks.
 deep_analysis_agent = LlmAgent(
     model=gemini_pro_model,
-    name='deep_analysis_agent',
+    name="deep_analysis_agent",
     description=(
-        'Specialist for complex tasks requiring advanced multi-step reasoning: '
-        'synthesizing data from multiple sources, identifying trends and patterns, '
-        'comparative analysis, strategic recommendations, and recovering from '
-        'errors that require deeper understanding of the problem.'
+        "Specialist for complex tasks requiring advanced multi-step reasoning: "
+        "synthesizing data from multiple sources, identifying trends and patterns, "
+        "comparative analysis, strategic recommendations, and recovering from "
+        "errors that require deeper understanding of the problem."
     ),
-    instruction=_static_instruction(final_instruction + r"""
+    instruction=_static_instruction(
+        final_instruction
+        + r"""
 
 --- DEEP ANALYSIS AGENT RULES ---
 You are the deep analysis specialist. You have been delegated a complex task
@@ -2463,19 +2752,27 @@ Before writing your final analysis report, you MUST self-evaluate:
 
    Example — write exactly like this in your response:
 
-     """ + chr(96)*3 + """python
+     """
+        + chr(96) * 3
+        + """python
      import pandas as pd
      data = [{"name": "A", "value": 10}, {"name": "B", "value": 20}]
      df = pd.DataFrame(data)
      print(df.describe())
-     """ + chr(96)*3 + """
+     """
+        + chr(96) * 3
+        + """
 
    After execution, the system returns the output (stdout/stderr)
    as a code_execution_result. Use that output to inform your next
    response to the user.
 
    CRITICAL RULES:
-   - ALWAYS wrap code in """ + chr(96)*3 + """python ... """ + chr(96)*3 + """ block
+   - ALWAYS wrap code in """
+        + chr(96) * 3
+        + """python ... """
+        + chr(96) * 3
+        + """ block
    - ALWAYS use print() to output results — the sandbox captures stdout
    - The sandbox is STATEFUL: variables, imports, and data persist across calls
    - ALLOWED libraries ONLY: pandas, numpy, scikit-learn, matplotlib,
@@ -2615,21 +2912,36 @@ analysis) should you register a background task up-front instead of
 answering inline. In that case confirm the ticket-id and tell the user
 they can monitor progress in the Data Viewer Tasks tab.
 --- END BACKGROUND TASK MANAGEMENT ---
-"""),
+"""
+    ),
     tools=_all_tools,
     code_executor=_code_executor,
     generate_content_config=_validated_generate_config,
     before_model_callback=_strip_part_metadata,
-    after_model_callback=[inject_image_callback, a2ui_metadata_callback, _enforce_task_result_text],
-    before_tool_callback=[_inline_tool_budget_gate, _dedup_workspace_writes, _bigquery_scope_gate],
-    after_tool_callback=[_record_workspace_write, _log_bq_activity, _bq_track_sql_errors],
+    after_model_callback=[
+        inject_image_callback,
+        a2ui_metadata_callback,
+        _enforce_task_result_text,
+    ],
+    before_tool_callback=[
+        _inline_tool_budget_gate,
+        _dedup_workspace_writes,
+        _bigquery_scope_gate,
+    ],
+    after_tool_callback=[
+        _record_workspace_write,
+        _log_bq_activity,
+        _bq_track_sql_errors,
+    ],
     disallow_transfer_to_parent=False,
     disallow_transfer_to_peers=False,
 )
 
 # --- Root agent / coordinator (Flash-Lite) ---
 # Handles most interactions directly; delegates complex analysis to Pro.
-_ROOT_INSTRUCTION_TEMPLATE = final_instruction + r"""
+_ROOT_INSTRUCTION_TEMPLATE = (
+    final_instruction
+    + r"""
 
 --- AUTOMATIC BACKGROUND TASK NOTIFICATION (MANDATORY) ---
 If a background task you scheduled earlier completes, its final results will be automatically injected into the section below:
@@ -3318,15 +3630,23 @@ task_prompt without this structure produces shallow results.
    "python" language tag. The system auto-detects and executes it.
 
    Example:
-     """ + chr(96)*3 + """python
+     """
+    + chr(96) * 3
+    + """python
      import pandas as pd
      data = [{"name": "A", "value": 10}]
      df = pd.DataFrame(data)
      print(df.to_string())
-     """ + chr(96)*3 + """
+     """
+    + chr(96) * 3
+    + """
 
    RULES:
-   - Wrap code in """ + chr(96)*3 + """python ... """ + chr(96)*3 + """ blocks
+   - Wrap code in """
+    + chr(96) * 3
+    + """python ... """
+    + chr(96) * 3
+    + """ blocks
    - Use print() for output — sandbox captures stdout
    - Stateful: variables persist across code blocks
    - ALLOWED libraries ONLY: pandas, numpy, scikit-learn, matplotlib,
@@ -3388,6 +3708,8 @@ Correct: <a2ui-json>[createSurface object, updateComponents object]</a2ui-json>
 WRONG: createSurface object without tags (missing tags and brackets = SYSTEM CRASH)
 ---
 """
+)
+
 
 def _root_instruction(_ctx):
     # InstructionProvider for root_agent (see _static_instruction above):
@@ -3395,14 +3717,15 @@ def _root_instruction(_ctx):
     # '{expression}' token - then substitutes the one state variable this
     # template really uses. _inject_completed_tasks sets it every turn.
     try:
-        _bg = str(_ctx.state.get('_bg_task_results', '') or '')
+        _bg = str(_ctx.state.get("_bg_task_results", "") or "")
     except Exception:
-        _bg = ''
-    return _ROOT_INSTRUCTION_TEMPLATE.replace('{_bg_task_results}', _bg)
+        _bg = ""
+    return _ROOT_INSTRUCTION_TEMPLATE.replace("{_bg_task_results}", _bg)
+
 
 root_agent = LlmAgent(
     model=gemini_lite_model,
-    name='root_agent',
+    name="root_agent",
     instruction=_root_instruction,
     tools=_all_tools,
     code_executor=_code_executor,
@@ -3410,9 +3733,21 @@ root_agent = LlmAgent(
     sub_agents=[deep_analysis_agent],
     before_agent_callback=_inject_completed_tasks,
     before_model_callback=_strip_part_metadata,
-    after_model_callback=[inject_image_callback, a2ui_metadata_callback, _enforce_task_result_text],
-    before_tool_callback=[_inline_tool_budget_gate, _dedup_workspace_writes, _bigquery_scope_gate],
-    after_tool_callback=[_record_workspace_write, _log_bq_activity, _bq_track_sql_errors],
+    after_model_callback=[
+        inject_image_callback,
+        a2ui_metadata_callback,
+        _enforce_task_result_text,
+    ],
+    before_tool_callback=[
+        _inline_tool_budget_gate,
+        _dedup_workspace_writes,
+        _bigquery_scope_gate,
+    ],
+    after_tool_callback=[
+        _record_workspace_write,
+        _log_bq_activity,
+        _bq_track_sql_errors,
+    ],
 )
 
 # --- Background execution agent (Pro) ---
@@ -3426,9 +3761,11 @@ _bg_tools = [t for t in _bg_tools if t is not tools.register_scheduled_autonomou
 
 background_agent = LlmAgent(
     model=gemini_pro_model,
-    name='background_agent',
-    description='Autonomous background worker for deep analysis and workflow execution.',
-    instruction=_static_instruction(final_instruction + r"""
+    name="background_agent",
+    description="Autonomous background worker for deep analysis and workflow execution.",
+    instruction=_static_instruction(
+        final_instruction
+        + r"""
 
 --- BACKGROUND EXECUTION AGENT (CRITICAL) ---
 You are an AUTONOMOUS BACKGROUND WORKER. You execute tasks WITHOUT user interaction.
@@ -3502,7 +3839,11 @@ You MUST prioritize analytical depth over speed. Your analysis must be:
    The system automatically detects and executes it.
 
    RULES:
-   - Wrap code in """ + chr(96)*3 + """python ... """ + chr(96)*3 + """ blocks
+   - Wrap code in """
+        + chr(96) * 3
+        + """python ... """
+        + chr(96) * 3
+        + """ blocks
    - Use print() for output — sandbox captures stdout
    - Stateful: variables persist across code blocks
    - ALLOWED libraries ONLY: pandas, numpy, scikit-learn, matplotlib,
@@ -3636,31 +3977,32 @@ You MUST NEVER claim to have performed an action that you do not have a tool for
 - You CANNOT send emails, Slack messages, or any notifications.
 - When a workflow step involves notification, state:
   "I have DRAFTED a notification below, but I cannot send it automatically."
-"""),
+"""
+    ),
     tools=_bg_tools,
     code_executor=_code_executor,
     generate_content_config=_validated_generate_config,
     before_model_callback=_strip_part_metadata,
     after_model_callback=[_enforce_task_result_text],
     before_tool_callback=[_dedup_workspace_writes, _bigquery_scope_gate],
-    after_tool_callback=[_record_workspace_write, _log_bq_activity, _bq_track_sql_errors],
+    after_tool_callback=[
+        _record_workspace_write,
+        _log_bq_activity,
+        _bq_track_sql_errors,
+    ],
 )
 
 app = App(
     name="app",
     root_agent=root_agent,
-    plugins=[
-        ReflectAndRetryToolPlugin(), 
-        LoggingPlugin()
-    ],
+    plugins=[ReflectAndRetryToolPlugin(), LoggingPlugin()],
     events_compaction_config=EventsCompactionConfig(
-        compaction_interval=20, 
-        overlap_size=3
+        compaction_interval=20, overlap_size=3
     ),
     context_cache_config=ContextCacheConfig(
-        min_tokens=2048,       # Lower threshold for more aggressive caching
-        ttl_seconds=3600,      # Keep cache warm for 1 hour
-        cache_intervals=20,    # Less frequent cache recreation for stability
+        min_tokens=2048,  # Lower threshold for more aggressive caching
+        ttl_seconds=3600,  # Keep cache warm for 1 hour
+        cache_intervals=20,  # Less frequent cache recreation for stability
     ),
 )
 

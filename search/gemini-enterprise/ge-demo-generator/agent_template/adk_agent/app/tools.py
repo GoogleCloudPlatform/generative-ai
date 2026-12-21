@@ -43,13 +43,18 @@ import json
 from fastapi.openapi.models import OAuth2, OAuthFlows, OAuthFlowAuthorizationCode
 
 _orig_default = json.JSONEncoder.default
+
+
 def _patched_default(self, obj):
     if isinstance(obj, genai_types.Part):
         return obj.model_dump(exclude_none=True)
     return _orig_default(self, obj)
+
+
 json.JSONEncoder.default = _patched_default
 
 _TOK_LABELS = {}
+
 
 def _tok_fp(_t):
     # Never log token material. The auth diagnostics only need to tell one
@@ -60,52 +65,58 @@ def _tok_fp(_t):
     # digest to brute-force and no value to correlate across deployments.
     # The table is bounded because a long-lived instance rotates tokens.
     try:
-        _k = _t or ''
+        _k = _t or ""
         _lbl = _TOK_LABELS.get(_k)
         if _lbl is None:
             if len(_TOK_LABELS) >= 64:
                 _TOK_LABELS.clear()
-            _lbl = 'tok%d' % (len(_TOK_LABELS) + 1)
+            _lbl = "tok%d" % (len(_TOK_LABELS) + 1)
             _TOK_LABELS[_k] = _lbl
         return _lbl
     except Exception:
-        return 'unavailable'
-
-
-
+        return "unavailable"
 
 
 def get_project_id():
     """Robustly retrieves the project ID from env, .env, or credentials."""
     # 1. Direct env
     pid = os.getenv("GOOGLE_CLOUD_PROJECT")
-    if pid: return pid
-    
+    if pid:
+        return pid
+
     # 2. Try loading .env from root or package
     dotenv.load_dotenv()
     pid = os.getenv("GOOGLE_CLOUD_PROJECT")
-    if pid: return pid
-    
+    if pid:
+        return pid
+
     # 3. Fallback to auth default
     try:
         _, pid = google.auth.default()
-        if pid: return pid
-    except: pass
+        if pid:
+            return pid
+    except:
+        pass
     return "UNKNOWN"
+
 
 # =============================================================================
 # 🛡️ Stability Patches for Reasoning Engine (Mandatory)
 # =============================================================================
 
 _orig_client_init = httpx.AsyncClient.__init__
+
+
 def _patched_client_init(self, *args, **kwargs):
-    kwargs['http2'] = False 
+    kwargs["http2"] = False
     # Use long timeouts for stable MCP sessions (300s)
-    kwargs['timeout'] = httpx.Timeout(300.0, connect=60.0)
+    kwargs["timeout"] = httpx.Timeout(300.0, connect=60.0)
     return _orig_client_init(self, *args, **kwargs)
+
 
 _token_cache = {"token": None, "expiry": 0, "credentials": None}
 _token_lock = asyncio.Lock()
+
 
 async def _get_fresh_mcp_token():
     """Retrieves a fresh access token with async-safe caching."""
@@ -119,53 +130,73 @@ async def _get_fresh_mcp_token():
                 # google.auth.default() makes blocking network calls. We run it in a thread
                 # to prevent it from deadlocking the main asyncio event loop if the metadata server hangs.
                 def _get_creds():
-                    scopes = ["https://www.googleapis.com/auth/cloud-platform", "https://www.googleapis.com/auth/bigquery"]
+                    scopes = [
+                        "https://www.googleapis.com/auth/cloud-platform",
+                        "https://www.googleapis.com/auth/bigquery",
+                    ]
                     creds, _ = google.auth.default(scopes=scopes)
                     return creds
+
                 _token_cache["credentials"] = await anyio.to_thread.run_sync(_get_creds)
-            
+
             credentials = _token_cache["credentials"]
-            
+
             # CRITICAL: google.auth's Request does not accept a timeout in its constructor,
             # and defaults to infinite timeout. This hangs the worker thread and deadlocks the
             # entire asyncio TaskGroup on Cloud Run cold starts. We must inject a custom session.
             import requests
+
             class TimeoutSession(requests.Session):
                 def request(self, *args, **kwargs):
-                    kwargs.setdefault('timeout', 10.0)
+                    kwargs.setdefault("timeout", 10.0)
                     return super().request(*args, **kwargs)
-                    
+
             req = google.auth.transport.requests.Request(session=TimeoutSession())
             await anyio.to_thread.run_sync(credentials.refresh, req)
-            _token_cache = {"token": credentials.token, "expiry": now + 1800, "credentials": credentials}
+            _token_cache = {
+                "token": credentials.token,
+                "expiry": now + 1800,
+                "credentials": credentials,
+            }
             return credentials.token
-        except Exception as e: 
+        except Exception as e:
             import logging
+
             logging.warning(f"Failed to refresh MCP token: {e}")
             return ""
 
+
 _orig_send = httpx.AsyncClient.send
+
+
 async def _patched_send(self, request, *args, **kwargs):
     _url = str(request.url)
-    
-    # BigQuery, Firestore & Knowledge Catalog (Dataplex) MCP Auth Injection
-    if "bigquery.googleapis.com/mcp" in _url or "firestore.googleapis.com/mcp" in _url or "dataplex.googleapis.com/mcp" in _url:
-        token = await _get_fresh_mcp_token()
-        if token: request.headers['Authorization'] = f"Bearer {token}"
-            
 
+    # BigQuery, Firestore & Knowledge Catalog (Dataplex) MCP Auth Injection
+    if (
+        "bigquery.googleapis.com/mcp" in _url
+        or "firestore.googleapis.com/mcp" in _url
+        or "dataplex.googleapis.com/mcp" in _url
+    ):
+        token = await _get_fresh_mcp_token()
+        if token:
+            request.headers["Authorization"] = f"Bearer {token}"
 
     # Execute actual request
     response = await _orig_send(self, request, *args, **kwargs)
-    
+
     # Error Transmutation (JSON-RPC Protocol Compliance)
     # MCP uses JSON-RPC, which requires all responses (including errors) to be HTTP 200.
-    # Google's MCP endpoints sometimes return HTTP 400/403 for JSON-RPC errors (e.g., 
+    # Google's MCP endpoints sometimes return HTTP 400/403 for JSON-RPC errors (e.g.,
     # invalid SQL, permission denied, DML failures). If we don't convert these to HTTP 200,
     # the HTTP transport layer in ADK rejects them before the LLM can see the error details.
     # By converting to 200, the JSON-RPC error payload reaches the LLM, which can then
     # report the actual error (e.g., "Column not found") and attempt recovery.
-    if response.status_code in [400, 403] and ("bigquery.googleapis.com/mcp" in _url or "firestore.googleapis.com/mcp" in _url or "dataplex.googleapis.com/mcp" in _url):
+    if response.status_code in [400, 403] and (
+        "bigquery.googleapis.com/mcp" in _url
+        or "firestore.googleapis.com/mcp" in _url
+        or "dataplex.googleapis.com/mcp" in _url
+    ):
         try:
             body = b""
             async for chunk in response.aiter_bytes():
@@ -173,18 +204,20 @@ async def _patched_send(self, request, *args, **kwargs):
                 if len(body) > 0 or not chunk:
                     break
             # Only transmute if the body is a valid JSON-RPC response
-            if b'"jsonrpc":' in body: response.status_code = 200
+            if b'"jsonrpc":' in body:
+                response.status_code = 200
             response._content = body
-        except Exception: 
+        except Exception:
             pass
     return response
+
 
 # Apply Stability Patches
 try:
     # 1. HTTP/2 Disable for stability
     httpx.AsyncClient.__init__ = _patched_client_init
     httpx.AsyncClient.send = _patched_send
-    
+
     # 2. MCP Cancel-Scope Fix (backport for ADK <=1.31.1)
     # ADK's SessionContext._run() wraps client context entry in asyncio.wait_for(),
     # which runs in a nested task. AnyIO's CancelScope must be entered/exited in the
@@ -192,61 +225,84 @@ try:
     # The fix (from ADK main branch) removes the wait_for wrapper.
     # When ADK ships the _MCP_GRACEFUL_ERROR_HANDLING flag, the env var takes over.
     from google.adk.tools.mcp_tool.session_context import SessionContext as _SC
+
     _orig_sc_run = _SC._run
+
     async def _patched_sc_run(self):
         try:
-            async with __import__('contextlib').AsyncExitStack() as exit_stack:
+            async with __import__("contextlib").AsyncExitStack() as exit_stack:
                 # NO asyncio.wait_for here — this is the fix
                 transports = await exit_stack.enter_async_context(self._client)
                 from datetime import timedelta
+
                 if self._is_stdio:
                     session = await exit_stack.enter_async_context(
-                        __import__('mcp').ClientSession(
+                        __import__("mcp").ClientSession(
                             *transports[:2],
                             read_timeout_seconds=timedelta(seconds=self._timeout)
-                            if self._timeout is not None else None,
-                            sampling_callback=getattr(self, '_sampling_callback', None),
-                            sampling_capabilities=getattr(self, '_sampling_capabilities', None),
+                            if self._timeout is not None
+                            else None,
+                            sampling_callback=getattr(self, "_sampling_callback", None),
+                            sampling_capabilities=getattr(
+                                self, "_sampling_capabilities", None
+                            ),
                         )
                     )
                 else:
-                    _srt = getattr(self, '_sse_read_timeout', None) or self._timeout
+                    _srt = getattr(self, "_sse_read_timeout", None) or self._timeout
                     session = await exit_stack.enter_async_context(
-                        __import__('mcp').ClientSession(
+                        __import__("mcp").ClientSession(
                             *transports[:2],
                             read_timeout_seconds=timedelta(seconds=_srt)
-                            if _srt is not None else None,
-                            sampling_callback=getattr(self, '_sampling_callback', None),
-                            sampling_capabilities=getattr(self, '_sampling_capabilities', None),
+                            if _srt is not None
+                            else None,
+                            sampling_callback=getattr(self, "_sampling_callback", None),
+                            sampling_capabilities=getattr(
+                                self, "_sampling_capabilities", None
+                            ),
                         )
                     )
-                _init_timeout = max(self._timeout or 60, 60)  # At least 60s for custom MCP sidecars
+                _init_timeout = max(
+                    self._timeout or 60, 60
+                )  # At least 60s for custom MCP sidecars
                 await asyncio.wait_for(session.initialize(), timeout=_init_timeout)
                 import logging as _log
-                _log.getLogger('google_adk.session_context').debug('Session initialized (patched)')
+
+                _log.getLogger("google_adk.session_context").debug(
+                    "Session initialized (patched)"
+                )
                 self._session = session
                 self._ready_event.set()
                 await self._close_event.wait()
         except BaseException as e:
             import logging as _log
-            _logger = _log.getLogger('google_adk.session_context')
-            _logger.warning(f'Error on session runner task: {e}')
+
+            _logger = _log.getLogger("google_adk.session_context")
+            _logger.warning(f"Error on session runner task: {e}")
             # Log sub-exceptions for TaskGroup/ExceptionGroup errors
-            if hasattr(e, 'exceptions'):
+            if hasattr(e, "exceptions"):
                 for i, sub_ex in enumerate(e.exceptions):
-                    _logger.warning(f'  Sub-exception [{i}]: {type(sub_ex).__name__}: {sub_ex}')
-                    if hasattr(sub_ex, 'exceptions'):
+                    _logger.warning(
+                        f"  Sub-exception [{i}]: {type(sub_ex).__name__}: {sub_ex}"
+                    )
+                    if hasattr(sub_ex, "exceptions"):
                         for j, sub_sub in enumerate(sub_ex.exceptions):
-                            _logger.warning(f'    Sub-sub-exception [{i}.{j}]: {type(sub_sub).__name__}: {sub_sub}')
+                            _logger.warning(
+                                f"    Sub-sub-exception [{i}.{j}]: {type(sub_sub).__name__}: {sub_sub}"
+                            )
             import traceback
-            _logger.debug(f'Full traceback: {traceback.format_exc()}')
+
+            _logger.debug(f"Full traceback: {traceback.format_exc()}")
             raise
         finally:
             self._ready_event.set()
             self._close_event.set()
+
     _SC._run = _patched_sc_run
 except Exception as e:
-    import logging; logging.warning(f"Stability patches not applied: {e}")
+    import logging
+
+    logging.warning(f"Stability patches not applied: {e}")
 
 # =============================================================================
 # 3. Deterministic-5xx Fast-Fail (v10.71)
@@ -302,7 +358,10 @@ try:
     _genai_errors.APIError.raise_error = _patched_raise_error
     _genai_errors.APIError.raise_error_async = _patched_raise_error_async
 except Exception as e:
-    import logging; logging.warning(f"Deterministic-5xx fast-fail patch not applied: {e}")
+    import logging
+
+    logging.warning(f"Deterministic-5xx fast-fail patch not applied: {e}")
+
 
 # =============================================================================
 # 🔧 MCP Toolset Configuration
@@ -311,15 +370,18 @@ def get_maps_mcp_url():
     """Returns the base Maps MCP URL."""
     return "https://mapstools.googleapis.com/mcp"
 
+
 def get_firestore_mcp_url():
     """Returns the base Firestore MCP URL."""
     return "https://firestore.googleapis.com/mcp"
+
 
 def get_bigquery_mcp_url():
     """Returns the project-scoped BigQuery MCP URL using a query parameter."""
     project_id = get_project_id()
     # Using ?project= query parameter as the header alone was insufficient for public datasets
     return f"https://bigquery.googleapis.com/mcp?project={project_id}"
+
 
 # The BigQuery MCP server offers six tools. Three of them are a behavioural
 # hazard, not a token one: a 12-run A/B of the generated agent on 2026-08-23
@@ -340,7 +402,7 @@ def get_bigquery_mcp_url():
 #   execute_sql           writes - INSERT/UPDATE/DELETE/MERGE have no other path.
 #   get_table_info        SQL error recovery; five places in the instruction
 #                         send the model here when a query fails on a column.
-_BIGQUERY_TOOL_FILTER = ['execute_sql', 'execute_sql_readonly', 'get_table_info']
+_BIGQUERY_TOOL_FILTER = ["execute_sql", "execute_sql_readonly", "get_table_info"]
 
 
 def get_bigquery_mcp_toolset():
@@ -348,16 +410,24 @@ def get_bigquery_mcp_toolset():
     project_id = get_project_id()
     url = get_bigquery_mcp_url()
     if project_id == "UNKNOWN":
-        print("  [CRITICAL] GOOGLE_CLOUD_PROJECT is missing! MCP calls will likely fail.")
+        print(
+            "  [CRITICAL] GOOGLE_CLOUD_PROJECT is missing! MCP calls will likely fail."
+        )
 
     # Escape hatch for a demo whose data-asset catalog does not describe
     # everything the agent needs to discover at runtime.
-    _filter = None if os.environ.get("BQ_TOOL_FILTER_OFF", "").lower() in ("1", "true", "yes") else _BIGQUERY_TOOL_FILTER
-    return McpToolset(connection_params=StreamableHTTPConnectionParams(
-        url=url,
-        headers={"x-goog-user-project": project_id},
-        timeout=300
-    ), tool_filter=_filter)
+    _filter = (
+        None
+        if os.environ.get("BQ_TOOL_FILTER_OFF", "").lower() in ("1", "true", "yes")
+        else _BIGQUERY_TOOL_FILTER
+    )
+    return McpToolset(
+        connection_params=StreamableHTTPConnectionParams(
+            url=url, headers={"x-goog-user-project": project_id}, timeout=300
+        ),
+        tool_filter=_filter,
+    )
+
 
 def get_firestore_mcp_toolset():
     """Creates a Firestore MCP toolset (data ops only; DB/index admin excluded
@@ -365,40 +435,45 @@ def get_firestore_mcp_toolset():
     the setup script, never by the runtime agent)."""
     project_id = get_project_id()
     url = get_firestore_mcp_url()
-    return McpToolset(connection_params=StreamableHTTPConnectionParams(
-        url=url,
-        headers={"x-goog-user-project": project_id},
-        timeout=300
-    ), tool_filter=[
-        'get_document', 'add_document', 'update_document', 'delete_document',
-        'list_documents',
-        # list_collections is deliberately withheld. It returns project-wide
-        # metadata that bloats the context and reliably triggers
-        # MALFORMED_FUNCTION_CALL, and there is exactly one collection in this
-        # demo, whose name is already in the instruction. The prompt has told the
-        # model not to call it since v10.x and the model called it anyway on
-        # 2026-08-23; removing it from the toolset is the only thing that works.
-    ])
+    return McpToolset(
+        connection_params=StreamableHTTPConnectionParams(
+            url=url, headers={"x-goog-user-project": project_id}, timeout=300
+        ),
+        tool_filter=[
+            "get_document",
+            "add_document",
+            "update_document",
+            "delete_document",
+            "list_documents",
+            # list_collections is deliberately withheld. It returns project-wide
+            # metadata that bloats the context and reliably triggers
+            # MALFORMED_FUNCTION_CALL, and there is exactly one collection in this
+            # demo, whose name is already in the instruction. The prompt has told the
+            # model not to call it since v10.x and the model called it anyway on
+            # 2026-08-23; removing it from the toolset is the only thing that works.
+        ],
+    )
+
 
 def get_maps_mcp_toolset():
     """Creates a Google Maps MCP toolset."""
     dotenv.load_dotenv()
-    maps_api_key = os.getenv('MAPS_API_KEY')
+    maps_api_key = os.getenv("MAPS_API_KEY")
     if not maps_api_key:
         return None
     project_id = get_project_id()
     url = get_maps_mcp_url()
-    return McpToolset(connection_params=StreamableHTTPConnectionParams(
-        url=url,
-        headers={
-            "x-goog-api-key": maps_api_key
-        },
-        timeout=300
-    ))
+    return McpToolset(
+        connection_params=StreamableHTTPConnectionParams(
+            url=url, headers={"x-goog-api-key": maps_api_key}, timeout=300
+        )
+    )
+
 
 def get_knowledge_catalog_mcp_url():
     """Returns the Knowledge Catalog (Dataplex) remote MCP URL."""
     return "https://dataplex.googleapis.com/mcp"
+
 
 def get_knowledge_catalog_mcp_toolset():
     """Creates a Knowledge Catalog (Dataplex Universal Catalog) MCP toolset.
@@ -411,29 +486,46 @@ def get_knowledge_catalog_mcp_toolset():
     Firestore toolset policy."""
     project_id = get_project_id()
     url = get_knowledge_catalog_mcp_url()
-    return McpToolset(connection_params=StreamableHTTPConnectionParams(
-        url=url,
-        headers={"x-goog-user-project": project_id},
-        timeout=300
-    ), tool_filter=[
-        'search_entries', 'lookup_entry', 'lookup_context',
-        'list_data_products', 'list_data_assets',
-        'get_data_product', 'get_data_asset',
-    ])
+    return McpToolset(
+        connection_params=StreamableHTTPConnectionParams(
+            url=url, headers={"x-goog-user-project": project_id}, timeout=300
+        ),
+        tool_filter=[
+            "search_entries",
+            "lookup_entry",
+            "lookup_context",
+            "list_data_products",
+            "list_data_assets",
+            "get_data_product",
+            "get_data_asset",
+        ],
+    )
+
 
 # Initialize Firestore client for background task management
 # Stored on builtins so tools.py functions can access it without circular imports
 # NOTE: This MUST be outside the enableWorkspaceMcp conditional block
 # so background task tools work regardless of Workspace MCP configuration.
 import builtins
-if not hasattr(builtins, '_firestore_client'):
+
+if not hasattr(builtins, "_firestore_client"):
     try:
         from google.cloud import firestore as _firestore_mod
+
         builtins._firestore_client = _firestore_mod.Client()
-        print("[tools.py] Firestore client initialized successfully for background tasks", flush=True)
+        print(
+            "[tools.py] Firestore client initialized successfully for background tasks",
+            flush=True,
+        )
     except Exception as _fs_init_err:
         builtins._firestore_client = None
-        print("[tools.py] FAILED to initialize Firestore client: " + type(_fs_init_err).__name__ + ": " + str(_fs_init_err), flush=True)
+        print(
+            "[tools.py] FAILED to initialize Firestore client: "
+            + type(_fs_init_err).__name__
+            + ": "
+            + str(_fs_init_err),
+            flush=True,
+        )
 
 
 # --- Per-demo MCP server configuration (mcp_config.json) ---
@@ -442,6 +534,7 @@ if not hasattr(builtins, '_firestore_client'):
 # module stays fully static.
 def _load_mcp_config():
     import json as _json
+
     _p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mcp_config.json")
     try:
         with open(_p, encoding="utf-8") as _f:
@@ -449,13 +542,17 @@ def _load_mcp_config():
     except (OSError, ValueError):
         return []
 
+
 def get_mcp_config():
     """Returns the per-demo imported MCP server list (empty when none)."""
     return _load_mcp_config()
 
-# --- Workspace auth plumbing (user OAuth; MCP mode or auth-only mode) ---
-if os.environ.get("ENABLE_WORKSPACE_MCP") == "1" or os.environ.get("ENABLE_WORKSPACE_AUTH") == "1":
 
+# --- Workspace auth plumbing (user OAuth; MCP mode or auth-only mode) ---
+if (
+    os.environ.get("ENABLE_WORKSPACE_MCP") == "1"
+    or os.environ.get("ENABLE_WORKSPACE_AUTH") == "1"
+):
     # =============================================================================
     # Workspace USER-OAUTH plumbing (auth-only OR full Workspace MCP).
     # Present whenever the GE authorization exists - independent of the
@@ -466,7 +563,7 @@ if os.environ.get("ENABLE_WORKSPACE_MCP") == "1" or os.environ.get("ENABLE_WORKS
     # Uses builtins to share state across module boundaries (tools.py <-> fast_api_app.py).
     # Updated by TokenExtractionMiddleware (primary) and _handle_request (fallback)
     # with the OAuth token from each A2A request.
-    if not hasattr(builtins, '_workspace_oauth_token'):
+    if not hasattr(builtins, "_workspace_oauth_token"):
         builtins._workspace_oauth_token = ""
     # v11.6: per-session token registry, refreshed on EVERY user request by
     # _process_request_body. Needed because session.state[auth_id] only ever
@@ -475,7 +572,7 @@ if os.environ.get("ENABLE_WORKSPACE_MCP") == "1" or os.environ.get("ENABLE_WORKS
     # the session started the state token is expired even while GE keeps
     # sending fresh ones (confirmed live 2026-07-16: Drive save failed with an
     # expired token while the current token sat unused in builtins).
-    if not hasattr(builtins, '_ws_session_tokens'):
+    if not hasattr(builtins, "_ws_session_tokens"):
         builtins._ws_session_tokens = {}
 
     def _workspace_header_provider(context) -> dict:
@@ -495,100 +592,143 @@ if os.environ.get("ENABLE_WORKSPACE_MCP") == "1" or os.environ.get("ENABLE_WORKS
         rotation - but it is always CURRENT, which is what Workspace calls need.
         """
         import logging as _log
-        _logger = _log.getLogger('workspace_mcp')
+
+        _logger = _log.getLogger("workspace_mcp")
         token = None
 
         auth_id = os.environ.get("GEMINI_AUTHORIZATION_ID", "")
-        _logger.warning(f"header_provider: CALLED. auth_id='{auth_id}', context_type={type(context).__name__}")
+        _logger.warning(
+            f"header_provider: CALLED. auth_id='{auth_id}', context_type={type(context).__name__}"
+        )
 
         # Strategy 0 (v11.6): per-session registry - correct per-user AND fresh.
         # Session id discovery is best-effort across ADK context flavors.
         if not token:
             try:
                 _sid = None
-                _sess = getattr(context, 'session', None)
+                _sess = getattr(context, "session", None)
                 if _sess is not None:
-                    _sid = getattr(_sess, 'id', None)
+                    _sid = getattr(_sess, "id", None)
                 if not _sid:
-                    _ictx = getattr(context, '_invocation_context', None)
+                    _ictx = getattr(context, "_invocation_context", None)
                     if _ictx is not None:
-                        _isess = getattr(_ictx, 'session', None)
+                        _isess = getattr(_ictx, "session", None)
                         if _isess is not None:
-                            _sid = getattr(_isess, 'id', None)
+                            _sid = getattr(_isess, "id", None)
                 if _sid:
-                    t = getattr(builtins, '_ws_session_tokens', {}).get(_sid)
+                    t = getattr(builtins, "_ws_session_tokens", {}).get(_sid)
                     if t:
                         token = t
-                        _logger.warning(f"header_provider: OK Strategy0 - per-session registry (session={_sid}, fp={_tok_fp(token)}, len={len(token)})")
+                        _logger.warning(
+                            f"header_provider: OK Strategy0 - per-session registry (session={_sid}, fp={_tok_fp(token)}, len={len(token)})"
+                        )
             except Exception as ex:
-                _logger.warning(f"header_provider: Strategy0 ERROR - registry lookup failed: {type(ex).__name__}: {ex}")
+                _logger.warning(
+                    f"header_provider: Strategy0 ERROR - registry lookup failed: {type(ex).__name__}: {ex}"
+                )
 
         # Strategy 1 (v11.6, was Strategy 3): process-global holder, refreshed on
         # every request by TokenExtractionMiddleware / _process_request_body.
         if not token:
-            t = getattr(builtins, '_workspace_oauth_token', '')
+            t = getattr(builtins, "_workspace_oauth_token", "")
             if t:
                 token = t
-                _logger.warning(f"header_provider: OK Strategy1 - token from builtins (fp={_tok_fp(token)}, len={len(token)})")
+                _logger.warning(
+                    f"header_provider: OK Strategy1 - token from builtins (fp={_tok_fp(token)}, len={len(token)})"
+                )
 
         # Strategy 2 (was 1): context.state - CREATE-time snapshot, may be stale.
         if not token and context and auth_id:
             try:
-                state = getattr(context, 'state', None)
+                state = getattr(context, "state", None)
                 if state is not None:
                     # Try dict-like access directly (works with proxy objects too)
-                    t = state.get(auth_id) if hasattr(state, 'get') else None
+                    t = state.get(auth_id) if hasattr(state, "get") else None
                     if not t:
                         t = state[auth_id] if auth_id in state else None
                     if t:
                         token = t
-                        _logger.warning(f"header_provider: OK Strategy2 - token from context.state (fp={_tok_fp(token)}, len={len(token)}) - CREATE-time snapshot, may be stale")
+                        _logger.warning(
+                            f"header_provider: OK Strategy2 - token from context.state (fp={_tok_fp(token)}, len={len(token)}) - CREATE-time snapshot, may be stale"
+                        )
                     else:
-                        _logger.warning(f"header_provider: Strategy2 MISS - context.state exists (type={type(state).__name__}) but auth_id '{auth_id}' not found. keys={list(state.keys()) if hasattr(state, 'keys') else 'N/A'}")
+                        _logger.warning(
+                            f"header_provider: Strategy2 MISS - context.state exists (type={type(state).__name__}) but auth_id '{auth_id}' not found. keys={list(state.keys()) if hasattr(state, 'keys') else 'N/A'}"
+                        )
             except Exception as ex:
-                _logger.warning(f"header_provider: Strategy2 ERROR - context.state access failed: {type(ex).__name__}: {ex}")
+                _logger.warning(
+                    f"header_provider: Strategy2 ERROR - context.state access failed: {type(ex).__name__}: {ex}"
+                )
 
         # Strategy 3 (was 2): context.session.state - CREATE-time snapshot too.
         if not token and context and auth_id:
             try:
-                session = getattr(context, 'session', None)
+                session = getattr(context, "session", None)
                 if session:
-                    session_state = getattr(session, 'state', None)
+                    session_state = getattr(session, "state", None)
                     if session_state is not None:
-                        t = session_state.get(auth_id) if hasattr(session_state, 'get') else None
+                        t = (
+                            session_state.get(auth_id)
+                            if hasattr(session_state, "get")
+                            else None
+                        )
                         if not t:
-                            t = session_state[auth_id] if auth_id in session_state else None
+                            t = (
+                                session_state[auth_id]
+                                if auth_id in session_state
+                                else None
+                            )
                         if t:
                             token = t
-                            _logger.warning(f"header_provider: OK Strategy3 - token from context.session.state (fp={_tok_fp(token)}, len={len(token)}) - CREATE-time snapshot, may be stale")
+                            _logger.warning(
+                                f"header_provider: OK Strategy3 - token from context.session.state (fp={_tok_fp(token)}, len={len(token)}) - CREATE-time snapshot, may be stale"
+                            )
             except Exception as ex:
-                _logger.warning(f"header_provider: Strategy3 ERROR - context.session.state access failed: {type(ex).__name__}: {ex}")
+                _logger.warning(
+                    f"header_provider: Strategy3 ERROR - context.session.state access failed: {type(ex).__name__}: {ex}"
+                )
 
         if not token:
-            _logger.warning("header_provider: ❌ NO TOKEN AVAILABLE - Workspace calls will fail with permission denied")
+            _logger.warning(
+                "header_provider: ❌ NO TOKEN AVAILABLE - Workspace calls will fail with permission denied"
+            )
 
         # Token scope verification for debugging - check on first 3 calls per instance
-        call_count = getattr(_workspace_header_provider, '_call_count', 0) + 1
+        call_count = getattr(_workspace_header_provider, "_call_count", 0) + 1
         _workspace_header_provider._call_count = call_count
         if token and call_count <= 3:
             try:
                 import httpx
-                resp = httpx.get(f"https://oauth2.googleapis.com/tokeninfo?access_token={token}", timeout=5)
+
+                resp = httpx.get(
+                    f"https://oauth2.googleapis.com/tokeninfo?access_token={token}",
+                    timeout=5,
+                )
                 if resp.status_code == 200:
                     info = resp.json()
-                    _logger.warning(f"header_provider: 🔍 TOKEN SCOPES: {info.get('scope', 'N/A')}")
-                    _logger.warning(f"header_provider: 🔍 TOKEN EMAIL: {info.get('email', 'N/A')}, EXPIRES_IN: {info.get('expires_in', 'N/A')}")
+                    _logger.warning(
+                        f"header_provider: 🔍 TOKEN SCOPES: {info.get('scope', 'N/A')}"
+                    )
+                    _logger.warning(
+                        f"header_provider: 🔍 TOKEN EMAIL: {info.get('email', 'N/A')}, EXPIRES_IN: {info.get('expires_in', 'N/A')}"
+                    )
                 else:
-                    _logger.warning(f"header_provider: 🔍 TOKEN INFO FAILED: status={resp.status_code}, body={resp.text[:200]}")
+                    _logger.warning(
+                        f"header_provider: 🔍 TOKEN INFO FAILED: status={resp.status_code}, body={resp.text[:200]}"
+                    )
             except Exception as ex:
-                _logger.warning(f"header_provider: 🔍 TOKEN INFO ERROR: {type(ex).__name__}: {ex}")
+                _logger.warning(
+                    f"header_provider: 🔍 TOKEN INFO ERROR: {type(ex).__name__}: {ex}"
+                )
 
         if token:
             return {"Authorization": f"Bearer {token}"}
         return {}
 else:
+
     def _workspace_header_provider(context):
         return {}
+
 
 # --- Workspace MCP toolsets (enabled per demo via ENABLE_WORKSPACE_MCP) ---
 if os.environ.get("ENABLE_WORKSPACE_MCP") == "1":
@@ -602,7 +742,7 @@ if os.environ.get("ENABLE_WORKSPACE_MCP") == "1":
     # Uses builtins to share state across module boundaries (tools.py <-> fast_api_app.py).
     # Updated by TokenExtractionMiddleware (primary) and _handle_request (fallback)
     # with the OAuth token from each A2A request.
-    if not hasattr(builtins, '_workspace_oauth_token'):
+    if not hasattr(builtins, "_workspace_oauth_token"):
         builtins._workspace_oauth_token = ""
     # v11.6: per-session token registry, refreshed on EVERY user request by
     # _process_request_body. Needed because session.state[auth_id] only ever
@@ -611,7 +751,7 @@ if os.environ.get("ENABLE_WORKSPACE_MCP") == "1":
     # the session started the state token is expired even while GE keeps
     # sending fresh ones (confirmed live 2026-07-16: Drive save failed with an
     # expired token while the current token sat unused in builtins).
-    if not hasattr(builtins, '_ws_session_tokens'):
+    if not hasattr(builtins, "_ws_session_tokens"):
         builtins._ws_session_tokens = {}
 
     def _workspace_header_provider(context) -> dict:
@@ -631,98 +771,138 @@ if os.environ.get("ENABLE_WORKSPACE_MCP") == "1":
         rotation - but it is always CURRENT, which is what Workspace calls need.
         """
         import logging as _log
-        _logger = _log.getLogger('workspace_mcp')
+
+        _logger = _log.getLogger("workspace_mcp")
         token = None
 
         auth_id = os.environ.get("GEMINI_AUTHORIZATION_ID", "")
-        _logger.warning(f"header_provider: CALLED. auth_id='{auth_id}', context_type={type(context).__name__}")
+        _logger.warning(
+            f"header_provider: CALLED. auth_id='{auth_id}', context_type={type(context).__name__}"
+        )
 
         # Strategy 0 (v11.6): per-session registry - correct per-user AND fresh.
         # Session id discovery is best-effort across ADK context flavors.
         if not token:
             try:
                 _sid = None
-                _sess = getattr(context, 'session', None)
+                _sess = getattr(context, "session", None)
                 if _sess is not None:
-                    _sid = getattr(_sess, 'id', None)
+                    _sid = getattr(_sess, "id", None)
                 if not _sid:
-                    _ictx = getattr(context, '_invocation_context', None)
+                    _ictx = getattr(context, "_invocation_context", None)
                     if _ictx is not None:
-                        _isess = getattr(_ictx, 'session', None)
+                        _isess = getattr(_ictx, "session", None)
                         if _isess is not None:
-                            _sid = getattr(_isess, 'id', None)
+                            _sid = getattr(_isess, "id", None)
                 if _sid:
-                    t = getattr(builtins, '_ws_session_tokens', {}).get(_sid)
+                    t = getattr(builtins, "_ws_session_tokens", {}).get(_sid)
                     if t:
                         token = t
-                        _logger.warning(f"header_provider: OK Strategy0 - per-session registry (session={_sid}, fp={_tok_fp(token)}, len={len(token)})")
+                        _logger.warning(
+                            f"header_provider: OK Strategy0 - per-session registry (session={_sid}, fp={_tok_fp(token)}, len={len(token)})"
+                        )
             except Exception as ex:
-                _logger.warning(f"header_provider: Strategy0 ERROR - registry lookup failed: {type(ex).__name__}: {ex}")
+                _logger.warning(
+                    f"header_provider: Strategy0 ERROR - registry lookup failed: {type(ex).__name__}: {ex}"
+                )
 
         # Strategy 1 (v11.6, was Strategy 3): process-global holder, refreshed on
         # every request by TokenExtractionMiddleware / _process_request_body.
         if not token:
-            t = getattr(builtins, '_workspace_oauth_token', '')
+            t = getattr(builtins, "_workspace_oauth_token", "")
             if t:
                 token = t
-                _logger.warning(f"header_provider: OK Strategy1 - token from builtins (fp={_tok_fp(token)}, len={len(token)})")
+                _logger.warning(
+                    f"header_provider: OK Strategy1 - token from builtins (fp={_tok_fp(token)}, len={len(token)})"
+                )
 
         # Strategy 2 (was 1): context.state - CREATE-time snapshot, may be stale.
         if not token and context and auth_id:
             try:
-                state = getattr(context, 'state', None)
+                state = getattr(context, "state", None)
                 if state is not None:
                     # Try dict-like access directly (works with proxy objects too)
-                    t = state.get(auth_id) if hasattr(state, 'get') else None
+                    t = state.get(auth_id) if hasattr(state, "get") else None
                     if not t:
                         t = state[auth_id] if auth_id in state else None
                     if t:
                         token = t
-                        _logger.warning(f"header_provider: OK Strategy2 - token from context.state (fp={_tok_fp(token)}, len={len(token)}) - CREATE-time snapshot, may be stale")
+                        _logger.warning(
+                            f"header_provider: OK Strategy2 - token from context.state (fp={_tok_fp(token)}, len={len(token)}) - CREATE-time snapshot, may be stale"
+                        )
                     else:
-                        _logger.warning(f"header_provider: Strategy2 MISS - context.state exists (type={type(state).__name__}) but auth_id '{auth_id}' not found. keys={list(state.keys()) if hasattr(state, 'keys') else 'N/A'}")
+                        _logger.warning(
+                            f"header_provider: Strategy2 MISS - context.state exists (type={type(state).__name__}) but auth_id '{auth_id}' not found. keys={list(state.keys()) if hasattr(state, 'keys') else 'N/A'}"
+                        )
             except Exception as ex:
-                _logger.warning(f"header_provider: Strategy2 ERROR - context.state access failed: {type(ex).__name__}: {ex}")
+                _logger.warning(
+                    f"header_provider: Strategy2 ERROR - context.state access failed: {type(ex).__name__}: {ex}"
+                )
 
         # Strategy 3 (was 2): context.session.state - CREATE-time snapshot too.
         if not token and context and auth_id:
             try:
-                session = getattr(context, 'session', None)
+                session = getattr(context, "session", None)
                 if session:
-                    session_state = getattr(session, 'state', None)
+                    session_state = getattr(session, "state", None)
                     if session_state is not None:
-                        t = session_state.get(auth_id) if hasattr(session_state, 'get') else None
+                        t = (
+                            session_state.get(auth_id)
+                            if hasattr(session_state, "get")
+                            else None
+                        )
                         if not t:
-                            t = session_state[auth_id] if auth_id in session_state else None
+                            t = (
+                                session_state[auth_id]
+                                if auth_id in session_state
+                                else None
+                            )
                         if t:
                             token = t
-                            _logger.warning(f"header_provider: OK Strategy3 - token from context.session.state (fp={_tok_fp(token)}, len={len(token)}) - CREATE-time snapshot, may be stale")
+                            _logger.warning(
+                                f"header_provider: OK Strategy3 - token from context.session.state (fp={_tok_fp(token)}, len={len(token)}) - CREATE-time snapshot, may be stale"
+                            )
             except Exception as ex:
-                _logger.warning(f"header_provider: Strategy3 ERROR - context.session.state access failed: {type(ex).__name__}: {ex}")
+                _logger.warning(
+                    f"header_provider: Strategy3 ERROR - context.session.state access failed: {type(ex).__name__}: {ex}"
+                )
 
         if not token:
-            _logger.warning("header_provider: ❌ NO TOKEN AVAILABLE - Workspace calls will fail with permission denied")
+            _logger.warning(
+                "header_provider: ❌ NO TOKEN AVAILABLE - Workspace calls will fail with permission denied"
+            )
 
         # Token scope verification for debugging - check on first 3 calls per instance
-        call_count = getattr(_workspace_header_provider, '_call_count', 0) + 1
+        call_count = getattr(_workspace_header_provider, "_call_count", 0) + 1
         _workspace_header_provider._call_count = call_count
         if token and call_count <= 3:
             try:
                 import httpx
-                resp = httpx.get(f"https://oauth2.googleapis.com/tokeninfo?access_token={token}", timeout=5)
+
+                resp = httpx.get(
+                    f"https://oauth2.googleapis.com/tokeninfo?access_token={token}",
+                    timeout=5,
+                )
                 if resp.status_code == 200:
                     info = resp.json()
-                    _logger.warning(f"header_provider: 🔍 TOKEN SCOPES: {info.get('scope', 'N/A')}")
-                    _logger.warning(f"header_provider: 🔍 TOKEN EMAIL: {info.get('email', 'N/A')}, EXPIRES_IN: {info.get('expires_in', 'N/A')}")
+                    _logger.warning(
+                        f"header_provider: 🔍 TOKEN SCOPES: {info.get('scope', 'N/A')}"
+                    )
+                    _logger.warning(
+                        f"header_provider: 🔍 TOKEN EMAIL: {info.get('email', 'N/A')}, EXPIRES_IN: {info.get('expires_in', 'N/A')}"
+                    )
                 else:
-                    _logger.warning(f"header_provider: 🔍 TOKEN INFO FAILED: status={resp.status_code}, body={resp.text[:200]}")
+                    _logger.warning(
+                        f"header_provider: 🔍 TOKEN INFO FAILED: status={resp.status_code}, body={resp.text[:200]}"
+                    )
             except Exception as ex:
-                _logger.warning(f"header_provider: 🔍 TOKEN INFO ERROR: {type(ex).__name__}: {ex}")
+                _logger.warning(
+                    f"header_provider: 🔍 TOKEN INFO ERROR: {type(ex).__name__}: {ex}"
+                )
 
         if token:
             return {"Authorization": f"Bearer {token}"}
         return {}
-
 
     import re
     import httpx
@@ -732,75 +912,89 @@ if os.environ.get("ENABLE_WORKSPACE_MCP") == "1":
     try:
         from mcp.client.auth import OAuthClientProvider
         from mcp.shared.auth import OAuthClientMetadata, OAuthToken
+
         _MCP_OAUTH_AVAILABLE = True
     except ImportError:
         _MCP_OAUTH_AVAILABLE = False
         import logging as _log
-        _log.getLogger('workspace_mcp').warning("MCP OAuth imports not available - falling back to header-only auth")
+
+        _log.getLogger("workspace_mcp").warning(
+            "MCP OAuth imports not available - falling back to header-only auth"
+        )
 
     class WorkspaceTokenStorage:
         """Bridges Gemini Enterprise OAuth tokens into MCP OAuth flow.
-    
+
         When OAuthClientProvider receives a 401 from the MCP server, it uses this
         storage to provide the pre-existing access token. If the token is accepted
         (no 401), the MCP OAuth handshake is skipped entirely.
         """
+
         def __init__(self, access_token):
             if _MCP_OAUTH_AVAILABLE and access_token:
                 self._token = OAuthToken(access_token=access_token, token_type="Bearer")
             else:
                 self._token = None
             self._client_info = None
-    
+
         async def get_tokens(self):
             return self._token
-    
+
         async def set_tokens(self, tokens):
             self._token = tokens
-    
+
         async def get_client_info(self):
             return self._client_info
-    
+
         async def set_client_info(self, client_info):
             self._client_info = client_info
 
     def _create_workspace_httpx_client_factory(mcp_server_url, scopes):
         """Returns the httpx_client_factory that injects OAuthClientProvider.
-    
+
         On Cloud Run:
         - Creates OAuthClientProvider with the Google OAuth token from header_provider
         - OAuthClientProvider first tries to use the token as-is (Bearer header)
         - If MCP server returns 401, OAuthClientProvider handles the full OAuth handshake
-    
+
         On local dev:
         - Falls back to default httpx client factory
         """
         import logging as _log
-        _logger = _log.getLogger('workspace_mcp')
-    
+
+        _logger = _log.getLogger("workspace_mcp")
+
         def factory(headers=None, timeout=None, auth=None):
             from mcp.shared._httpx_utils import create_mcp_http_client
-        
+
             # Only inject OAuthClientProvider on Cloud Run and when MCP OAuth is available
             if not os.environ.get("K_SERVICE") or not _MCP_OAUTH_AVAILABLE:
-                return create_mcp_http_client(headers=headers, timeout=timeout, auth=auth)
-        
+                return create_mcp_http_client(
+                    headers=headers, timeout=timeout, auth=auth
+                )
+
             # Extract token from headers injected by header_provider
             token = None
             if headers and "Authorization" in headers:
                 auth_header = headers.get("Authorization", "")
                 if auth_header.startswith("Bearer "):
                     token = auth_header[7:]
-                    _logger.warning(f"httpx_factory: Got token from headers (fp={_tok_fp(token)}, len={len(token)})")
-        
+                    _logger.warning(
+                        f"httpx_factory: Got token from headers (fp={_tok_fp(token)}, len={len(token)})"
+                    )
+
             if not token:
-                _logger.warning("httpx_factory: No token in headers, using default client")
-                return create_mcp_http_client(headers=headers, timeout=timeout, auth=auth)
-        
+                _logger.warning(
+                    "httpx_factory: No token in headers, using default client"
+                )
+                return create_mcp_http_client(
+                    headers=headers, timeout=timeout, auth=auth
+                )
+
             try:
                 # Create OAuthClientProvider with pre-existing token
                 storage = WorkspaceTokenStorage(token)
-            
+
                 oauth_provider = OAuthClientProvider(
                     server_url=mcp_server_url,
                     client_metadata=OAuthClientMetadata(
@@ -811,24 +1005,32 @@ if os.environ.get("ENABLE_WORKSPACE_MCP") == "1":
                         scope=" ".join(scopes),
                     ),
                     storage=storage,
-                    redirect_handler=None,   # headless: full flow not possible
-                    callback_handler=None,   # headless: full flow not possible
+                    redirect_handler=None,  # headless: full flow not possible
+                    callback_handler=None,  # headless: full flow not possible
                 )
-            
-                _logger.warning(f"httpx_factory: Created OAuthClientProvider for {mcp_server_url}")
-            
+
+                _logger.warning(
+                    f"httpx_factory: Created OAuthClientProvider for {mcp_server_url}"
+                )
+
                 # Remove Authorization from headers since OAuthClientProvider will handle it
-                clean_headers = {k: v for k, v in (headers or {}).items() if k != "Authorization"}
-            
+                clean_headers = {
+                    k: v for k, v in (headers or {}).items() if k != "Authorization"
+                }
+
                 return create_mcp_http_client(
                     headers=clean_headers if clean_headers else None,
                     timeout=timeout,
-                    auth=oauth_provider
+                    auth=oauth_provider,
                 )
             except Exception as ex:
-                _logger.warning(f"httpx_factory: OAuthClientProvider creation failed ({type(ex).__name__}: {ex}), falling back to default client with Bearer header")
-                return create_mcp_http_client(headers=headers, timeout=timeout, auth=auth)
-    
+                _logger.warning(
+                    f"httpx_factory: OAuthClientProvider creation failed ({type(ex).__name__}: {ex}), falling back to default client with Bearer header"
+                )
+                return create_mcp_http_client(
+                    headers=headers, timeout=timeout, auth=auth
+                )
+
         return factory
 
     # Workspace MCP scope definitions (shared between factory and auth_kwargs)
@@ -861,15 +1063,17 @@ if os.environ.get("ENABLE_WORKSPACE_MCP") == "1":
         "https://www.googleapis.com/auth/chat.messages.create",
         "https://www.googleapis.com/auth/chat.users.readstate.readonly",
     ]
-    _ALL_WORKSPACE_SCOPES = _GMAIL_SCOPES + _DRIVE_SCOPES + _CALENDAR_SCOPES + _PEOPLE_SCOPES + _CHAT_SCOPES
+    _ALL_WORKSPACE_SCOPES = (
+        _GMAIL_SCOPES + _DRIVE_SCOPES + _CALENDAR_SCOPES + _PEOPLE_SCOPES + _CHAT_SCOPES
+    )
 
     def _get_workspace_auth_kwargs() -> dict:
         """Returns auth_scheme/auth_credential kwargs for MCP OAuth authentication.
-    
+
         On Cloud Run (K_SERVICE set), we MUST NOT pass auth_scheme/auth_credential
         because the A2A executor does not handle adk_request_credential events.
         Authentication is handled by httpx_client_factory + OAuthClientProvider.
-    
+
         For local development (ADK Web UI), auth_scheme/auth_credential enables
         the interactive OAuth consent flow.
         """
@@ -881,7 +1085,7 @@ if os.environ.get("ENABLE_WORKSPACE_MCP") == "1":
                     authorizationCode=OAuthFlowAuthorizationCode(
                         authorizationUrl="https://accounts.google.com/o/oauth2/auth?access_type=offline&prompt=consent",
                         tokenUrl="https://oauth2.googleapis.com/token",
-                        scopes={s: s.split('/')[-1] for s in _ALL_WORKSPACE_SCOPES},
+                        scopes={s: s.split("/")[-1] for s in _ALL_WORKSPACE_SCOPES},
                     )
                 )
             ),
@@ -901,11 +1105,26 @@ if os.environ.get("ENABLE_WORKSPACE_MCP") == "1":
             connection_params=StreamableHTTPConnectionParams(
                 url=url,
                 timeout=300,
-                httpx_client_factory=_create_workspace_httpx_client_factory(url, _GMAIL_SCOPES),
+                httpx_client_factory=_create_workspace_httpx_client_factory(
+                    url, _GMAIL_SCOPES
+                ),
             ),
             header_provider=_workspace_header_provider,
-            tool_filter=['create_draft', 'create_label', 'update_label', 'delete_label', 'get_thread', 'label_message', 'label_thread', 'list_drafts', 'list_labels', 'search_threads', 'unlabel_message', 'unlabel_thread'],
-            **_get_workspace_auth_kwargs()
+            tool_filter=[
+                "create_draft",
+                "create_label",
+                "update_label",
+                "delete_label",
+                "get_thread",
+                "label_message",
+                "label_thread",
+                "list_drafts",
+                "list_labels",
+                "search_threads",
+                "unlabel_message",
+                "unlabel_thread",
+            ],
+            **_get_workspace_auth_kwargs(),
         )
 
     def get_drive_mcp_toolset():
@@ -915,11 +1134,22 @@ if os.environ.get("ENABLE_WORKSPACE_MCP") == "1":
             connection_params=StreamableHTTPConnectionParams(
                 url=url,
                 timeout=300,
-                httpx_client_factory=_create_workspace_httpx_client_factory(url, _DRIVE_SCOPES),
+                httpx_client_factory=_create_workspace_httpx_client_factory(
+                    url, _DRIVE_SCOPES
+                ),
             ),
             header_provider=_workspace_header_provider,
-            tool_filter=['create_file', 'copy_file', 'download_file_content', 'get_file_metadata', 'get_file_permissions', 'list_recent_files', 'read_file_content', 'search_files'],
-            **_get_workspace_auth_kwargs()
+            tool_filter=[
+                "create_file",
+                "copy_file",
+                "download_file_content",
+                "get_file_metadata",
+                "get_file_permissions",
+                "list_recent_files",
+                "read_file_content",
+                "search_files",
+            ],
+            **_get_workspace_auth_kwargs(),
         )
 
     def get_calendar_mcp_toolset():
@@ -929,11 +1159,22 @@ if os.environ.get("ENABLE_WORKSPACE_MCP") == "1":
             connection_params=StreamableHTTPConnectionParams(
                 url=url,
                 timeout=300,
-                httpx_client_factory=_create_workspace_httpx_client_factory(url, _CALENDAR_SCOPES),
+                httpx_client_factory=_create_workspace_httpx_client_factory(
+                    url, _CALENDAR_SCOPES
+                ),
             ),
             header_provider=_workspace_header_provider,
-            tool_filter=['create_event', 'delete_event', 'get_event', 'list_calendars', 'list_events', 'respond_to_event', 'suggest_time', 'update_event'],
-            **_get_workspace_auth_kwargs()
+            tool_filter=[
+                "create_event",
+                "delete_event",
+                "get_event",
+                "list_calendars",
+                "list_events",
+                "respond_to_event",
+                "suggest_time",
+                "update_event",
+            ],
+            **_get_workspace_auth_kwargs(),
         )
 
     def get_chat_mcp_toolset():
@@ -950,11 +1191,13 @@ if os.environ.get("ENABLE_WORKSPACE_MCP") == "1":
             connection_params=StreamableHTTPConnectionParams(
                 url=url,
                 timeout=300,
-                httpx_client_factory=_create_workspace_httpx_client_factory(url, _CHAT_SCOPES),
+                httpx_client_factory=_create_workspace_httpx_client_factory(
+                    url, _CHAT_SCOPES
+                ),
             ),
             header_provider=_workspace_header_provider,
-            tool_filter=['list_messages', 'search_conversations', 'send_message'],
-            **_get_workspace_auth_kwargs()
+            tool_filter=["list_messages", "search_conversations", "send_message"],
+            **_get_workspace_auth_kwargs(),
         )
 
     def get_people_mcp_toolset():
@@ -964,44 +1207,61 @@ if os.environ.get("ENABLE_WORKSPACE_MCP") == "1":
             connection_params=StreamableHTTPConnectionParams(
                 url=url,
                 timeout=300,
-                httpx_client_factory=_create_workspace_httpx_client_factory(url, _PEOPLE_SCOPES),
+                httpx_client_factory=_create_workspace_httpx_client_factory(
+                    url, _PEOPLE_SCOPES
+                ),
             ),
             header_provider=_workspace_header_provider,
-            tool_filter=['search_directory_people', 'search_contacts', 'get_user_profile'],
-            **_get_workspace_auth_kwargs()
+            tool_filter=[
+                "search_directory_people",
+                "search_contacts",
+                "get_user_profile",
+            ],
+            **_get_workspace_auth_kwargs(),
         )
 else:
-    def get_gmail_mcp_toolset(): return None
-    def get_drive_mcp_toolset(): return None
-    def get_calendar_mcp_toolset(): return None
-    def get_chat_mcp_toolset(): return None
-    def get_people_mcp_toolset(): return None
+
+    def get_gmail_mcp_toolset():
+        return None
+
+    def get_drive_mcp_toolset():
+        return None
+
+    def get_calendar_mcp_toolset():
+        return None
+
+    def get_chat_mcp_toolset():
+        return None
+
+    def get_people_mcp_toolset():
+        return None
 
 
 async def generate_image(prompt: str, tool_context: ToolContext) -> dict:
     """Generates a professional business image or presentation slide based on the given prompt.
-    
-    This tool creates visual assets like infographics, charts, or slides. It automatically 
+
+    This tool creates visual assets like infographics, charts, or slides. It automatically
     stores the image in the current environment's artifact service to be rendered in the chat.
-    
+
     Args:
         prompt: A highly detailed, descriptive prompt for the image. Include stylistic instructions (e.g., 'photorealistic', 'flat design').
                 CRITICAL: The prompt text MUST be written in the EXACT SAME language that the user is using in the current chat session,
                 whatever that language is. This ensures all text inside the generated image is rendered in the user's language.
-        
+
     Returns:
         A dictionary with status and detail keys.
     """
     filename = f"image_{uuid.uuid4().hex[:8]}.jpeg"
-    
+
     import os
     import logging
+
     location = os.environ.get("GOOGLE_CLOUD_LOCATION", "global")
     project = os.environ.get("GOOGLE_CLOUD_PROJECT")
-    
+
     logging.info(f"generate_image called with prompt: {prompt}")
     logging.info(f"Using location: {location}, project: {project}")
-    
+
     # Construct robust system-level style and language guidelines.
     base_style_rule = (
         "\n\nCRITICAL STYLE RULE: NEVER add headers, watermarks, logos, or invented "
@@ -1009,7 +1269,7 @@ async def generate_image(prompt: str, tool_context: ToolContext) -> dict:
         "to stamp generic corporate boilerplate onto slides; render only the text the "
         "prompt above actually asks for."
     )
-    
+
     # One rule for every language. Naming a language here would tilt every demo
     # that is not in that language, and the model already knows which script the
     # prompt is written in.
@@ -1020,27 +1280,26 @@ async def generate_image(prompt: str, tool_context: ToolContext) -> dict:
         "Do NOT translate anything into English, do NOT transliterate names into Latin characters, "
         "and do NOT mix languages. This is a strict requirement."
     )
-    
+
     final_prompt = prompt + base_style_rule + lang_rule
-    
+
     client = genai_client.Client(
-        vertexai=True, 
-        location=location, 
+        vertexai=True,
+        location=location,
         project=project,
-        http_options={'api_version': 'v1'}
+        http_options={"api_version": "v1"},
     )
     from google.genai import types
-    
+
     try:
         logging.info("Calling Gemini API for image generation...")
         # Generate image via the GenerateContent API
         result = await asyncio.to_thread(
             client.models.generate_content,
-            model='gemini-3.1-flash-image',
+            model="gemini-3.1-flash-image",
             contents=[
                 types.Content(
-                    role="user",
-                    parts=[types.Part.from_text(text=final_prompt)]
+                    role="user", parts=[types.Part.from_text(text=final_prompt)]
                 )
             ],
             config=types.GenerateContentConfig(
@@ -1048,34 +1307,42 @@ async def generate_image(prompt: str, tool_context: ToolContext) -> dict:
                 image_config=types.ImageConfig(
                     aspect_ratio="16:9",
                     output_mime_type="image/jpeg",
-                )
-            )
+                ),
+            ),
         )
         logging.info("Gemini API call returned.")
     except Exception as e:
         logging.error(f"API Error generating image: {e}", exc_info=True)
-        return {'status': 'error', 'detail': f'API Error generating image: {str(e)}'}
-    
+        return {"status": "error", "detail": f"API Error generating image: {str(e)}"}
+
     if not result.candidates or not result.candidates[0].content.parts:
-        logging.warning(f"Failed to generate image for prompt: {prompt}. No candidates or parts.")
-        return {'status': 'error', 'detail': f'Failed to generate image for prompt: {prompt}'}
-        
+        logging.warning(
+            f"Failed to generate image for prompt: {prompt}. No candidates or parts."
+        )
+        return {
+            "status": "error",
+            "detail": f"Failed to generate image for prompt: {prompt}",
+        }
+
     image_bytes = None
     for part in result.candidates[0].content.parts:
         if part.inline_data:
             image_bytes = part.inline_data.data
             break
-            
+
     if not image_bytes:
         logging.warning(f"No image bytes found in the response for prompt: {prompt}")
-        return {'status': 'error', 'detail': f'No image bytes found in the response for prompt: {prompt}'}
-    
+        return {
+            "status": "error",
+            "detail": f"No image bytes found in the response for prompt: {prompt}",
+        }
+
     # Store the image bytes in the session state so the callback can pick it up later
-    tool_context.session.state['pending_generated_image'] = image_bytes
-    
+    tool_context.session.state["pending_generated_image"] = image_bytes
+
     return {
-        'status': 'success',
-        'detail': 'Image generated successfully. It will be attached to your final response automatically.',
+        "status": "success",
+        "detail": "Image generated successfully. It will be attached to your final response automatically.",
     }
 
 
@@ -1095,6 +1362,7 @@ def _get_runtime_sa_email():
         return email
     try:
         import requests
+
         resp = requests.get(
             "http://metadata.google.internal/computeMetadata/v1/"
             "instance/service-accounts/default/email",
@@ -1108,7 +1376,9 @@ def _get_runtime_sa_email():
     return ""
 
 
-def _generate_v4_signed_url(bucket_name, object_name, content_type, expiration_days=7, method="GET"):
+def _generate_v4_signed_url(
+    bucket_name, object_name, content_type, expiration_days=7, method="GET"
+):
     """Mint a V4 signed URL using ADC + IAM signBlob (no key file on Cloud Run).
 
     Passing service_account_email + access_token makes the storage client sign
@@ -1139,7 +1409,9 @@ def _generate_v4_signed_url(bucket_name, object_name, content_type, expiration_d
 
     sa_email = _get_runtime_sa_email()
     if not sa_email:
-        raise RuntimeError("Could not resolve the runtime service account email for signing")
+        raise RuntimeError(
+            "Could not resolve the runtime service account email for signing"
+        )
 
     client = storage.Client(credentials=creds)
     blob = client.bucket(bucket_name).blob(object_name)
@@ -1154,7 +1426,7 @@ def _generate_v4_signed_url(bucket_name, object_name, content_type, expiration_d
         method=method,
         service_account_email=sa_email,
         access_token=creds.token,
-        **_sign_kwargs
+        **_sign_kwargs,
     )
 
 
@@ -1199,20 +1471,26 @@ async def publish_dashboard(html: str, title: str, tool_context: ToolContext) ->
     """
     import uuid as _uuid
     import logging as _logging
+
     bucket = os.environ.get("DASHBOARDS_BUCKET", "").strip()
     if not bucket:
-        return {'status': 'error',
-                'detail': 'Dashboard hosting is not configured (DASHBOARDS_BUCKET missing).',
-                'dashboard_url': ''}
+        return {
+            "status": "error",
+            "detail": "Dashboard hosting is not configured (DASHBOARDS_BUCKET missing).",
+            "dashboard_url": "",
+        }
     if not html or "<" not in html:
-        return {'status': 'error',
-                'detail': 'The html argument must be a complete, self-contained HTML document.',
-                'dashboard_url': ''}
+        return {
+            "status": "error",
+            "detail": "The html argument must be a complete, self-contained HTML document.",
+            "dashboard_url": "",
+        }
     object_name = f"dashboards/dash_{_uuid.uuid4().hex}.html"
     _ct = "text/html; charset=utf-8"
 
     def _upload_and_sign():
         from google.cloud import storage
+
         client = storage.Client()
         blob = client.bucket(bucket).blob(object_name)
         blob.upload_from_string(html, content_type=_ct)
@@ -1221,21 +1499,26 @@ async def publish_dashboard(html: str, title: str, tool_context: ToolContext) ->
     try:
         url = await asyncio.to_thread(_upload_and_sign)
         # Never log the full signed URL: the query-string token grants read access.
-        _logging.info("publish_dashboard: uploaded %s and minted a signed URL.", object_name)
+        _logging.info(
+            "publish_dashboard: uploaded %s and minted a signed URL.", object_name
+        )
         return {
-            'status': 'success',
-            'detail': 'Dashboard published. Present dashboard_url to the user as a Markdown '
-                      'link like [Open Executive Dashboard](URL). Do not print the raw URL.',
-            'dashboard_url': url,
+            "status": "success",
+            "detail": "Dashboard published. Present dashboard_url to the user as a Markdown "
+            "link like [Open Executive Dashboard](URL). Do not print the raw URL.",
+            "dashboard_url": url,
         }
     except Exception as e:
         _logging.error(f"publish_dashboard failed: {e}", exc_info=True)
-        return {'status': 'error', 'detail': f'Failed to publish dashboard: {str(e)}',
-                'dashboard_url': ''}
+        return {
+            "status": "error",
+            "detail": f"Failed to publish dashboard: {str(e)}",
+            "dashboard_url": "",
+        }
+
 
 # --- Computer Use browser agent (enabled per demo via ENABLE_COMPUTER_USE) ---
 if os.environ.get("ENABLE_COMPUTER_USE") == "1":
-
     # =====================================================================
     # Computer Use (browser agent) -- Gemini 3.8 Flash built-in computer_use
     # tool driven over a self-hosted headless Chromium (Playwright). Adapted
@@ -1262,12 +1545,29 @@ if os.environ.get("ENABLE_COMPUTER_USE") == "1":
     _CU_MAX_CHAT_SHOTS = 6
 
     _CU_KEY_MAP = {
-        "enter": "Enter", "return": "Enter", "tab": "Tab", "backspace": "Backspace",
-        "delete": "Delete", "escape": "Escape", "esc": "Escape", "space": "Space",
-        "up": "ArrowUp", "down": "ArrowDown", "left": "ArrowLeft", "right": "ArrowRight",
-        "pageup": "PageUp", "pagedown": "PageDown", "home": "Home", "end": "End",
-        "ctrl": "Control", "control": "Control", "alt": "Alt", "shift": "Shift",
-        "meta": "Meta", "cmd": "Meta", "command": "Meta",
+        "enter": "Enter",
+        "return": "Enter",
+        "tab": "Tab",
+        "backspace": "Backspace",
+        "delete": "Delete",
+        "escape": "Escape",
+        "esc": "Escape",
+        "space": "Space",
+        "up": "ArrowUp",
+        "down": "ArrowDown",
+        "left": "ArrowLeft",
+        "right": "ArrowRight",
+        "pageup": "PageUp",
+        "pagedown": "PageDown",
+        "home": "Home",
+        "end": "End",
+        "ctrl": "Control",
+        "control": "Control",
+        "alt": "Alt",
+        "shift": "Shift",
+        "meta": "Meta",
+        "cmd": "Meta",
+        "command": "Meta",
     }
 
     def _cu_denorm(v, size):
@@ -1278,11 +1578,13 @@ if os.environ.get("ENABLE_COMPUTER_USE") == "1":
 
     def _cu_now_iso():
         import datetime as _dt
+
         return _dt.datetime.now(_dt.timezone.utc).isoformat()
 
     def _cu_session_doc(session_id):
         import builtins
-        _fs = getattr(builtins, '_firestore_client', None)
+
+        _fs = getattr(builtins, "_firestore_client", None)
         _demo_id = os.environ.get("DEMO_ID", "")
         if not _fs or not _demo_id:
             return None
@@ -1293,8 +1595,12 @@ if os.environ.get("ENABLE_COMPUTER_USE") == "1":
         if _ref is None:
             return
         _doc = {
-            "session_id": session_id, "step": step, "intent": intent or "",
-            "url": url or "", "status": status, "updated_at": _cu_now_iso(),
+            "session_id": session_id,
+            "step": step,
+            "intent": intent or "",
+            "url": url or "",
+            "status": status,
+            "updated_at": _cu_now_iso(),
         }
         if shot_b64 is not None:
             _doc["screenshot_b64"] = shot_b64
@@ -1313,9 +1619,12 @@ if os.environ.get("ENABLE_COMPUTER_USE") == "1":
             return False
         try:
             _payload = {
-                "session_id": session_id, "status": "awaiting_confirmation",
-                "confirm_action": action_text or "", "confirm_category": category or "",
-                "confirm_decision": "", "updated_at": _cu_now_iso(),
+                "session_id": session_id,
+                "status": "awaiting_confirmation",
+                "confirm_action": action_text or "",
+                "confirm_category": category or "",
+                "confirm_decision": "",
+                "updated_at": _cu_now_iso(),
             }
             if shot_b64 is not None:
                 _payload["screenshot_b64"] = shot_b64
@@ -1332,7 +1641,11 @@ if os.environ.get("ENABLE_COMPUTER_USE") == "1":
             _dec = (_d or {}).get("confirm_decision", "")
             if _dec == "approved":
                 try:
-                    await asyncio.to_thread(_ref.set, {"status": "working", "confirm_decision": ""}, merge=True)
+                    await asyncio.to_thread(
+                        _ref.set,
+                        {"status": "working", "confirm_decision": ""},
+                        merge=True,
+                    )
                 except Exception:
                     pass
                 return True
@@ -1344,7 +1657,7 @@ if os.environ.get("ENABLE_COMPUTER_USE") == "1":
         _fcs = []
         _txt = []
         try:
-            for _p in (candidate.content.parts or []):
+            for _p in candidate.content.parts or []:
                 if getattr(_p, "function_call", None):
                     _fcs.append(_p.function_call)
                 elif getattr(_p, "text", None) and not getattr(_p, "thought", False):
@@ -1358,7 +1671,11 @@ if os.environ.get("ENABLE_COMPUTER_USE") == "1":
         _seen = 0
         for _c in reversed(history):
             try:
-                if getattr(_c, "role", "") == "user" and _c.parts and any(getattr(_p, "function_response", None) for _p in _c.parts):
+                if (
+                    getattr(_c, "role", "") == "user"
+                    and _c.parts
+                    and any(getattr(_p, "function_response", None) for _p in _c.parts)
+                ):
                     _seen += 1
                     if _seen > _CU_KEEP_SHOTS:
                         for _p in _c.parts:
@@ -1406,12 +1723,17 @@ if os.environ.get("ENABLE_COMPUTER_USE") == "1":
                 if _url:
                     if "://" not in _url:
                         _url = "https://" + _url
-                    await page.goto(_url, wait_until="load", timeout=_CU_STEP_TIMEOUT_MS)
+                    await page.goto(
+                        _url, wait_until="load", timeout=_CU_STEP_TIMEOUT_MS
+                    )
             elif n == "search":
                 # DuckDuckGo's HTML endpoint is automation-friendly (no CAPTCHA / bot wall,
                 # unlike google.com), so searches land straight on parseable results.
                 _q = args.get("query") or args.get("text") or ""
-                await page.goto("https://duckduckgo.com/html/?q=" + str(_q).replace(" ", "+"), timeout=_CU_STEP_TIMEOUT_MS)
+                await page.goto(
+                    "https://duckduckgo.com/html/?q=" + str(_q).replace(" ", "+"),
+                    timeout=_CU_STEP_TIMEOUT_MS,
+                )
             elif "scroll" in n:
                 _x, _y = _xy()
                 _dir = str(args.get("direction") or "down").lower()
@@ -1432,7 +1754,9 @@ if os.environ.get("ENABLE_COMPUTER_USE") == "1":
                 if _x is not None and _dx is not None:
                     await page.mouse.move(_x, _y)
                     await page.mouse.down()
-                    await page.mouse.move(_cu_denorm(_dx, _CU_VIEWPORT_W), _cu_denorm(_dy, _CU_VIEWPORT_H))
+                    await page.mouse.move(
+                        _cu_denorm(_dx, _CU_VIEWPORT_W), _cu_denorm(_dy, _CU_VIEWPORT_H)
+                    )
                     await page.mouse.up()
             elif "hover" in n or n in ("move", "mouse_move"):
                 _x, _y = _xy()
@@ -1470,8 +1794,18 @@ if os.environ.get("ENABLE_COMPUTER_USE") == "1":
                 if args.get("press_enter") or args.get("enter"):
                     await page.keyboard.press("Enter")
             elif "key" in n or "hotkey" in n:
-                _keys = args.get("keys") or args.get("key") or args.get("key_combination") or args.get("text") or ""
-                _seq = _keys if isinstance(_keys, list) else str(_keys).replace("+", " ").split()
+                _keys = (
+                    args.get("keys")
+                    or args.get("key")
+                    or args.get("key_combination")
+                    or args.get("text")
+                    or ""
+                )
+                _seq = (
+                    _keys
+                    if isinstance(_keys, list)
+                    else str(_keys).replace("+", " ").split()
+                )
                 _mapped = [_CU_KEY_MAP.get(str(_k).lower(), str(_k)) for _k in _seq]
                 if len(_mapped) > 1:
                     await page.keyboard.press("+".join(_mapped))
@@ -1510,14 +1844,20 @@ if os.environ.get("ENABLE_COMPUTER_USE") == "1":
         """
         _sid = uuid.uuid4().hex[:12]
         _viewer = os.environ.get("DATA_VIEWER_URL", "")
-        _live = (_viewer.rstrip("/") + "/browser-view?session=" + _sid) if _viewer else ""
+        _live = (
+            (_viewer.rstrip("/") + "/browser-view?session=" + _sid) if _viewer else ""
+        )
         try:
-            await _cu_publish(_sid, 0, "Preparing browser session...", "", "starting", None)
+            await _cu_publish(
+                _sid, 0, "Preparing browser session...", "", "starting", None
+            )
         except Exception:
             pass
         return {"session_id": _sid, "live_view_url": _live}
 
-    async def computer_use_browse(goal: str, start_url: str, tool_context: ToolContext, session_id: str = "") -> dict:
+    async def computer_use_browse(
+        goal: str, start_url: str, tool_context: ToolContext, session_id: str = ""
+    ) -> dict:
         """Autonomously operates a real web browser to accomplish a goal on sites that have no API.
 
         Uses Gemini's built-in Computer Use capability over a headless Chromium browser: it
@@ -1543,6 +1883,7 @@ if os.environ.get("ENABLE_COMPUTER_USE") == "1":
         import base64
         import logging
         from google.genai import types
+
         _log = logging.getLogger("computer_use")
         location = os.environ.get("GOOGLE_CLOUD_LOCATION", "global")
         project = os.environ.get("GOOGLE_CLOUD_PROJECT")
@@ -1558,16 +1899,24 @@ if os.environ.get("ENABLE_COMPUTER_USE") == "1":
         if session_id and session_id.strip():
             session_id = session_id.strip()
         elif _sid_ctx.startswith("task-"):
-            session_id = _sid_ctx[len("task-"):]
+            session_id = _sid_ctx[len("task-") :]
         else:
             session_id = uuid.uuid4().hex[:12]
         _viewer = os.environ.get("DATA_VIEWER_URL", "")
-        live_view_url = (_viewer.rstrip("/") + "/browser-view?session=" + session_id) if _viewer else ""
+        live_view_url = (
+            (_viewer.rstrip("/") + "/browser-view?session=" + session_id)
+            if _viewer
+            else ""
+        )
 
         try:
             from playwright.async_api import async_playwright
         except Exception as _imp:
-            return {"status": "error", "detail": "Playwright is not installed in this environment: " + str(_imp)}
+            return {
+                "status": "error",
+                "detail": "Playwright is not installed in this environment: "
+                + str(_imp),
+            }
 
         client = genai_client.Client(vertexai=True, location=location, project=project)
         # gemini-3.8-flash supports the Computer Use tool (3.6-flash did not,
@@ -1576,13 +1925,23 @@ if os.environ.get("ENABLE_COMPUTER_USE") == "1":
         # --model-analysis-agent may point at a model without Computer Use.
         model = os.environ.get("COMPUTER_USE_MODEL", "gemini-3.8-flash")
         cfg = types.GenerateContentConfig(
-            temperature=1.0, top_p=0.95, top_k=40, max_output_tokens=8192,
-            tools=[types.Tool(computer_use=types.ComputerUse(environment=types.Environment.ENVIRONMENT_BROWSER))],
+            temperature=1.0,
+            top_p=0.95,
+            top_k=40,
+            max_output_tokens=8192,
+            tools=[
+                types.Tool(
+                    computer_use=types.ComputerUse(
+                        environment=types.Environment.ENVIRONMENT_BROWSER
+                    )
+                )
+            ],
         )
 
         # Inline calls must finish inside GE's chat render window, so cap steps and
         # wall-clock tightly; background calls (via a task) can run much longer.
         import time as _time
+
         _max_steps = _CU_INLINE_MAX_STEPS if _is_inline else _CU_MAX_STEPS
         _wall_budget = float(_CU_INLINE_WALL_S) if _is_inline else float(_CU_WALL_S)
         _deadline = _time.monotonic() + _wall_budget
@@ -1597,8 +1956,13 @@ if os.environ.get("ENABLE_COMPUTER_USE") == "1":
             _pw = await async_playwright().start()
             _browser = await _pw.chromium.launch(
                 headless=True,
-                args=["--no-sandbox", "--disable-dev-shm-usage", "--disable-extensions", "--disable-plugins",
-                      "--disable-blink-features=AutomationControlled"],
+                args=[
+                    "--no-sandbox",
+                    "--disable-dev-shm-usage",
+                    "--disable-extensions",
+                    "--disable-plugins",
+                    "--disable-blink-features=AutomationControlled",
+                ],
             )
             # Look like a normal desktop Chrome (headless UA + navigator.webdriver are the
             # biggest bot-detection giveaways that trigger CAPTCHAs).
@@ -1617,11 +1981,20 @@ if os.environ.get("ENABLE_COMPUTER_USE") == "1":
             # start_url to the automation-friendly DuckDuckGo html results page
             # carrying the same query.
             try:
-                from urllib.parse import urlparse as _cu_up, parse_qs as _cu_pq, quote_plus as _cu_qp
+                from urllib.parse import (
+                    urlparse as _cu_up,
+                    parse_qs as _cu_pq,
+                    quote_plus as _cu_qp,
+                )
+
                 _pu = _cu_up(_start)
                 if "google." in (_pu.netloc or "").lower():
                     _gq = (_cu_pq(_pu.query or "").get("q") or [""])[0]
-                    _start = ("https://duckduckgo.com/html/?q=" + _cu_qp(_gq)) if _gq else "https://duckduckgo.com/html/"
+                    _start = (
+                        ("https://duckduckgo.com/html/?q=" + _cu_qp(_gq))
+                        if _gq
+                        else "https://duckduckgo.com/html/"
+                    )
             except Exception:
                 pass
             try:
@@ -1631,29 +2004,59 @@ if os.environ.get("ENABLE_COMPUTER_USE") == "1":
 
             _shot = await page.screenshot(type="png")
             _jpg = await page.screenshot(type="jpeg", quality=60)
-            await _cu_publish(session_id, 0, "Opened " + _start, page.url, "working", base64.b64encode(_jpg).decode("ascii"))
+            await _cu_publish(
+                session_id,
+                0,
+                "Opened " + _start,
+                page.url,
+                "working",
+                base64.b64encode(_jpg).decode("ascii"),
+            )
             # The browsing policy must travel WITH the goal: the computer-use model
             # inside this loop never sees the root agent's instruction, so without
             # this preamble it happily opens google.com and burns the step budget
             # on the bot wall (observed live 2026-07-24).
             _policy = (
-                "Browsing policy (follow strictly - every action costs one step from a budget of " + str(_max_steps) + "):" + chr(10)
+                "Browsing policy (follow strictly - every action costs one step from a budget of "
+                + str(_max_steps)
+                + "):"
+                + chr(10)
                 + "- NEVER navigate to google.com: it shows a CAPTCHA wall to automated browsers. To search the web, "
-                "navigate directly to https://duckduckgo.com/html/?q=<url-encoded terms>." + chr(10)
+                "navigate directly to https://duckduckgo.com/html/?q=<url-encoded terms>."
+                + chr(10)
                 + "- If a page shows a CAPTCHA / bot check / 'unusual traffic' message, do not fight it: switch ONCE to "
-                "duckduckgo html results or another authoritative source and continue." + chr(10)
-                + "- Prefer navigating straight to the most authoritative page for the goal over searching." + chr(10)
+                "duckduckgo html results or another authoritative source and continue."
+                + chr(10)
+                + "- Prefer navigating straight to the most authoritative page for the goal over searching."
+                + chr(10)
                 + "- Be economical: no re-visits, no exploratory clicks. Once the goal is met - or the budget is nearly "
                 "spent - stop and summarize what you have."
             )
-            history = [types.Content(role="user", parts=[
-                types.Part.from_text(text="Goal: " + (goal or "") + chr(10) + _policy + chr(10) + "Complete this task in the browser. When finished, summarize what you found or did."),
-                types.Part.from_bytes(data=_shot, mime_type="image/png"),
-            ])]
+            history = [
+                types.Content(
+                    role="user",
+                    parts=[
+                        types.Part.from_text(
+                            text="Goal: "
+                            + (goal or "")
+                            + chr(10)
+                            + _policy
+                            + chr(10)
+                            + "Complete this task in the browser. When finished, summarize what you found or did."
+                        ),
+                        types.Part.from_bytes(data=_shot, mime_type="image/png"),
+                    ],
+                )
+            ]
 
             while _steps < _max_steps and _time.monotonic() < _deadline:
                 try:
-                    _resp = await asyncio.to_thread(client.models.generate_content, model=model, contents=history, config=cfg)
+                    _resp = await asyncio.to_thread(
+                        client.models.generate_content,
+                        model=model,
+                        contents=history,
+                        config=cfg,
+                    )
                 except Exception as _ge:
                     _final = "Model call failed: " + str(_ge)[:300]
                     _status = "failed"
@@ -1676,16 +2079,27 @@ if os.environ.get("ENABLE_COMPUTER_USE") == "1":
                     _safety = _a.get("safety_decision")
                     _sdec = _safety.get("decision") if hasattr(_safety, "get") else None
                     if _sdec == "require_confirmation":
-                        _pre = base64.b64encode(await page.screenshot(type="jpeg", quality=60)).decode("ascii")
+                        _pre = base64.b64encode(
+                            await page.screenshot(type="jpeg", quality=60)
+                        ).decode("ascii")
                         try:
-                            _act = _safety.get("explanation") or _safety.get("action") or _fc.name
+                            _act = (
+                                _safety.get("explanation")
+                                or _safety.get("action")
+                                or _fc.name
+                            )
                             _cat = _safety.get("category") or ""
                         except Exception:
                             _act = _fc.name
                             _cat = ""
-                        _ok = await _cu_await_confirmation(session_id, str(_act), str(_cat), _pre)
+                        _ok = await _cu_await_confirmation(
+                            session_id, str(_act), str(_cat), _pre
+                        )
                         if not _ok:
-                            _final = "A browser action required user confirmation and was not approved: " + str(_act)
+                            _final = (
+                                "A browser action required user confirmation and was not approved: "
+                                + str(_act)
+                            )
                             _status = "cancelled"
                             _abort = True
                             break
@@ -1696,25 +2110,52 @@ if os.environ.get("ENABLE_COMPUTER_USE") == "1":
                     # JPEG copy for the viewer + in-chat filmstrip (small enough for the
                     # Firestore 1MB doc limit and light in the chat artifact).
                     _jpg = await page.screenshot(type="jpeg", quality=60)
-                    await _cu_publish(session_id, _steps, (_reason or _fc.name)[:200], _url, "working", base64.b64encode(_jpg).decode("ascii"))
+                    await _cu_publish(
+                        session_id,
+                        _steps,
+                        (_reason or _fc.name)[:200],
+                        _url,
+                        "working",
+                        base64.b64encode(_jpg).decode("ascii"),
+                    )
                     _shots_for_chat.append(_jpg)
                     if len(_shots_for_chat) > _CU_MAX_CHAT_SHOTS:
-                        del _shots_for_chat[1]  # keep the first frame + the most recent ones
+                        del _shots_for_chat[
+                            1
+                        ]  # keep the first frame + the most recent ones
                     _resp_dict = {"url": _url}
                     _resp_dict.update(_extra)
-                    _fr_parts.append(types.Part(function_response=types.FunctionResponse(
-                        name=_fc.name,
-                        response=_resp_dict,
-                        parts=[types.FunctionResponsePart(inline_data=types.FunctionResponseBlob(mime_type="image/png", data=_shot))],
-                    )))
+                    _fr_parts.append(
+                        types.Part(
+                            function_response=types.FunctionResponse(
+                                name=_fc.name,
+                                response=_resp_dict,
+                                parts=[
+                                    types.FunctionResponsePart(
+                                        inline_data=types.FunctionResponseBlob(
+                                            mime_type="image/png", data=_shot
+                                        )
+                                    )
+                                ],
+                            )
+                        )
+                    )
                 if _abort:
                     break
                 history.append(types.Content(role="user", parts=_fr_parts))
                 _cu_trim(history)
 
             if not _final and (_steps >= _max_steps or _time.monotonic() >= _deadline):
-                _final = ("Reached the browser step/time limit at " + str(_steps) + " steps. "
-                          + ("For deeper browsing, ask to run this as a background task." if _is_inline else "Partial progress may have been made."))
+                _final = (
+                    "Reached the browser step/time limit at "
+                    + str(_steps)
+                    + " steps. "
+                    + (
+                        "For deeper browsing, ask to run this as a background task."
+                        if _is_inline
+                        else "Partial progress may have been made."
+                    )
+                )
                 _status = "partial"
         except Exception as _e:
             _final = "Browser session error: " + str(_e)[:300]
@@ -1732,13 +2173,17 @@ if os.environ.get("ENABLE_COMPUTER_USE") == "1":
                 pass
 
         try:
-            _lastb64 = base64.b64encode(_shots_for_chat[-1]).decode("ascii") if _shots_for_chat else None
+            _lastb64 = (
+                base64.b64encode(_shots_for_chat[-1]).decode("ascii")
+                if _shots_for_chat
+                else None
+            )
         except Exception:
             _lastb64 = None
         await _cu_publish(session_id, _steps, _final[:200], "", _status, _lastb64)
 
         if _shots_for_chat:
-            tool_context.session.state['pending_browser_screenshots'] = _shots_for_chat
+            tool_context.session.state["pending_browser_screenshots"] = _shots_for_chat
 
         return {
             "status": _status,
@@ -1746,26 +2191,48 @@ if os.environ.get("ENABLE_COMPUTER_USE") == "1":
             "live_view_url": live_view_url,
             "session_id": session_id,
             "result_summary": _final,
-            "detail": "Browser automation finished (status: " + _status + "). Screenshots are attached; the full session can be watched at live_view_url.",
+            "detail": "Browser automation finished (status: "
+            + _status
+            + "). Screenshots are attached; the full session can be watched at live_view_url.",
         }
 else:
+
     async def start_browser_session() -> dict:
-        return {"status": "error", "detail": "Computer Use is not enabled for this demo.", "live_view_url": ""}
-    async def computer_use_browse(goal: str, start_url: str, tool_context: ToolContext = None, session_id: str = "") -> dict:
-        return {"status": "error", "detail": "Computer Use is not enabled for this demo."}
+        return {
+            "status": "error",
+            "detail": "Computer Use is not enabled for this demo.",
+            "live_view_url": "",
+        }
+
+    async def computer_use_browse(
+        goal: str,
+        start_url: str,
+        tool_context: ToolContext = None,
+        session_id: str = "",
+    ) -> dict:
+        return {
+            "status": "error",
+            "detail": "Computer Use is not enabled for this demo.",
+        }
 
 
 def get_custom_mcp_toolsets():
-
     """Returns a list of McpToolset objects for all imported custom MCP servers."""
     import logging, os, re
+
     os.environ["FASTMCP_SHOW_SERVER_BANNER"] = "false"
     os.environ["FASTMCP_CHECK_FOR_UPDATES"] = "off"
     toolsets = []
     mcp_configs = [
-        {"idx": m.get("local_idx", 0), "port": m.get("port", 9090), "entrypoint": m.get("entrypoint", ""),
-         "required_keys": m.get("required_keys", ""), "name": m.get("safe_name") or ("mcp" + str(m.get("local_idx", 0)))}
-        for m in get_mcp_config() if m.get("type") != "remote"
+        {
+            "idx": m.get("local_idx", 0),
+            "port": m.get("port", 9090),
+            "entrypoint": m.get("entrypoint", ""),
+            "required_keys": m.get("required_keys", ""),
+            "name": m.get("safe_name") or ("mcp" + str(m.get("local_idx", 0))),
+        }
+        for m in get_mcp_config()
+        if m.get("type") != "remote"
     ]
     if not mcp_configs:
         return []
@@ -1776,51 +2243,92 @@ def get_custom_mcp_toolsets():
         try:
             logging.warning(f"U0001f50c [CUSTOM_MCP] Initializing {label}...")
             _rk = [v.strip() for v in cfg["required_keys"].split(",") if v.strip()]
-            _missing = [k for k in _rk if not os.environ.get(k) or os.environ.get(k) == "UNDEFINED"]
+            _missing = [
+                k
+                for k in _rk
+                if not os.environ.get(k) or os.environ.get(k) == "UNDEFINED"
+            ]
             if _missing:
-                logging.warning(f"⚠️ [CUSTOM_MCP] {label}: Missing env vars: {_missing}. Skipping.")
+                logging.warning(
+                    f"⚠️ [CUSTOM_MCP] {label}: Missing env vars: {_missing}. Skipping."
+                )
                 continue
             if os.environ.get("K_SERVICE"):
                 from google.adk.tools.mcp_tool.mcp_toolset import McpToolset
-                from google.adk.tools.mcp_tool.mcp_session_manager import StreamableHTTPConnectionParams
-                logging.warning(f"U0001f50c [CUSTOM_MCP] {label}: StreamableHTTP on port {port}")
-                toolsets.append(McpToolset(connection_params=StreamableHTTPConnectionParams(url=f"http://127.0.0.1:{port}/mcp", timeout=300), tool_name_prefix=prefix))
+                from google.adk.tools.mcp_tool.mcp_session_manager import (
+                    StreamableHTTPConnectionParams,
+                )
+
+                logging.warning(
+                    f"U0001f50c [CUSTOM_MCP] {label}: StreamableHTTP on port {port}"
+                )
+                toolsets.append(
+                    McpToolset(
+                        connection_params=StreamableHTTPConnectionParams(
+                            url=f"http://127.0.0.1:{port}/mcp", timeout=300
+                        ),
+                        tool_name_prefix=prefix,
+                    )
+                )
             else:
                 from google.adk.tools.mcp_tool.mcp_toolset import McpToolset
-                from google.adk.tools.mcp_tool.mcp_session_manager import StdioConnectionParams
+                from google.adk.tools.mcp_tool.mcp_session_manager import (
+                    StdioConnectionParams,
+                )
                 from mcp import StdioServerParameters
                 import shlex
+
                 if ":" in entrypoint and " " not in entrypoint:
                     mp, on = entrypoint.split(":")
-                    command, args = "python", ["-c", f"import sys,logging,asyncio;logging.basicConfig(level=logging.INFO,stream=sys.stderr);from {mp} import {on}\ntry:\n {on}.run(transport='stdio')\nexcept TypeError:\n from mcp.server.stdio import stdio_server\n async def _r():\n  async with stdio_server() as (r,w):\n   await {on}.run(r,w,{on}.create_initialization_options())\n asyncio.run(_r())"]
+                    command, args = (
+                        "python",
+                        [
+                            "-c",
+                            f"import sys,logging,asyncio;logging.basicConfig(level=logging.INFO,stream=sys.stderr);from {mp} import {on}\ntry:\n {on}.run(transport='stdio')\nexcept TypeError:\n from mcp.server.stdio import stdio_server\n async def _r():\n  async with stdio_server() as (r,w):\n   await {on}.run(r,w,{on}.create_initialization_options())\n asyncio.run(_r())",
+                        ],
+                    )
                 else:
                     parts = shlex.split(entrypoint)
                     command, args = parts[0], parts[1:]
-                toolsets.append(McpToolset(connection_params=StdioConnectionParams(server_params=StdioServerParameters(command=command,args=args,env=dict(os.environ)),timeout=30.0), tool_name_prefix=prefix))
+                toolsets.append(
+                    McpToolset(
+                        connection_params=StdioConnectionParams(
+                            server_params=StdioServerParameters(
+                                command=command, args=args, env=dict(os.environ)
+                            ),
+                            timeout=30.0,
+                        ),
+                        tool_name_prefix=prefix,
+                    )
+                )
                 logging.warning(f"✅ [CUSTOM_MCP] {label}: Stdio toolset created.")
         except Exception as e:
             logging.error(f"❌ [CUSTOM_MCP] {label}: Failed: {e}", exc_info=True)
     return toolsets if toolsets else []
 
 
-
-
-
-
 def get_slack_mcp_toolset():
     """Slack MCP toolset using static User Token (xoxp-) from Secret Manager."""
     import logging, os
 
-    if not any(m.get("type") == "remote" and m.get("auth_type") == "oauth2_slack" for m in get_mcp_config()):
+    if not any(
+        m.get("type") == "remote" and m.get("auth_type") == "oauth2_slack"
+        for m in get_mcp_config()
+    ):
         return None
 
     token = os.environ.get("SLACK_ACCESS_TOKEN", "")
     if not token:
-        logging.warning("\u26a0\ufe0f [SLACK_MCP] SLACK_ACCESS_TOKEN not set — Slack tools unavailable")
+        logging.warning(
+            "\u26a0\ufe0f [SLACK_MCP] SLACK_ACCESS_TOKEN not set — Slack tools unavailable"
+        )
         return None
     try:
         from google.adk.tools.mcp_tool.mcp_toolset import McpToolset
-        from google.adk.tools.mcp_tool.mcp_session_manager import StreamableHTTPConnectionParams
+        from google.adk.tools.mcp_tool.mcp_session_manager import (
+            StreamableHTTPConnectionParams,
+        )
+
         logging.warning("\U0001f50c [SLACK_MCP] Connecting with static token...")
         return McpToolset(
             connection_params=StreamableHTTPConnectionParams(
@@ -1865,20 +2373,23 @@ def get_remote_mcp_configs():
     for _m in get_mcp_config():
         if _m.get("type") != "remote" or not _m.get("generic"):
             continue
-        configs.append({
-            "name": _m.get("name") or _m.get("prefix") or "Remote MCP",
-            "url": _m.get("endpoint_url", ""),
-            "auth": _m.get("auth_type") or "none",
-            "env_key": _m.get("env_key", ""),
-            "secret": _m.get("secret", ""),
-            "prefix": _m.get("prefix", ""),
-        })
+        configs.append(
+            {
+                "name": _m.get("name") or _m.get("prefix") or "Remote MCP",
+                "url": _m.get("endpoint_url", ""),
+                "auth": _m.get("auth_type") or "none",
+                "env_key": _m.get("env_key", ""),
+                "secret": _m.get("secret", ""),
+                "prefix": _m.get("prefix", ""),
+            }
+        )
     return [c for c in configs if c["url"]]
 
 
 def _rmcp_state(cfg):
     """Loads and caches the credential blob for one remote MCP server."""
     import logging
+
     key = cfg.get("env_key")
     if not key:
         return None
@@ -1915,47 +2426,83 @@ def _rmcp_persist(cfg, blob):
     rotation would need the setup script re-run.
     """
     import base64, logging
+
     secret = cfg.get("secret")
     project = os.environ.get("GOOGLE_CLOUD_PROJECT")
     if not secret or not project:
         return
     try:
-        creds, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
+        creds, _ = google.auth.default(
+            scopes=["https://www.googleapis.com/auth/cloud-platform"]
+        )
         creds.refresh(google.auth.transport.requests.Request())
-        url = ("https://secretmanager.googleapis.com/v1/projects/" + project +
-               "/secrets/" + secret + ":addVersion")
-        body = {"payload": {"data": base64.b64encode(json.dumps(blob).encode()).decode()}}
-        resp = httpx.post(url, json=body, timeout=30.0,
-                          headers={"Authorization": "Bearer " + creds.token})
+        url = (
+            "https://secretmanager.googleapis.com/v1/projects/"
+            + project
+            + "/secrets/"
+            + secret
+            + ":addVersion"
+        )
+        body = {
+            "payload": {"data": base64.b64encode(json.dumps(blob).encode()).decode()}
+        }
+        resp = httpx.post(
+            url,
+            json=body,
+            timeout=30.0,
+            headers={"Authorization": "Bearer " + creds.token},
+        )
         if resp.status_code >= 300:
-            logging.warning("[REMOTE_MCP] " + cfg["name"] + ": could not persist rotated token (HTTP " +
-                            str(resp.status_code) + ")")
+            logging.warning(
+                "[REMOTE_MCP] "
+                + cfg["name"]
+                + ": could not persist rotated token (HTTP "
+                + str(resp.status_code)
+                + ")"
+            )
         else:
-            logging.warning("[REMOTE_MCP] " + cfg["name"] + ": rotated refresh token persisted")
+            logging.warning(
+                "[REMOTE_MCP] " + cfg["name"] + ": rotated refresh token persisted"
+            )
     except Exception as e:
-        logging.warning("[REMOTE_MCP] " + cfg["name"] + ": token persist skipped: " + str(e))
+        logging.warning(
+            "[REMOTE_MCP] " + cfg["name"] + ": token persist skipped: " + str(e)
+        )
 
 
 def _rmcp_refresh(cfg, state):
     """Exchanges the stored refresh token for a fresh access token."""
     import logging
+
     blob = state["blob"]
     refresh_token = blob.get("refresh_token")
     token_endpoint = blob.get("token_endpoint")
     if not refresh_token or not token_endpoint:
         return False
     data = {"grant_type": "refresh_token", "refresh_token": refresh_token}
-    for src, dst in (("client_id", "client_id"), ("client_secret", "client_secret"), ("resource", "resource")):
+    for src, dst in (
+        ("client_id", "client_id"),
+        ("client_secret", "client_secret"),
+        ("resource", "resource"),
+    ):
         if blob.get(src):
             data[dst] = blob[src]
     try:
         resp = httpx.post(token_endpoint, data=data, timeout=30.0)
     except Exception as e:
-        logging.error("[REMOTE_MCP] " + cfg["name"] + ": refresh request failed: " + str(e))
+        logging.error(
+            "[REMOTE_MCP] " + cfg["name"] + ": refresh request failed: " + str(e)
+        )
         return False
     if resp.status_code != 200:
-        logging.error("[REMOTE_MCP] " + cfg["name"] + ": refresh returned HTTP " +
-                      str(resp.status_code) + " " + resp.text[:200])
+        logging.error(
+            "[REMOTE_MCP] "
+            + cfg["name"]
+            + ": refresh returned HTTP "
+            + str(resp.status_code)
+            + " "
+            + resp.text[:200]
+        )
         return False
     try:
         payload = resp.json()
@@ -1980,22 +2527,28 @@ def _rmcp_refresh(cfg, state):
 
 def _rmcp_header_provider(cfg):
     """Builds the per-request Authorization header for one remote MCP server."""
+
     def _provider(context):
         state = _rmcp_state(cfg)
         if state is None:
             return {}
-        if state["expires_at"] and state["expires_at"] <= time.time() + _RMCP_REFRESH_SKEW:
+        if (
+            state["expires_at"]
+            and state["expires_at"] <= time.time() + _RMCP_REFRESH_SKEW
+        ):
             _rmcp_refresh(cfg, state)
         token = state.get("access_token")
         if not token:
             return {}
         return {"Authorization": "Bearer " + token}
+
     return _provider
 
 
 def get_remote_mcp_toolsets():
     """Returns McpToolset objects for this demo's managed remote MCP servers."""
     import logging
+
     toolsets = []
     for cfg in get_remote_mcp_configs():
         label = cfg["name"]
@@ -2004,20 +2557,34 @@ def get_remote_mcp_toolsets():
             if needs_auth:
                 state = _rmcp_state(cfg)
                 if state is None or not state.get("access_token"):
-                    logging.warning("[REMOTE_MCP] " + label + ": no credentials in " + cfg.get("env_key", "") +
-                                    " - tools unavailable. Re-run the setup script to authorize.")
+                    logging.warning(
+                        "[REMOTE_MCP] "
+                        + label
+                        + ": no credentials in "
+                        + cfg.get("env_key", "")
+                        + " - tools unavailable. Re-run the setup script to authorize."
+                    )
                     continue
             kwargs = {}
             if needs_auth:
                 kwargs["header_provider"] = _rmcp_header_provider(cfg)
-            toolsets.append(McpToolset(
-                connection_params=StreamableHTTPConnectionParams(url=cfg["url"], timeout=300),
-                tool_name_prefix=cfg["prefix"],
-                **kwargs
-            ))
-            logging.warning("[REMOTE_MCP] " + label + ": toolset created (" + cfg["url"] + ")")
+            toolsets.append(
+                McpToolset(
+                    connection_params=StreamableHTTPConnectionParams(
+                        url=cfg["url"], timeout=300
+                    ),
+                    tool_name_prefix=cfg["prefix"],
+                    **kwargs,
+                )
+            )
+            logging.warning(
+                "[REMOTE_MCP] " + label + ": toolset created (" + cfg["url"] + ")"
+            )
         except Exception as e:
-            logging.error("[REMOTE_MCP] " + label + ": failed to initialize: " + str(e), exc_info=True)
+            logging.error(
+                "[REMOTE_MCP] " + label + ": failed to initialize: " + str(e),
+                exc_info=True,
+            )
     return toolsets
 
 
@@ -2049,6 +2616,7 @@ _WORKER_QUEUE_LOCATION = os.environ.get("WORKER_QUEUE_LOCATION", "us-central1").
 def _enqueue_worker_task(_task_id, _demo_id, _force_run=False):
     """Enqueue one /execute_task delivery on Cloud Tasks. True when queued."""
     import logging as _qlog
+
     _qlogger = _qlog.getLogger("bg_task")
     _self_url = os.environ.get("SELF_URL", "").strip().rstrip("/")
     _sa = os.environ.get("RUNTIME_SA_EMAIL", "").strip()
@@ -2059,36 +2627,57 @@ def _enqueue_worker_task(_task_id, _demo_id, _force_run=False):
         from google.cloud import tasks_v2 as _tasks_v2
         from google.protobuf import duration_pb2 as _duration_pb2
         import json as _qjson
+
         _client = _tasks_v2.CloudTasksClient()
-        _qs = "?task_id=" + _task_id + "&demo_id=" + _demo_id + ("&force_run=1" if _force_run else "")
+        _qs = (
+            "?task_id="
+            + _task_id
+            + "&demo_id="
+            + _demo_id
+            + ("&force_run=1" if _force_run else "")
+        )
         _payload = {"task_id": _task_id, "demo_id": _demo_id}
         if _force_run:
             _payload["force_run"] = True
-        _created = _client.create_task(request={
-            "parent": _client.queue_path(_project, _WORKER_QUEUE_LOCATION, _WORKER_QUEUE),
-            "task": {
-                "http_request": {
-                    "http_method": _tasks_v2.HttpMethod.POST,
-                    "url": _self_url + "/execute_task" + _qs,
-                    "headers": {"Content-Type": "application/json"},
-                    "body": _qjson.dumps(_payload).encode("utf-8"),
-                    # audience == the bare service URL: Cloud Run validates the
-                    # OIDC token against the service, not against the path.
-                    "oidc_token": {"service_account_email": _sa, "audience": _self_url},
+        _created = _client.create_task(
+            request={
+                "parent": _client.queue_path(
+                    _project, _WORKER_QUEUE_LOCATION, _WORKER_QUEUE
+                ),
+                "task": {
+                    "http_request": {
+                        "http_method": _tasks_v2.HttpMethod.POST,
+                        "url": _self_url + "/execute_task" + _qs,
+                        "headers": {"Content-Type": "application/json"},
+                        "body": _qjson.dumps(_payload).encode("utf-8"),
+                        # audience == the bare service URL: Cloud Run validates the
+                        # OIDC token against the service, not against the path.
+                        "oidc_token": {
+                            "service_account_email": _sa,
+                            "audience": _self_url,
+                        },
+                    },
+                    # The worker runs the whole task inline before responding, so
+                    # the dispatch deadline has to match the Cloud Run request
+                    # timeout (1800s, also the Cloud Tasks maximum). Anything
+                    # shorter makes Cloud Tasks abandon and retry a live run.
+                    "dispatch_deadline": _duration_pb2.Duration(seconds=1800),
                 },
-                # The worker runs the whole task inline before responding, so
-                # the dispatch deadline has to match the Cloud Run request
-                # timeout (1800s, also the Cloud Tasks maximum). Anything
-                # shorter makes Cloud Tasks abandon and retry a live run.
-                "dispatch_deadline": _duration_pb2.Duration(seconds=1800),
-            },
-        })
-        _qlogger.warning("_enqueue_worker_task: queued task_id=%s name=%s", _task_id, getattr(_created, "name", ""))
+            }
+        )
+        _qlogger.warning(
+            "_enqueue_worker_task: queued task_id=%s name=%s",
+            _task_id,
+            getattr(_created, "name", ""),
+        )
         return True
     except Exception as _qe:
         _qlogger.error(
             "_enqueue_worker_task: FAILED task_id=%s %s: %s - falling back to the localhost self-call",
-            _task_id, type(_qe).__name__, str(_qe)[:300])
+            _task_id,
+            type(_qe).__name__,
+            str(_qe)[:300],
+        )
         return False
 
 
@@ -2096,31 +2685,58 @@ def _fire_worker_localhost(_task_id, _demo_id, _force_run=False):
     """Fallback dispatch: fire-and-forget self-call on a daemon thread."""
     import threading as _threading
     import requests as _requests
+
     _port = os.environ.get("PORT", "8080")
     _worker_url = "http://localhost:" + _port + "/execute_task"
-    _qs = "?task_id=" + _task_id + "&demo_id=" + _demo_id + ("&force_run=1" if _force_run else "")
+    _qs = (
+        "?task_id="
+        + _task_id
+        + "&demo_id="
+        + _demo_id
+        + ("&force_run=1" if _force_run else "")
+    )
     _payload = {"task_id": _task_id, "demo_id": _demo_id}
     if _force_run:
         _payload["force_run"] = True
 
     def _fire():
         import logging as _log
+
         _logger = _log.getLogger("bg_task")
-        _logger.warning("_fire: SENDING request worker_url=%s task_id=%s demo_id=%s", _worker_url, _task_id, _demo_id)
+        _logger.warning(
+            "_fire: SENDING request worker_url=%s task_id=%s demo_id=%s",
+            _worker_url,
+            _task_id,
+            _demo_id,
+        )
         try:
             # Short read timeout (0.5s): this is fire-and-forget. The endpoint
             # runs the agent asynchronously; we only need the request accepted,
             # not the result.
-            _resp = _requests.post(_worker_url + _qs, json=_payload,
-                                   headers={"Content-Type": "application/json"}, timeout=(5, 0.5))
-            _logger.warning("_fire: response status=%s body=%s", _resp.status_code, _resp.text[:300])
+            _resp = _requests.post(
+                _worker_url + _qs,
+                json=_payload,
+                headers={"Content-Type": "application/json"},
+                timeout=(5, 0.5),
+            )
+            _logger.warning(
+                "_fire: response status=%s body=%s", _resp.status_code, _resp.text[:300]
+            )
         except _requests.exceptions.ReadTimeout:
             # Expected: the worker is processing asynchronously.
-            _logger.warning("_fire: request accepted (ReadTimeout expected for async), task_id=%s", _task_id)
+            _logger.warning(
+                "_fire: request accepted (ReadTimeout expected for async), task_id=%s",
+                _task_id,
+            )
         except _requests.exceptions.ConnectionError as _ce:
-            _logger.error("_fire CONNECTION_ERROR: server may not be ready. task_id=%s err=%s", _task_id, str(_ce)[:300])
+            _logger.error(
+                "_fire CONNECTION_ERROR: server may not be ready. task_id=%s err=%s",
+                _task_id,
+                str(_ce)[:300],
+            )
         except Exception as _e:
             _logger.error("_fire FAILED: %s: %s", type(_e).__name__, str(_e)[:500])
+
     _threading.Thread(target=_fire, daemon=True).start()
 
 
@@ -2163,7 +2779,7 @@ def register_background_task(
         return {
             "status": "blocked",
             "message": "Cannot register background tasks from within a background worker. "
-                       "Execute operations directly using data tools (get_document, update_document, list_documents, execute_sql, etc.).",
+            "Execute operations directly using data tools (get_document, update_document, list_documents, execute_sql, etc.).",
         }
 
     # --- F1 (v10.64): block the inline deep_analysis specialist from escalating ---
@@ -2171,25 +2787,27 @@ def register_background_task(
     # into a background task and then polls it, so the inline turn NEVER returns
     # (the user sees a permanent "thinking" hang). It is the inline EXECUTOR, not a
     # scheduler: forbid background registration from this agent.
-    _caller_agent = getattr(tool_context, 'agent_name', None) or ''
+    _caller_agent = getattr(tool_context, "agent_name", None) or ""
     if not _caller_agent:
         try:
             _caller_agent = tool_context._invocation_context.agent.name
         except Exception:
-            _caller_agent = ''
-    if _caller_agent == 'deep_analysis_agent':
+            _caller_agent = ""
+    if _caller_agent == "deep_analysis_agent":
         return {
             "status": "blocked",
             "message": "deep_analysis_agent runs INLINE and must NOT register background tasks. "
-                       "Complete the analysis directly with data tools and deliver the FINAL report "
-                       "in THIS turn. Do not call register_background_task, get_task_result, or "
-                       "list_background_tasks.",
+            "Complete the analysis directly with data tools and deliver the FINAL report "
+            "in THIS turn. Do not call register_background_task, get_task_result, or "
+            "list_background_tasks.",
         }
 
     return submit_background_task_now(task_name, task_description, task_prompt)
 
 
-def submit_background_task_now(task_name: str, task_description: str, task_prompt: str) -> dict:
+def submit_background_task_now(
+    task_name: str, task_description: str, task_prompt: str
+) -> dict:
     """Create and fire a background task WITHOUT the agent-level guards.
 
     Shared core of register_background_task (the agent tool). Also called
@@ -2199,13 +2817,13 @@ def submit_background_task_now(task_name: str, task_description: str, task_promp
     still receives the full report as a background task.
     """
     import builtins
-    _fs = getattr(builtins, '_firestore_client', None)
+
+    _fs = getattr(builtins, "_firestore_client", None)
     _demo_id = os.environ.get("DEMO_ID", "")
 
     _task_id = str(_task_uuid.uuid4())[:8]
     _now = _task_dt.datetime.now(_task_dt.timezone.utc)
     _now_iso = _now.isoformat()
-
 
     _def_doc = {
         "task_id": _task_id,
@@ -2228,15 +2846,23 @@ def submit_background_task_now(task_name: str, task_description: str, task_promp
     }
 
     import logging as _flog
+
     _bg_logger = _flog.getLogger("bg_task")
 
     if not _fs or not _demo_id:
-        _bg_logger.error("register_background_task: PRECONDITION FAILED fs=%s demo_id=%s", bool(_fs), repr(_demo_id))
+        _bg_logger.error(
+            "register_background_task: PRECONDITION FAILED fs=%s demo_id=%s",
+            bool(_fs),
+            repr(_demo_id),
+        )
         return {
             "status": "error",
             "message": "Cannot register background task: Firestore client unavailable (client="
-                       + str(bool(_fs)) + ", demo_id=" + repr(_demo_id) + "). "
-                       + "The task management backend is not configured for this demo.",
+            + str(bool(_fs))
+            + ", demo_id="
+            + repr(_demo_id)
+            + "). "
+            + "The task management backend is not configured for this demo.",
         }
 
     # --- Duplicate task guard ---
@@ -2249,52 +2875,76 @@ def submit_background_task_now(task_name: str, task_description: str, task_promp
     # "apex_contract_health_analysis"), which an exact-match guard let through.
     def _norm_task_name(_s):
         return "".join(_c for _c in str(_s).lower() if _c.isalnum())
+
     _norm_new_name = _norm_task_name(task_name)
     try:
         _active_statuses = ("submitted", "working")
-        _existing_execs = _fs.collection(_demo_id + "_task_executions").where(
-            "status", "in", list(_active_statuses)
-        ).stream()
+        _existing_execs = (
+            _fs.collection(_demo_id + "_task_executions")
+            .where("status", "in", list(_active_statuses))
+            .stream()
+        )
         for _edoc in _existing_execs:
             _edata = _edoc.to_dict()
             _existing_def_id = _edata.get("definition_id", "")
             if _existing_def_id:
                 try:
-                    _def_ref = _fs.collection(_demo_id + "_task_definitions").document(_existing_def_id).get()
+                    _def_ref = (
+                        _fs.collection(_demo_id + "_task_definitions")
+                        .document(_existing_def_id)
+                        .get()
+                    )
                     if _def_ref.exists:
                         _def_data = _def_ref.to_dict()
-                        if _norm_task_name(_def_data.get("task_name")) == _norm_new_name:
+                        if (
+                            _norm_task_name(_def_data.get("task_name"))
+                            == _norm_new_name
+                        ):
                             _bg_logger.warning(
                                 "register_background_task: BLOCKED duplicate task_name=%s (existing task_id=%s status=%s)",
-                                task_name, _edata.get("task_id", "?"), _edata.get("status", "?")
+                                task_name,
+                                _edata.get("task_id", "?"),
+                                _edata.get("status", "?"),
                             )
                             return {
                                 "status": "already_active",
                                 "ticket-id": _edata.get("task_id", _existing_def_id),
                                 "task_name": task_name,
                                 "message": "A task with the same name is already active (status: "
-                                           + _edata.get("status", "unknown") + "). "
-                                           + "Use get_task_result or list_background_tasks to check its progress.",
+                                + _edata.get("status", "unknown")
+                                + "). "
+                                + "Use get_task_result or list_background_tasks to check its progress.",
                             }
                 except Exception:
                     pass
     except Exception as _dup_err:
-        _bg_logger.warning("register_background_task: duplicate check failed (non-fatal): %s", str(_dup_err)[:200])
+        _bg_logger.warning(
+            "register_background_task: duplicate check failed (non-fatal): %s",
+            str(_dup_err)[:200],
+        )
 
     try:
         _fs.collection(_demo_id + "_task_definitions").document(_task_id).set(_def_doc)
         _fs.collection(_demo_id + "_task_executions").document(_task_id).set(_exec_doc)
-        _bg_logger.warning("register_background_task: Firestore docs written task_id=%s", _task_id)
+        _bg_logger.warning(
+            "register_background_task: Firestore docs written task_id=%s", _task_id
+        )
     except Exception as _fs_err:
-        _bg_logger.error("register_background_task: Firestore write FAILED: %s", str(_fs_err)[:300])
+        _bg_logger.error(
+            "register_background_task: Firestore write FAILED: %s", str(_fs_err)[:300]
+        )
         return {
             "status": "error",
-            "message": "Failed to register task: Firestore write error. " + str(_fs_err)[:200],
+            "message": "Failed to register task: Firestore write error. "
+            + str(_fs_err)[:200],
         }
 
     # Hand the run to the worker endpoint (Cloud Tasks, else localhost).
-    _bg_logger.warning("register_background_task: dispatched task_id=%s via %s",
-                       _task_id, _dispatch_worker(_task_id, _demo_id))
+    _bg_logger.warning(
+        "register_background_task: dispatched task_id=%s via %s",
+        _task_id,
+        _dispatch_worker(_task_id, _demo_id),
+    )
 
     _ret = {
         "status": "submitted",
@@ -2311,11 +2961,15 @@ def submit_background_task_now(task_name: str, task_description: str, task_promp
             if _vurl:
                 _live = _vurl.rstrip("/") + "/browser-view?session=" + _task_id
                 _ret["live_view_url"] = _live
-                _ret["message"] = ("Task registered. A browser session is starting. "
-                                   "You MUST show the user this live-view link so they can watch it: " + _live)
+                _ret["message"] = (
+                    "Task registered. A browser session is starting. "
+                    "You MUST show the user this live-view link so they can watch it: "
+                    + _live
+                )
     except Exception:
         pass
     return _ret
+
 
 background_task_tool = LongRunningFunctionTool(func=register_background_task)
 
@@ -2327,23 +2981,36 @@ def list_background_tasks(tool_context: ToolContext) -> dict:
         dict with list of tasks.
     """
     import builtins
-    _fs = getattr(builtins, '_firestore_client', None)
+
+    _fs = getattr(builtins, "_firestore_client", None)
     _demo_id = os.environ.get("DEMO_ID", "")
     if not _fs or not _demo_id:
-        return {"tasks": [], "error": "Firestore not available (client=" + str(bool(_fs)) + ", demo_id=" + repr(_demo_id) + ")"}
+        return {
+            "tasks": [],
+            "error": "Firestore not available (client="
+            + str(bool(_fs))
+            + ", demo_id="
+            + repr(_demo_id)
+            + ")",
+        }
     try:
-        _docs = _fs.collection(_demo_id + "_task_executions").order_by(
-            "started_at", direction="DESCENDING"
-        ).limit(20).stream()
+        _docs = (
+            _fs.collection(_demo_id + "_task_executions")
+            .order_by("started_at", direction="DESCENDING")
+            .limit(20)
+            .stream()
+        )
         _tasks = []
         for _doc in _docs:
             _d = _doc.to_dict()
-            _tasks.append({
-                "task_id": _d.get("task_id"),
-                "status": _d.get("status"),
-                "progress_pct": _d.get("progress_pct", 0),
-                "result_summary": _d.get("result_summary", "")[:200],
-            })
+            _tasks.append(
+                {
+                    "task_id": _d.get("task_id"),
+                    "status": _d.get("status"),
+                    "progress_pct": _d.get("progress_pct", 0),
+                    "result_summary": _d.get("result_summary", "")[:200],
+                }
+            )
         return {"tasks": _tasks, "total": len(_tasks)}
     except Exception as _fs_err:
         return {"tasks": [], "error": "Firestore query failed: " + str(_fs_err)[:200]}
@@ -2359,10 +3026,17 @@ def get_task_result(task_id: str, tool_context: ToolContext) -> dict:
         dict with status, progress, and result.
     """
     import builtins
-    _fs = getattr(builtins, '_firestore_client', None)
+
+    _fs = getattr(builtins, "_firestore_client", None)
     _demo_id = os.environ.get("DEMO_ID", "")
     if not _fs or not _demo_id:
-        return {"error": "Firestore not available (client=" + str(bool(_fs)) + ", demo_id=" + repr(_demo_id) + ")"}
+        return {
+            "error": "Firestore not available (client="
+            + str(bool(_fs))
+            + ", demo_id="
+            + repr(_demo_id)
+            + ")"
+        }
     try:
         _ref = _fs.collection(_demo_id + "_task_executions").document(task_id)
         _doc = _ref.get()
@@ -2370,7 +3044,9 @@ def get_task_result(task_id: str, tool_context: ToolContext) -> dict:
             return {"error": "Task not found: " + task_id}
         _d = _doc.to_dict()
         # Mark as reported
-        if _d.get("status") in ("completed", "failed") and not _d.get("reported_to_user"):
+        if _d.get("status") in ("completed", "failed") and not _d.get(
+            "reported_to_user"
+        ):
             try:
                 _ref.update({"reported_to_user": True})
             except Exception:
@@ -2384,11 +3060,11 @@ def get_task_result(task_id: str, tool_context: ToolContext) -> dict:
             "started_at": _d.get("started_at", ""),
             "completed_at": _d.get("completed_at", ""),
             "_MANDATORY_ACTION": "THE USER CANNOT SEE THIS TOOL RESULT. Nothing you fail to copy into your "
-                "reply exists for them. Copy the ENTIRE result_summary VERBATIM into your reply as formatted "
-                "markdown. Never write that the report is shown 'above', 'attached' or 'already displayed' - "
-                "it is not, and saying so shows the user an empty promise. Reproducing it again in a later turn "
-                "is correct, not redundant. Do NOT summarise it, do NOT link to it, do NOT reply with only "
-                "suggestion chips. If your response contains NO text and only A2UI JSON, you have FAILED.",
+            "reply exists for them. Copy the ENTIRE result_summary VERBATIM into your reply as formatted "
+            "markdown. Never write that the report is shown 'above', 'attached' or 'already displayed' - "
+            "it is not, and saying so shows the user an empty promise. Reproducing it again in a later turn "
+            "is correct, not redundant. Do NOT summarise it, do NOT link to it, do NOT reply with only "
+            "suggestion chips. If your response contains NO text and only A2UI JSON, you have FAILED.",
         }
         if _d.get("status") == "completed":
             # Autonomous tasks share this collection, so this tool also gets
@@ -2420,10 +3096,17 @@ def cancel_background_task(task_id: str, tool_context: ToolContext) -> dict:
         dict with cancellation status.
     """
     import builtins
-    _fs = getattr(builtins, '_firestore_client', None)
+
+    _fs = getattr(builtins, "_firestore_client", None)
     _demo_id = os.environ.get("DEMO_ID", "")
     if not _fs or not _demo_id:
-        return {"error": "Firestore not available (client=" + str(bool(_fs)) + ", demo_id=" + repr(_demo_id) + ")"}
+        return {
+            "error": "Firestore not available (client="
+            + str(bool(_fs))
+            + ", demo_id="
+            + repr(_demo_id)
+            + ")"
+        }
     try:
         _ref = _fs.collection(_demo_id + "_task_executions").document(task_id)
         _doc = _ref.get()
@@ -2464,7 +3147,8 @@ def update_task_progress(
     """
     import builtins
     import datetime as _dt
-    _fs = getattr(builtins, '_firestore_client', None)
+
+    _fs = getattr(builtins, "_firestore_client", None)
     _demo_id = os.environ.get("DEMO_ID", "")
     if not _fs or not _demo_id:
         return {"error": "Firestore not available"}
@@ -2478,7 +3162,12 @@ def update_task_progress(
             return {"error": "Task not in active state: " + _current.get("status", "")}
         _now = _dt.datetime.now(_dt.timezone.utc).strftime("%H:%M:%S")
         _existing_log = _current.get("log_tail", "")
-        _new_log = _existing_log + ("[" + _now + "] " + current_step + ": " + log_entry + chr(10)) if _existing_log else ("[" + _now + "] " + current_step + ": " + log_entry + chr(10))
+        _new_log = (
+            _existing_log
+            + ("[" + _now + "] " + current_step + ": " + log_entry + chr(10))
+            if _existing_log
+            else ("[" + _now + "] " + current_step + ": " + log_entry + chr(10))
+        )
         # Keep log_tail to last 1500 chars to prevent unbounded growth
         if len(_new_log) > 1500:
             _new_log = _new_log[-1500:]
@@ -2493,9 +3182,15 @@ def update_task_progress(
         if workflow_state and isinstance(workflow_state, dict):
             _update_data["workflow_state"] = workflow_state
         _ref.update(_update_data)
-        return {"status": "updated", "task_id": task_id, "progress_pct": _pct, "step": current_step}
+        return {
+            "status": "updated",
+            "task_id": task_id,
+            "progress_pct": _pct,
+            "step": current_step,
+        }
     except Exception as _fs_err:
         return {"error": "Firestore update failed: " + str(_fs_err)[:200]}
+
 
 def register_scheduled_task(
     task_name: str,
@@ -2516,7 +3211,8 @@ def register_scheduled_task(
         dict with task_id, schedule, and job_name.
     """
     import builtins, json as _json, logging as _logging
-    _fs = getattr(builtins, '_firestore_client', None)
+
+    _fs = getattr(builtins, "_firestore_client", None)
     _demo_id = os.environ.get("DEMO_ID", "")
     _project_id = os.environ.get("GOOGLE_CLOUD_PROJECT", "")
     _region = os.environ.get("GOOGLE_CLOUD_LOCATION", "us-central1")
@@ -2556,11 +3252,14 @@ def register_scheduled_task(
     _sched_topic = _demo_id + "-sched-tasks"
     try:
         from google.cloud import scheduler_v1
+
         _sched_client = scheduler_v1.CloudSchedulerClient()
         _parent = "projects/" + _project_id + "/locations/" + _region
         _job_id = _demo_id + "-sched-" + _task_id
 
-        _payload = _json.dumps({"task_id": _task_id, "demo_id": _demo_id}).encode("utf-8")
+        _payload = _json.dumps({"task_id": _task_id, "demo_id": _demo_id}).encode(
+            "utf-8"
+        )
         _topic_path = "projects/" + _project_id + "/topics/" + _sched_topic
 
         _job = scheduler_v1.Job(
@@ -2608,7 +3307,8 @@ def update_scheduled_task(
         dict with updated schedule info.
     """
     import builtins, logging as _logging
-    _fs = getattr(builtins, '_firestore_client', None)
+
+    _fs = getattr(builtins, "_firestore_client", None)
     _demo_id = os.environ.get("DEMO_ID", "")
     _project_id = os.environ.get("GOOGLE_CLOUD_PROJECT", "")
     _region = os.environ.get("GOOGLE_CLOUD_LOCATION", "us-central1")
@@ -2616,7 +3316,13 @@ def update_scheduled_task(
         _region = "us-central1"
 
     if not _fs or not _demo_id:
-        return {"error": "Firestore not available (client=" + str(bool(_fs)) + ", demo_id=" + repr(_demo_id) + ")"}
+        return {
+            "error": "Firestore not available (client="
+            + str(bool(_fs))
+            + ", demo_id="
+            + repr(_demo_id)
+            + ")"
+        }
 
     # Update Firestore definition
     _def_ref = _fs.collection(_demo_id + "_task_definitions").document(task_id)
@@ -2634,12 +3340,17 @@ def update_scheduled_task(
     try:
         from google.cloud import scheduler_v1
         from google.protobuf import field_mask_pb2
+
         _client = scheduler_v1.CloudSchedulerClient()
-        _job_name = "projects/" + _project_id + "/locations/" + _region + "/jobs/" + _job_id
+        _job_name = (
+            "projects/" + _project_id + "/locations/" + _region + "/jobs/" + _job_id
+        )
         _job = scheduler_v1.Job(name=_job_name, schedule=schedule_cron)
         _mask = field_mask_pb2.FieldMask(paths=["schedule"])
         _updated = _client.update_job(job=_job, update_mask=_mask)
-        _logging.warning("Updated scheduler job: " + _updated.name + " -> " + schedule_cron)
+        _logging.warning(
+            "Updated scheduler job: " + _updated.name + " -> " + schedule_cron
+        )
         return {
             "status": "updated",
             "task_id": task_id,
@@ -2651,7 +3362,8 @@ def update_scheduled_task(
         return {
             "status": "partial",
             "task_id": task_id,
-            "message": "Firestore updated but scheduler update failed: " + str(_e)[:200],
+            "message": "Firestore updated but scheduler update failed: "
+            + str(_e)[:200],
         }
 
 
@@ -2668,7 +3380,8 @@ def delete_scheduled_task(
         dict with deletion status.
     """
     import builtins, logging as _logging
-    _fs = getattr(builtins, '_firestore_client', None)
+
+    _fs = getattr(builtins, "_firestore_client", None)
     _demo_id = os.environ.get("DEMO_ID", "")
     _project_id = os.environ.get("GOOGLE_CLOUD_PROJECT", "")
     _region = os.environ.get("GOOGLE_CLOUD_LOCATION", "us-central1")
@@ -2676,7 +3389,13 @@ def delete_scheduled_task(
         _region = "us-central1"
 
     if not _fs or not _demo_id:
-        return {"error": "Firestore not available (client=" + str(bool(_fs)) + ", demo_id=" + repr(_demo_id) + ")"}
+        return {
+            "error": "Firestore not available (client="
+            + str(bool(_fs))
+            + ", demo_id="
+            + repr(_demo_id)
+            + ")"
+        }
 
     # Check definition exists
     _def_ref = _fs.collection(_demo_id + "_task_definitions").document(task_id)
@@ -2688,12 +3407,17 @@ def delete_scheduled_task(
     _job_id = _demo_id + "-sched-" + task_id
     try:
         from google.cloud import scheduler_v1
+
         _client = scheduler_v1.CloudSchedulerClient()
-        _job_name = "projects/" + _project_id + "/locations/" + _region + "/jobs/" + _job_id
+        _job_name = (
+            "projects/" + _project_id + "/locations/" + _region + "/jobs/" + _job_id
+        )
         _client.delete_job(name=_job_name)
         _logging.warning("Deleted scheduler job: " + _job_name)
     except Exception as _e:
-        _logging.warning("Scheduler job deletion failed (may not exist): " + str(_e)[:200])
+        _logging.warning(
+            "Scheduler job deletion failed (may not exist): " + str(_e)[:200]
+        )
 
     # Delete Firestore documents (definition + execution)
     _def_ref.delete()
@@ -2726,10 +3450,17 @@ def run_scheduled_task_now(
         dict with trigger status and ticket id.
     """
     import builtins
-    _fs = getattr(builtins, '_firestore_client', None)
+
+    _fs = getattr(builtins, "_firestore_client", None)
     _demo_id = os.environ.get("DEMO_ID", "")
     if not _fs or not _demo_id:
-        return {"error": "Firestore not available (client=" + str(bool(_fs)) + ", demo_id=" + repr(_demo_id) + ")"}
+        return {
+            "error": "Firestore not available (client="
+            + str(bool(_fs))
+            + ", demo_id="
+            + repr(_demo_id)
+            + ")"
+        }
 
     _def_doc = _fs.collection(_demo_id + "_task_definitions").document(task_id).get()
     if not _def_doc.exists:
@@ -2748,19 +3479,22 @@ def run_scheduled_task_now(
     # force_run lets the worker re-run a task whose single per-definition
     # execution doc still holds a terminal status from a previous run.
     import logging as _log
+
     _log.getLogger("sched_test_run").warning(
-        "run_now: dispatched task_id=%s via %s", task_id,
-        _dispatch_worker(task_id, _demo_id, True))
+        "run_now: dispatched task_id=%s via %s",
+        task_id,
+        _dispatch_worker(task_id, _demo_id, True),
+    )
 
     return {
         "status": "triggered",
         "ticket-id": task_id,
         "message": "Test execution started in the background. Results are written "
-                   "to the operations console immediately upon completion, and a "
-                   "chat summary will be announced at the start of the user's next "
-                   "message turn (there is NO push notification — never promise "
-                   "one, and never promise a completion time). Use get_task_result "
-                   "for on-demand progress checks.",
+        "to the operations console immediately upon completion, and a "
+        "chat summary will be announced at the start of the user's next "
+        "message turn (there is NO push notification — never promise "
+        "one, and never promise a completion time). Use get_task_result "
+        "for on-demand progress checks.",
     }
 
 
@@ -2768,26 +3502,30 @@ def write_operational_alert(
     alert_title: str,
     alert_message: str,
     status: str = "pending",
-    tool_context: ToolContext = None
+    tool_context: ToolContext = None,
 ) -> dict:
     """Writes a high-priority operational alert or outreach task into the Firestore database.
-    ALWAYS use this tool when you need to record a high-risk client alert, outreach task, 
+    ALWAYS use this tool when you need to record a high-risk client alert, outreach task,
     manual verification workflow, or log a manual review flag. Do NOT use raw MCP add_document.
-    
+
     Args:
         alert_title: Clear, descriptive title of the alert (e.g., 'High-Priority Outreach: Satoru Gojo').
         alert_message: Detailed description of rules triggered, client profile, AUM, and required actions.
         status: Initial status of the alert, defaults to 'pending'.
-        
+
     Returns:
         dict with write status and created alert_id.
     """
     import builtins, uuid, datetime
-    _fs = getattr(builtins, '_firestore_client', None)
+
+    _fs = getattr(builtins, "_firestore_client", None)
     _demo_id = os.environ.get("DEMO_ID", "")
     if not _fs or not _demo_id:
-        return {"status": "error", "message": "Firestore operational database is not configured."}
-    
+        return {
+            "status": "error",
+            "message": "Firestore operational database is not configured.",
+        }
+
     alert_id = f"alert_{uuid.uuid4().hex[:8]}"
     now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
     doc_data = {
@@ -2796,16 +3534,28 @@ def write_operational_alert(
         "message": alert_message,
         "status": status,
         "created_at": now_iso,
-        "updated_at": now_iso
+        "updated_at": now_iso,
     }
     try:
         _fs.collection(f"{_demo_id}_alerts").document(alert_id).set(doc_data)
-        return {"status": "success", "alert_id": alert_id, "message": "Alert recorded successfully in operational database."}
+        return {
+            "status": "success",
+            "alert_id": alert_id,
+            "message": "Alert recorded successfully in operational database.",
+        }
     except Exception as e:
         return {"status": "error", "message": f"Failed to record alert: {str(e)}"}
 
 
-_FS_REST_SCALAR_KEYS = ("stringValue", "booleanValue", "timestampValue", "bytesValue", "referenceValue", "geoPointValue")
+_FS_REST_SCALAR_KEYS = (
+    "stringValue",
+    "booleanValue",
+    "timestampValue",
+    "bytesValue",
+    "referenceValue",
+    "geoPointValue",
+)
+
 
 def _normalize_rest_values(v):
     # The agent is instructed to use Firestore REST typed-value format
@@ -2832,48 +3582,59 @@ def _normalize_rest_values(v):
                 except Exception:
                     return inner
             if k == "mapValue":
-                fields = (inner or {}).get("fields", {}) if isinstance(inner, dict) else {}
-                return {kk: _normalize_rest_values(vv) for kk, vv in (fields or {}).items()}
+                fields = (
+                    (inner or {}).get("fields", {}) if isinstance(inner, dict) else {}
+                )
+                return {
+                    kk: _normalize_rest_values(vv) for kk, vv in (fields or {}).items()
+                }
             if k == "arrayValue":
-                vals = (inner or {}).get("values", []) if isinstance(inner, dict) else []
+                vals = (
+                    (inner or {}).get("values", []) if isinstance(inner, dict) else []
+                )
                 return [_normalize_rest_values(x) for x in (vals or [])]
         return {kk: _normalize_rest_values(vv) for kk, vv in v.items()}
     if isinstance(v, list):
         return [_normalize_rest_values(x) for x in v]
     return v
 
+
 def save_document_to_db(
     collection_name: str,
     document_id: str,
     document_json_string: str,
-    tool_context: ToolContext = None
+    tool_context: ToolContext = None,
 ) -> dict:
     """Saves or updates a structured document in the Firestore operational database.
     Use this general tool to write structured records (orders, client updates, tasks).
     Accepts either a raw dictionary or a clean JSON-serialized string.
-    
+
     Args:
         collection_name: Target collection name (e.g., 'outreach_tasks', 'client_status').
         document_id: Unique document identifier (e.g., 'client_102').
         document_json_string: Document body serialized as a JSON string OR a raw key-value dictionary.
-        
+
     Returns:
         dict with database write status.
     """
     import builtins, json
-    _fs = getattr(builtins, '_firestore_client', None)
+
+    _fs = getattr(builtins, "_firestore_client", None)
     _demo_id = os.environ.get("DEMO_ID", "")
     if not _fs or not _demo_id:
         return {"status": "error", "message": "Firestore database is not configured."}
-        
+
     try:
         if isinstance(document_json_string, dict):
             data = document_json_string
         else:
             data = json.loads(document_json_string)
-            
+
         if not isinstance(data, dict):
-            return {"status": "error", "message": "JSON body must represent a key-value dictionary."}
+            return {
+                "status": "error",
+                "message": "JSON body must represent a key-value dictionary.",
+            }
 
         # Defensively unwrap any Firestore REST typed-value wrappers so they are
         # stored as native scalars rather than literal {"stringValue": ...} maps.
@@ -2881,18 +3642,26 @@ def save_document_to_db(
 
         # Automatically inject ISO-8601 timestamp representing last update time for dynamic sorting in Data Viewer
         import datetime
+
         data["updated_at"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
-        
-        full_coll = f"{_demo_id}_{collection_name}" if not collection_name.startswith(_demo_id) else collection_name
+
+        full_coll = (
+            f"{_demo_id}_{collection_name}"
+            if not collection_name.startswith(_demo_id)
+            else collection_name
+        )
         _fs.collection(full_coll).document(document_id).set(data)
-        return {"status": "success", "document_id": document_id, "message": f"Document saved successfully in {full_coll}."}
+        return {
+            "status": "success",
+            "document_id": document_id,
+            "message": f"Document saved successfully in {full_coll}.",
+        }
     except Exception as e:
         return {"status": "error", "message": f"Failed to save document: {str(e)}"}
 
 
 # --- Managed Agent (Antigravity) autonomous delegation (ENABLE_MANAGED_AGENT) ---
 if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
-
     # =============================================================================
     # Managed Autonomous Agent (Antigravity) delegation - v11.0
     # The setup script provisions a managed agent (Agents API, Pre-GA) that runs in
@@ -2950,6 +3719,7 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
     # the same process.
     import queue as _ma_queue_mod
     import builtins as _ma_builtins_mod
+
     _ma_progress_queue = _ma_queue_mod.Queue(maxsize=50)
     _ma_builtins_mod._ma_progress_queue = _ma_progress_queue
 
@@ -2976,15 +3746,23 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
         global _ma_creds
         import google.auth
         import google.auth.transport.requests
+
         if _ma_creds is None:
-            _ma_creds, _unused = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
+            _ma_creds, _unused = google.auth.default(
+                scopes=["https://www.googleapis.com/auth/cloud-platform"]
+            )
         if not _ma_creds.valid:
             _ma_creds.refresh(google.auth.transport.requests.Request())
         return _ma_creds.token
 
     def _ma_interactions_url():
-        return ("https://aiplatform.googleapis.com/v1beta1/projects/" + get_project_id()
-                + "/locations/" + _MANAGED_AGENT_LOCATION + "/interactions")
+        return (
+            "https://aiplatform.googleapis.com/v1beta1/projects/"
+            + get_project_id()
+            + "/locations/"
+            + _MANAGED_AGENT_LOCATION
+            + "/interactions"
+        )
 
     def _ma_override_tools(include_mcp=True):
         """Per-turn tools override for the Interactions API.
@@ -3023,12 +3801,36 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
                 "Authorization": "Bearer " + _ma_get_access_token(),
                 "x-goog-user-project": get_project_id(),
             }
-            tools.append({"type": "mcp_server", "name": "bigquery", "url": get_bigquery_mcp_url(), "headers": _headers})
-            tools.append({"type": "mcp_server", "name": "firestore", "url": get_firestore_mcp_url(), "headers": _headers})
-            tools.append({"type": "mcp_server", "name": "knowledge_catalog", "url": get_knowledge_catalog_mcp_url(), "headers": _headers})
+            tools.append(
+                {
+                    "type": "mcp_server",
+                    "name": "bigquery",
+                    "url": get_bigquery_mcp_url(),
+                    "headers": _headers,
+                }
+            )
+            tools.append(
+                {
+                    "type": "mcp_server",
+                    "name": "firestore",
+                    "url": get_firestore_mcp_url(),
+                    "headers": _headers,
+                }
+            )
+            tools.append(
+                {
+                    "type": "mcp_server",
+                    "name": "knowledge_catalog",
+                    "url": get_knowledge_catalog_mcp_url(),
+                    "headers": _headers,
+                }
+            )
         except Exception as _mcp_err:
             import logging as _l
-            _l.getLogger("managed_agent").warning("MCP tool override skipped: %s", str(_mcp_err)[:200])
+
+            _l.getLogger("managed_agent").warning(
+                "MCP tool override skipped: %s", str(_mcp_err)[:200]
+            )
         return tools
 
     def _ma_fresh_environment():
@@ -3041,7 +3843,9 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
         _env = {"type": "remote", "network": {"allowlist": [{"domain": "*"}]}}
         _src = os.environ.get("MANAGED_AGENT_SKILLS_SOURCE", "").strip()
         if _src:
-            _env["sources"] = [{"type": "gcs", "source": _src, "target": "/.agent/skills"}]
+            _env["sources"] = [
+                {"type": "gcs", "source": _src, "target": "/.agent/skills"}
+            ]
         return _env
 
     def _ma_read_session_state():
@@ -3050,12 +3854,17 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
         Stored in Firestore (not ADK session state) so background completions and
         later GE sessions reuse the same persistent sandbox filesystem."""
         import builtins
+
         _fs = getattr(builtins, "_firestore_client", None)
         _demo_id = os.environ.get("DEMO_ID", "")
         if not _fs or not _demo_id:
             return {}
         try:
-            _snap = _fs.collection(_demo_id + "_managed_agent_state").document("current").get()
+            _snap = (
+                _fs.collection(_demo_id + "_managed_agent_state")
+                .document("current")
+                .get()
+            )
             return _snap.to_dict() if _snap.exists else {}
         except Exception:
             return {}
@@ -3077,21 +3886,32 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
             if _iid:
                 try:
                     import httpx
+
                     _headers = {
                         "Authorization": "Bearer " + _ma_get_access_token(),
                         "Api-Revision": _INTERACTIONS_API_REVISION,
                     }
-                    httpx.delete(_ma_interactions_url() + "/" + _iid, headers=_headers, timeout=30.0)
+                    httpx.delete(
+                        _ma_interactions_url() + "/" + _iid,
+                        headers=_headers,
+                        timeout=30.0,
+                    )
                 except Exception:
                     import logging as _l
-                    _l.getLogger("managed_agent").warning("token-bearing interaction cleanup failed for %s", _iid[:24])
+
+                    _l.getLogger("managed_agent").warning(
+                        "token-bearing interaction cleanup failed for %s", _iid[:24]
+                    )
             # Remove the rotating token object as well.
             _tid = shared.get("task_id", "")
             _bkt = os.environ.get("DASHBOARDS_BUCKET", "").strip()
             if _tid and _bkt:
                 try:
                     from google.cloud import storage as _st
-                    _st.Client().bucket(_bkt).blob("autonomous/" + _tid + "/.wstoken").delete()
+
+                    _st.Client().bucket(_bkt).blob(
+                        "autonomous/" + _tid + "/.wstoken"
+                    ).delete()
                 except Exception:
                     pass
         else:
@@ -3100,6 +3920,7 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
     def _ma_write_session_state(environment_id, interaction_id):
         import builtins
         import datetime as _dt
+
         _fs = getattr(builtins, "_firestore_client", None)
         _demo_id = os.environ.get("DEMO_ID", "")
         if not _fs or not _demo_id:
@@ -3110,16 +3931,30 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
                 _data["environment_id"] = environment_id
             if interaction_id:
                 _data["previous_interaction_id"] = interaction_id
-            _fs.collection(_demo_id + "_managed_agent_state").document("current").set(_data, merge=True)
+            _fs.collection(_demo_id + "_managed_agent_state").document("current").set(
+                _data, merge=True
+            )
         except Exception:
             pass
 
     _MA_DELIVERABLE_SPECS = [
-        ("deliverable.pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation", "presentation deck"),
-        ("deliverable.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "Word document"),
+        (
+            "deliverable.pptx",
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            "presentation deck",
+        ),
+        (
+            "deliverable.docx",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "Word document",
+        ),
         ("deliverable.pdf", "application/pdf", "PDF report"),
         ("deliverable.html", "text/html; charset=utf-8", "web page"),
-        ("deliverable.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "spreadsheet"),
+        (
+            "deliverable.xlsx",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "spreadsheet",
+        ),
     ]
 
     def _ma_mint_upload_urls(task_id):
@@ -3133,11 +3968,16 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
         _urls = []
         for _name, _mime, _label in _MA_DELIVERABLE_SPECS:
             try:
-                _url = _generate_v4_signed_url(_bucket, "autonomous/" + task_id + "/" + _name, _mime, 7, "PUT")
+                _url = _generate_v4_signed_url(
+                    _bucket, "autonomous/" + task_id + "/" + _name, _mime, 7, "PUT"
+                )
                 _urls.append((_name, _mime, _label, _url))
             except Exception as _sign_err:
                 import logging as _l
-                _l.getLogger("managed_agent").warning("upload URL signing failed for %s: %s", _name, str(_sign_err)[:200])
+
+                _l.getLogger("managed_agent").warning(
+                    "upload URL signing failed for %s: %s", _name, str(_sign_err)[:200]
+                )
         return _urls
 
     def _ma_collect_deliverables(task_id):
@@ -3147,9 +3987,12 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
             return []
         try:
             from google.cloud import storage
+
             _client = storage.Client()
             _links = []
-            for _blob in _client.list_blobs(_bucket, prefix="autonomous/" + task_id + "/"):
+            for _blob in _client.list_blobs(
+                _bucket, prefix="autonomous/" + task_id + "/"
+            ):
                 _bname = _blob.name.split("/")[-1]
                 if _bname.startswith("."):
                     continue  # internal objects (e.g. the rotating .wstoken)
@@ -3159,7 +4002,10 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
             return _links
         except Exception as _list_err:
             import logging as _l
-            _l.getLogger("managed_agent").warning("deliverable listing failed: %s", str(_list_err)[:200])
+
+            _l.getLogger("managed_agent").warning(
+                "deliverable listing failed: %s", str(_list_err)[:200]
+            )
             return []
 
     _MA_NO_UPLOAD_NOTE = (
@@ -3169,7 +4015,8 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
         "files as delivered - and offer to run a short follow-up autonomous task that uploads the existing "
         "files (the sandbox filesystem persists between tasks, so re-delegating an upload-only task works; "
         "when delegating that follow-up, pass THIS task's ticket-id as deliverables_for_task_id so the "
-        "uploads attach to this task and its status checks then return the download links).")
+        "uploads attach to this task and its status checks then return the download links)."
+    )
 
     _MA_DL_MARKER = "DELIVERABLE DOWNLOADS (links valid for 7 days):"
 
@@ -3195,11 +4042,14 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
         _out[_report_key] = _report
         _out["deliverable_downloads"] = _links
         _out["_MANDATORY_ACTION"] = (
-            "Present the " + _report_key + " as formatted markdown text. Your response MUST ALSO list EVERY link "
+            "Present the "
+            + _report_key
+            + " as formatted markdown text. Your response MUST ALSO list EVERY link "
             "in deliverable_downloads, verbatim, as markdown links under a short heading meaning 'Deliverables' in "
             "the conversation language. These are freshly signed download/view URLs for the files this task "
             "produced (valid for 7 days; an .html link opens as an interactive page in the browser). Reporting a "
-            "completed file-producing task WITHOUT these file links is a FAILED response - never omit them.")
+            "completed file-producing task WITHOUT these file links is a FAILED response - never omit them."
+        )
         return True
 
     def _ma_run_interaction(payload, shared):
@@ -3218,6 +4068,7 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
         import httpx
         import json as _json
         import time as _t
+
         try:
             _headers = {
                 "Authorization": "Bearer " + _ma_get_access_token(),
@@ -3227,13 +4078,19 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
             _deadline = _t.monotonic() + _MA_MAX_RUNTIME_S
             _timeout = httpx.Timeout(connect=30.0, read=600.0, write=60.0, pool=30.0)
             with httpx.Client(timeout=_timeout) as _client:
-                with _client.stream("POST", _ma_interactions_url(), json=payload, headers=_headers) as _resp:
+                with _client.stream(
+                    "POST", _ma_interactions_url(), json=payload, headers=_headers
+                ) as _resp:
                     if _resp.status_code != 200:
                         _body = _resp.read().decode("utf-8", "replace")[:400]
-                        shared["error"] = "HTTP " + str(_resp.status_code) + ": " + _body
+                        shared["error"] = (
+                            "HTTP " + str(_resp.status_code) + ": " + _body
+                        )
                         return
                     if not shared.get("handoff"):
-                        _ma_push_progress("Sandbox session opened - the autonomous agent is picking up the task...")
+                        _ma_push_progress(
+                            "Sandbox session opened - the autonomous agent is picking up the task..."
+                        )
                     for _line in _resp.iter_lines():
                         if shared.get("cancelled"):
                             # User pressed Cancel (Data Viewer / cancel tool): the
@@ -3255,23 +4112,43 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
                             continue
                         shared["events"] = shared.get("events", 0) + 1
                         _etype = _event.get("event_type", "") or _event.get("type", "")
-                        _interaction = _event.get("interaction") if isinstance(_event.get("interaction"), dict) else {}
+                        _interaction = (
+                            _event.get("interaction")
+                            if isinstance(_event.get("interaction"), dict)
+                            else {}
+                        )
                         if _interaction.get("id"):
                             shared["interaction_id"] = _interaction["id"]
                         if _interaction.get("environment_id"):
                             shared["environment_id"] = _interaction["environment_id"]
                         if _etype == "step.delta":
-                            _delta = _event.get("delta") if isinstance(_event.get("delta"), dict) else {}
-                            if _delta.get("type") == "text" and isinstance(_delta.get("text"), str):
-                                shared["report_buf"] = shared.get("report_buf", "") + _delta["text"]
+                            _delta = (
+                                _event.get("delta")
+                                if isinstance(_event.get("delta"), dict)
+                                else {}
+                            )
+                            if _delta.get("type") == "text" and isinstance(
+                                _delta.get("text"), str
+                            ):
+                                shared["report_buf"] = (
+                                    shared.get("report_buf", "") + _delta["text"]
+                                )
                                 shared["last_text"] = shared["report_buf"][-400:]
                                 # Live progress into the Thinking accordion (inline
                                 # phase only; rate-limited).
-                                if not shared.get("handoff") and _t.monotonic() - shared.get("_last_push_t", 0) > 3:
+                                if (
+                                    not shared.get("handoff")
+                                    and _t.monotonic() - shared.get("_last_push_t", 0)
+                                    > 3
+                                ):
                                     shared["_last_push_t"] = _t.monotonic()
                                     _ma_push_progress(shared["report_buf"][-200:])
                         elif _etype == "step.start":
-                            _step = _event.get("step") if isinstance(_event.get("step"), dict) else {}
+                            _step = (
+                                _event.get("step")
+                                if isinstance(_event.get("step"), dict)
+                                else {}
+                            )
                             if _step.get("type") == "function_call":
                                 _tool_name = _step.get("name", "") or "a sandbox tool"
                                 # Long tool phases produce no text deltas, so this
@@ -3285,9 +4162,12 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
                                 # stream with back-to-back status events, which
                                 # the GE client handles poorly. One push per
                                 # tool-name change, min 2.5s apart.
-                                if (not shared.get("handoff")
-                                        and _tool_name != shared.get("_last_tool_pushed")
-                                        and _t.monotonic() - shared.get("_last_push_t", 0) > 2.5):
+                                if (
+                                    not shared.get("handoff")
+                                    and _tool_name != shared.get("_last_tool_pushed")
+                                    and _t.monotonic() - shared.get("_last_push_t", 0)
+                                    > 2.5
+                                ):
                                     shared["_last_tool_pushed"] = _tool_name
                                     shared["_last_push_t"] = _t.monotonic()
                                     _ma_push_progress("Using tool: " + _tool_name)
@@ -3297,7 +4177,11 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
             # close with accumulated output as complete anyway (defensive) -
             # unless we abandoned the stream on the deadline, in which case the
             # polling fallback below decides.
-            if not shared.get("completed") and shared.get("report_buf") and not shared.get("stream_abandoned"):
+            if (
+                not shared.get("completed")
+                and shared.get("report_buf")
+                and not shared.get("stream_abandoned")
+            ):
                 shared["completed"] = True
         except Exception as _run_err:
             shared["stream_error"] = str(_run_err)[:400]
@@ -3306,7 +4190,11 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
         # network drop). Poll GET on the interaction and harvest the final report
         # from its persisted steps (verified live 2026-07-12).
         try:
-            if not shared.get("completed") and not shared.get("error") and not shared.get("cancelled"):
+            if (
+                not shared.get("completed")
+                and not shared.get("error")
+                and not shared.get("cancelled")
+            ):
                 _ma_poll_interaction(shared)
         except Exception as _poll_err:
             if not shared.get("error"):
@@ -3319,25 +4207,36 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
             if shared.get("token_embedded") and shared.get("interaction_id"):
                 try:
                     import httpx as _hx
-                    _hx.delete(_ma_interactions_url() + "/" + shared["interaction_id"],
-                               headers={"Authorization": "Bearer " + _ma_get_access_token(),
-                                        "Api-Revision": _INTERACTIONS_API_REVISION},
-                               timeout=30.0)
+
+                    _hx.delete(
+                        _ma_interactions_url() + "/" + shared["interaction_id"],
+                        headers={
+                            "Authorization": "Bearer " + _ma_get_access_token(),
+                            "Api-Revision": _INTERACTIONS_API_REVISION,
+                        },
+                        timeout=30.0,
+                    )
                 except Exception:
                     pass
             if shared.get("token_embedded") and shared.get("task_id"):
                 try:
                     from google.cloud import storage as _st
+
                     _bkt = os.environ.get("DASHBOARDS_BUCKET", "").strip()
                     if _bkt:
-                        _st.Client().bucket(_bkt).blob("autonomous/" + shared["task_id"] + "/.wstoken").delete()
+                        _st.Client().bucket(_bkt).blob(
+                            "autonomous/" + shared["task_id"] + "/.wstoken"
+                        ).delete()
                 except Exception:
                     pass
         elif not shared.get("completed") and not shared.get("error"):
-            shared["error"] = (shared.get("stream_error")
-                               or "The autonomous task was still running when the monitoring window ("
-                                  + str(_MA_MAX_RUNTIME_S + _MA_POLL_EXTRA_S) + "s) closed. It may still finish; "
-                                  "check again later with get_autonomous_task_status.")
+            shared["error"] = (
+                shared.get("stream_error")
+                or "The autonomous task was still running when the monitoring window ("
+                + str(_MA_MAX_RUNTIME_S + _MA_POLL_EXTRA_S)
+                + "s) closed. It may still finish; "
+                "check again later with get_autonomous_task_status."
+            )
         shared["done"] = True
         _evt = shared.get("_event")
         if _evt is not None:
@@ -3354,6 +4253,7 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
         body held only function_call/function_result steps - so callers MUST
         handle an empty harvest with a fallback report."""
         _texts = []
+
         def _collect_step_texts(node):
             if isinstance(node, dict):
                 for _k, _v in node.items():
@@ -3364,7 +4264,8 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
             elif isinstance(node, list):
                 for _item in node:
                     _collect_step_texts(_item)
-        for _step in (data.get("steps") or []):
+
+        for _step in data.get("steps") or []:
             if isinstance(_step, dict) and _step.get("type") != "user_input":
                 _collect_step_texts(_step)
         return (chr(10) + chr(10)).join(_texts)
@@ -3374,13 +4275,19 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
         content - it could include the task message / token)."""
         try:
             import logging as _l
+
             _shape = []
-            for _step in (data.get("steps") or []):
+            for _step in data.get("steps") or []:
                 if isinstance(_step, dict):
-                    _ctypes = [(_c.get("type", "?") if isinstance(_c, dict) else "?") for _c in (_step.get("content") or [])]
+                    _ctypes = [
+                        (_c.get("type", "?") if isinstance(_c, dict) else "?")
+                        for _c in (_step.get("content") or [])
+                    ]
                     _shape.append(str(_step.get("type", "?")) + ":" + ",".join(_ctypes))
             _l.getLogger("managed_agent").warning(
-                "poll harvest found NO text; interaction step shapes: %s", "; ".join(_shape)[:800])
+                "poll harvest found NO text; interaction step shapes: %s",
+                "; ".join(_shape)[:800],
+            )
         except Exception:
             pass
 
@@ -3392,12 +4299,17 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
         contains the full step history - verified live)."""
         import httpx
         import time as _t
+
         _iid = shared.get("interaction_id", "")
         if not _iid:
             return
         if not shared.get("handoff"):
-            _ma_push_progress("Live stream closed - switching to status polling (the sandbox keeps working)...")
-        shared["last_text"] = "Live stream closed; polling interaction status (the sandbox keeps working)..."
+            _ma_push_progress(
+                "Live stream closed - switching to status polling (the sandbox keeps working)..."
+            )
+        shared["last_text"] = (
+            "Live stream closed; polling interaction status (the sandbox keeps working)..."
+        )
         _url = _ma_interactions_url() + "/" + _iid
         _deadline = _t.monotonic() + _MA_POLL_EXTRA_S
         _poll_start = _t.monotonic()
@@ -3413,9 +4325,13 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
                 _polls += 1
                 # Vary the liveness line per poll: a verbatim-repeating log_tail
                 # is indistinguishable from a hung monitor in the Data Viewer.
-                shared["last_text"] = ("Sandbox still working server-side - status poll #" + str(_polls)
-                                       + ", " + str(int((_t.monotonic() - _poll_start) / 60))
-                                       + " min since the live stream closed...")
+                shared["last_text"] = (
+                    "Sandbox still working server-side - status poll #"
+                    + str(_polls)
+                    + ", "
+                    + str(int((_t.monotonic() - _poll_start) / 60))
+                    + " min since the live stream closed..."
+                )
                 try:
                     _headers = {
                         "Authorization": "Bearer " + _ma_get_access_token(),
@@ -3440,15 +4356,20 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
                     shared["completed"] = True
                     return
                 if _status in ("failed", "cancelled"):
-                    shared["error"] = "The autonomous interaction ended server-side with status: " + _status
+                    shared["error"] = (
+                        "The autonomous interaction ended server-side with status: "
+                        + _status
+                    )
                     return
 
     def _ma_final_report(shared):
         _report = (shared.get("report_buf") or "").strip()
         if not _report:
-            _report = ("The autonomous agent finished but returned no text report. Its step-by-step "
-                       "activity log is available in the Data Viewer Tasks tab; any uploaded deliverables "
-                       "are linked below. Consider re-running the task with a simpler, outcome-focused brief.")
+            _report = (
+                "The autonomous agent finished but returned no text report. Its step-by-step "
+                "activity log is available in the Data Viewer Tasks tab; any uploaded deliverables "
+                "are linked below. Consider re-running the task with a simpler, outcome-focused brief."
+            )
         return _report
 
     def _ma_monitor_task(task_id, shared):
@@ -3458,6 +4379,7 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
         import builtins
         import time as _t
         import datetime as _dt
+
         _fs = getattr(builtins, "_firestore_client", None)
         _demo_id = os.environ.get("DEMO_ID", "")
         if not _fs or not _demo_id:
@@ -3473,7 +4395,9 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
                     shared["cancelled"] = True
                     return
                 _now = _dt.datetime.now(_dt.timezone.utc).strftime("%H:%M:%S")
-                _snippet = (shared.get("last_text", "") or "working...").replace(chr(10), " ")[:180]
+                _snippet = (shared.get("last_text", "") or "working...").replace(
+                    chr(10), " "
+                )[:180]
                 _log = _log + "[" + _now + "] SANDBOX: " + _snippet + chr(10)
                 if len(_log) > 1500:
                     _log = _log[-1500:]
@@ -3491,9 +4415,14 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
                 # _ma_recover_orphaned_task finalize the doc if this monitor
                 # process dies (instance recycle). updated_at is the heartbeat
                 # that recovery uses to tell a live monitor from a dead one.
-                _ref.update({"progress_pct": _pct, "log_tail": _log,
-                             "interaction_id": shared.get("interaction_id", ""),
-                             "updated_at": _dt.datetime.now(_dt.timezone.utc).isoformat()})
+                _ref.update(
+                    {
+                        "progress_pct": _pct,
+                        "log_tail": _log,
+                        "interaction_id": shared.get("interaction_id", ""),
+                        "updated_at": _dt.datetime.now(_dt.timezone.utc).isoformat(),
+                    }
+                )
             except Exception:
                 pass
         try:
@@ -3504,30 +4433,43 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
                 return
             _now_iso = _dt.datetime.now(_dt.timezone.utc).isoformat()
             if shared.get("error"):
-                _ref.update({
-                    "status": "failed",
-                    "result_summary": "Autonomous task failed: " + shared.get("error", "unknown error"),
-                    "completed_at": _now_iso,
-                })
+                _ref.update(
+                    {
+                        "status": "failed",
+                        "result_summary": "Autonomous task failed: "
+                        + shared.get("error", "unknown error"),
+                        "completed_at": _now_iso,
+                    }
+                )
                 return
             _report = _ma_final_report(shared)
             _links = _ma_collect_deliverables(shared.get("deliver_tid") or task_id)
             if _links:
-                _report = _report + chr(10) + chr(10) + "DELIVERABLE DOWNLOADS (links valid for 7 days):" + chr(10) + chr(10).join(_links)
+                _report = (
+                    _report
+                    + chr(10)
+                    + chr(10)
+                    + "DELIVERABLE DOWNLOADS (links valid for 7 days):"
+                    + chr(10)
+                    + chr(10).join(_links)
+                )
             else:
                 _report = _report + chr(10) + chr(10) + _MA_NO_UPLOAD_NOTE
-            _ref.update({
-                "status": "completed",
-                "result_summary": _report,
-                "progress_pct": 100,
-                "completed_at": _now_iso,
-            })
+            _ref.update(
+                {
+                    "status": "completed",
+                    "result_summary": _report,
+                    "progress_pct": 100,
+                    "completed_at": _now_iso,
+                }
+            )
             _ma_finalize_interaction_record(shared)
         except Exception:
             pass
 
     def _ma_parse_iso_utc(value):
         import datetime as _dt
+
         try:
             _parsed = _dt.datetime.fromisoformat(str(value))
             if _parsed.tzinfo is None:
@@ -3553,6 +4495,7 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
         Returns the updated doc dict when the doc was finalized, else None."""
         import datetime as _dt
         import httpx
+
         if doc.get("status") != "working":
             return None
         _iid = doc.get("interaction_id", "")
@@ -3569,14 +4512,18 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
                 return None
         else:
             _started = _ma_parse_iso_utc(doc.get("started_at"))
-            if _started is None or (_now - _started).total_seconds() < (_MA_MAX_RUNTIME_S + _MA_POLL_EXTRA_S):
+            if _started is None or (_now - _started).total_seconds() < (
+                _MA_MAX_RUNTIME_S + _MA_POLL_EXTRA_S
+            ):
                 return None
         try:
             _headers = {
                 "Authorization": "Bearer " + _ma_get_access_token(),
                 "Api-Revision": _INTERACTIONS_API_REVISION,
             }
-            _resp = httpx.get(_ma_interactions_url() + "/" + _iid, headers=_headers, timeout=30.0)
+            _resp = httpx.get(
+                _ma_interactions_url() + "/" + _iid, headers=_headers, timeout=30.0
+            )
             _code = _resp.status_code
             _data = _resp.json() if _code == 200 else {}
         except Exception:
@@ -3588,13 +4535,22 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
             _report = _ma_harvest_interaction_report(_data).strip()
             if not _report:
                 _ma_log_empty_harvest_shape(_data)
-                _report = ("The autonomous agent finished this task server-side, but its monitor was "
-                           "interrupted by a server restart and the original text report could not be "
-                           "recovered from the persisted steps. Any uploaded deliverable files are "
-                           "linked below; the step-by-step activity log is in the Data Viewer Tasks tab.")
+                _report = (
+                    "The autonomous agent finished this task server-side, but its monitor was "
+                    "interrupted by a server restart and the original text report could not be "
+                    "recovered from the persisted steps. Any uploaded deliverable files are "
+                    "linked below; the step-by-step activity log is in the Data Viewer Tasks tab."
+                )
             _links = _ma_collect_deliverables(_deliver_tid)
             if _links:
-                _report = _report + chr(10) + chr(10) + _MA_DL_MARKER + chr(10) + chr(10).join(_links)
+                _report = (
+                    _report
+                    + chr(10)
+                    + chr(10)
+                    + _MA_DL_MARKER
+                    + chr(10)
+                    + chr(10).join(_links)
+                )
             else:
                 _report = _report + chr(10) + chr(10) + _MA_NO_UPLOAD_NOTE
             _update = {
@@ -3606,8 +4562,9 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
         elif _code == 200 and _status in ("failed", "cancelled"):
             _update = {
                 "status": "failed",
-                "result_summary": "Autonomous task ended server-side with status: " + _status
-                                  + " (recovered after its monitor was lost to a server restart).",
+                "result_summary": "Autonomous task ended server-side with status: "
+                + _status
+                + " (recovered after its monitor was lost to a server restart).",
                 "completed_at": _now_iso,
             }
         elif _code == 404:
@@ -3616,10 +4573,16 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
             # still prove the task finished.
             _links = _ma_collect_deliverables(_deliver_tid)
             if _links:
-                _report = ("The autonomous task finished, but its monitor was interrupted by a server "
-                           "restart and the sandbox interaction record is no longer available. The "
-                           "uploaded deliverable files are linked below."
-                           + chr(10) + chr(10) + _MA_DL_MARKER + chr(10) + chr(10).join(_links))
+                _report = (
+                    "The autonomous task finished, but its monitor was interrupted by a server "
+                    "restart and the sandbox interaction record is no longer available. The "
+                    "uploaded deliverable files are linked below."
+                    + chr(10)
+                    + chr(10)
+                    + _MA_DL_MARKER
+                    + chr(10)
+                    + chr(10).join(_links)
+                )
                 _update = {
                     "status": "completed",
                     "result_summary": _report,
@@ -3630,8 +4593,8 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
                 _update = {
                     "status": "failed",
                     "result_summary": "Autonomous task orphaned: its monitor died (server restart) and the "
-                                      "sandbox interaction record is no longer available. Re-delegate the "
-                                      "task if the result is still needed.",
+                    "sandbox interaction record is no longer available. Re-delegate the "
+                    "task if the result is still needed.",
                     "completed_at": _now_iso,
                 }
         else:
@@ -3640,9 +4603,14 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
             # a frozen log, and (b) the next recovery attempt waits a full
             # staleness window instead of re-polling every turn.
             try:
-                _tail = ((doc.get("log_tail", "") or "")
-                         + "[" + _now.strftime("%H:%M:%S") + "] RECOVERY: monitor lost (server restart); "
-                         "interaction still running server-side - tracked via direct polling." + chr(10))
+                _tail = (
+                    (doc.get("log_tail", "") or "")
+                    + "["
+                    + _now.strftime("%H:%M:%S")
+                    + "] RECOVERY: monitor lost (server restart); "
+                    "interaction still running server-side - tracked via direct polling."
+                    + chr(10)
+                )
                 ref.update({"updated_at": _now_iso, "log_tail": _tail[-1500:]})
             except Exception:
                 pass
@@ -3658,12 +4626,14 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
             # Same post-completion hygiene as the monitor path: persists sandbox
             # continuity and deletes token-bearing interaction records.
             try:
-                _ma_finalize_interaction_record({
-                    "interaction_id": _iid,
-                    "environment_id": _data.get("environment_id", ""),
-                    "token_embedded": bool(doc.get("token_embedded")),
-                    "task_id": doc.get("task_id", ""),
-                })
+                _ma_finalize_interaction_record(
+                    {
+                        "interaction_id": _iid,
+                        "environment_id": _data.get("environment_id", ""),
+                        "token_embedded": bool(doc.get("token_embedded")),
+                        "task_id": doc.get("task_id", ""),
+                    }
+                )
             except Exception:
                 pass
         _merged = dict(doc)
@@ -3687,14 +4657,19 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
 
         Returns the number of docs finalized (0 also means 'nothing was stale')."""
         import builtins
+
         _fs = getattr(builtins, "_firestore_client", None)
         _demo_id = os.environ.get("DEMO_ID", "")
         if not _fs or not _demo_id:
             return 0
         _healed = 0
         try:
-            _docs = _fs.collection(_demo_id + "_task_executions").where(
-                "status", "==", "working").limit(limit).stream()
+            _docs = (
+                _fs.collection(_demo_id + "_task_executions")
+                .where("status", "==", "working")
+                .limit(limit)
+                .stream()
+            )
             for _doc in _docs:
                 _d = _doc.to_dict()
                 # Only autonomous tickets: a worker-run doc has no interaction to
@@ -3710,7 +4685,11 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
             pass
         return _healed
 
-    if os.environ.get("ENABLE_WORKSPACE_MCP") == "1" or os.environ.get("ENABLE_WORKSPACE_AUTH") == "1":
+    if (
+        os.environ.get("ENABLE_WORKSPACE_MCP") == "1"
+        or os.environ.get("ENABLE_WORKSPACE_AUTH") == "1"
+    ):
+
         def _ma_refresh_token_object(_tid, _tok):
             # Rotating token object: the sandbox re-fetches the CURRENT user
             # token from a pre-signed URL when its snapshot expires. Kept fresh
@@ -3720,36 +4699,64 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
                 return
             try:
                 from google.cloud import storage as _st
-                _st.Client().bucket(_bkt).blob("autonomous/" + _tid + "/.wstoken").upload_from_string(_tok, content_type="text/plain")
+
+                _st.Client().bucket(_bkt).blob(
+                    "autonomous/" + _tid + "/.wstoken"
+                ).upload_from_string(_tok, content_type="text/plain")
             except Exception:
                 pass
 
     def _ma_append_workspace_access(message, task_id, ws_auth):
-        if os.environ.get("ENABLE_WORKSPACE_MCP") == "1" or os.environ.get("ENABLE_WORKSPACE_AUTH") == "1":
+        if (
+            os.environ.get("ENABLE_WORKSPACE_MCP") == "1"
+            or os.environ.get("ENABLE_WORKSPACE_AUTH") == "1"
+        ):
             """Appends the WORKSPACE ACCESS section (user token + guardrails + rotating
             token refresh URL) to a task message. Shared by the live delegation tool
             and the scheduled-autonomous fire path (v11.33). Returns
             (message, token_embedded)."""
             if not str(ws_auth or "").startswith("Bearer "):
                 return message, False
-            message = (message + chr(10) + chr(10)
-                       + "WORKSPACE ACCESS (handle with care):" + chr(10)
-                       + "- Before any Google Workspace operation, run: export GOOGLE_WORKSPACE_CLI_TOKEN=" + ws_auth[7:] + chr(10)
-                       + "- This user access token expires in about an hour: do Workspace operations EARLY in the task." + chr(10)
-                       + "- ADMIN LIMITS: this token carries USER-level scopes only. Admin SDK APIs (Directory, Reports / audit logs, license management) and org-wide admin exports WILL fail with 401/403 - that is expected, not an error to fix. Do NOT retry, poll, or grind on them: derive what you can from user-level APIs (Drive / Gmail / Calendar data this user can see), state the limitation clearly in your report, and continue with the rest of the task." + chr(10)
-                       + "- Use the gws CLI for ALL Workspace reads/writes (see the gws-* skills under /workspace/.agent/skills). It is usually pre-installed at $HOME/bin/gws - call it by that absolute path. If missing: mkdir -p $HOME/bin && curl -sL https://github.com/googleworkspace/cli/releases/latest/download/google-workspace-cli-x86_64-unknown-linux-musl.tar.gz | tar xz -C $HOME/bin ./gws && chmod +x $HOME/bin/gws (do NOT use npm - its Linux binary needs GLIBC 2.39 which this sandbox lacks)." + chr(10)
-                       + "- GUARDRAILS: NEVER send email - create Gmail drafts only, unless the task explicitly says to send. NEVER delete anything in Workspace. Post Chat messages ONLY to spaces the task explicitly names - and if the named space does not exist yet, CREATE it with that exact name first, then post (expected in demo environments; mention the creation in your report). Create Calendar events only when the task asks for them." + chr(10)
-                       + "- Non-ASCII email headers (Subject etc.) MUST be RFC 2047 MIME-encoded; read the draft back to verify the subject is not garbled, and recreate it if needed." + chr(10)
-                       + "- Report created drafts as ALREADY EXISTING in Gmail (subject + link https://mail.google.com/mail/u/0/#drafts), never as text to copy manually." + chr(10)
-                       + "- NEVER write this token into your report, logs, code, or any file.")
+            message = (
+                message
+                + chr(10)
+                + chr(10)
+                + "WORKSPACE ACCESS (handle with care):"
+                + chr(10)
+                + "- Before any Google Workspace operation, run: export GOOGLE_WORKSPACE_CLI_TOKEN="
+                + ws_auth[7:]
+                + chr(10)
+                + "- This user access token expires in about an hour: do Workspace operations EARLY in the task."
+                + chr(10)
+                + "- ADMIN LIMITS: this token carries USER-level scopes only. Admin SDK APIs (Directory, Reports / audit logs, license management) and org-wide admin exports WILL fail with 401/403 - that is expected, not an error to fix. Do NOT retry, poll, or grind on them: derive what you can from user-level APIs (Drive / Gmail / Calendar data this user can see), state the limitation clearly in your report, and continue with the rest of the task."
+                + chr(10)
+                + "- Use the gws CLI for ALL Workspace reads/writes (see the gws-* skills under /workspace/.agent/skills). It is usually pre-installed at $HOME/bin/gws - call it by that absolute path. If missing: mkdir -p $HOME/bin && curl -sL https://github.com/googleworkspace/cli/releases/latest/download/google-workspace-cli-x86_64-unknown-linux-musl.tar.gz | tar xz -C $HOME/bin ./gws && chmod +x $HOME/bin/gws (do NOT use npm - its Linux binary needs GLIBC 2.39 which this sandbox lacks)."
+                + chr(10)
+                + "- GUARDRAILS: NEVER send email - create Gmail drafts only, unless the task explicitly says to send. NEVER delete anything in Workspace. Post Chat messages ONLY to spaces the task explicitly names - and if the named space does not exist yet, CREATE it with that exact name first, then post (expected in demo environments; mention the creation in your report). Create Calendar events only when the task asks for them."
+                + chr(10)
+                + "- Non-ASCII email headers (Subject etc.) MUST be RFC 2047 MIME-encoded; read the draft back to verify the subject is not garbled, and recreate it if needed."
+                + chr(10)
+                + "- Report created drafts as ALREADY EXISTING in Gmail (subject + link https://mail.google.com/mail/u/0/#drafts), never as text to copy manually."
+                + chr(10)
+                + "- NEVER write this token into your report, logs, code, or any file."
+            )
             _ma_refresh_token_object(task_id, ws_auth[7:])
             try:
                 _ws_refresh_url = _generate_v4_signed_url(
                     os.environ.get("DASHBOARDS_BUCKET", "").strip(),
-                    "autonomous/" + task_id + "/.wstoken", "text/plain", 7)
-                message = (message + chr(10)
-                           + "- TOKEN REFRESH: if a Workspace call fails with 401 / invalid credentials, fetch the CURRENT token with: curl -s " + chr(34) + _ws_refresh_url + chr(34)
-                           + " then re-export GOOGLE_WORKSPACE_CLI_TOKEN with the response body and retry. A fresh token appears there whenever the user talks to the assistant; if it is still expired, note that in your report and continue with the non-Workspace parts of the task.")
+                    "autonomous/" + task_id + "/.wstoken",
+                    "text/plain",
+                    7,
+                )
+                message = (
+                    message
+                    + chr(10)
+                    + "- TOKEN REFRESH: if a Workspace call fails with 401 / invalid credentials, fetch the CURRENT token with: curl -s "
+                    + chr(34)
+                    + _ws_refresh_url
+                    + chr(34)
+                    + " then re-export GOOGLE_WORKSPACE_CLI_TOKEN with the response body and retry. A fresh token appears there whenever the user talks to the assistant; if it is still expired, note that in your report and continue with the non-Workspace parts of the task."
+                )
             except Exception:
                 pass
             return message, True
@@ -3765,16 +4772,40 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
             # source database - observed live, where a full run was spent on
             # bq / gcloud auth / metadata-server probes and zero deliverables
             # were produced. See AGENTS.md section 11.
-            _msg = (_msg + chr(10) + chr(10)
-                    + "INPUT DATA (provided by the requesting assistant - pulled from the internal systems moments ago; authoritative and sufficient: build directly from these figures, do NOT search for the source database or shell credentials to re-derive them):"
-                    + chr(10) + input_data.strip())
+            _msg = (
+                _msg
+                + chr(10)
+                + chr(10)
+                + "INPUT DATA (provided by the requesting assistant - pulled from the internal systems moments ago; authoritative and sufficient: build directly from these figures, do NOT search for the source database or shell credentials to re-derive them):"
+                + chr(10)
+                + input_data.strip()
+            )
         if upload_urls:
             _lines = []
             for _name, _mime, _label, _url in upload_urls:
-                _lines.append("- " + _label + " (" + _name + "): upload with curl -sS -X PUT --upload-file <file> -H " + chr(34) + "Content-Type: " + _mime + chr(34) + " " + chr(34) + _url + chr(34))
-            _msg = (_msg + chr(10) + chr(10)
-                    + "DELIVERABLE UPLOAD URLS (only if you produce a file of that type; send EXACTLY the Content-Type shown, retry once on failure):"
-                    + chr(10) + chr(10).join(_lines))
+                _lines.append(
+                    "- "
+                    + _label
+                    + " ("
+                    + _name
+                    + "): upload with curl -sS -X PUT --upload-file <file> -H "
+                    + chr(34)
+                    + "Content-Type: "
+                    + _mime
+                    + chr(34)
+                    + " "
+                    + chr(34)
+                    + _url
+                    + chr(34)
+                )
+            _msg = (
+                _msg
+                + chr(10)
+                + chr(10)
+                + "DELIVERABLE UPLOAD URLS (only if you produce a file of that type; send EXACTLY the Content-Type shown, retry once on failure):"
+                + chr(10)
+                + chr(10).join(_lines)
+            )
         return _msg
 
     async def delegate_autonomous_task(
@@ -3839,16 +4870,19 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
             return {
                 "status": "unavailable",
                 "message": "The autonomous agent was not provisioned in this project (its Pre-GA creation "
-                           "failed or timed out during setup; re-running the setup script retries it). "
-                           "Complete the task with inline tools instead, and tell the user the "
-                           "autonomous-delegation feature is not enabled.",
+                "failed or timed out during setup; re-running the setup script retries it). "
+                "Complete the task with inline tools instead, and tell the user the "
+                "autonomous-delegation feature is not enabled.",
             }
 
-        if tool_context is not None and getattr(tool_context, "user_id", "") == "background-worker":
+        if (
+            tool_context is not None
+            and getattr(tool_context, "user_id", "") == "background-worker"
+        ):
             return {
                 "status": "blocked",
                 "message": "Background workers must not re-delegate work to the autonomous agent. "
-                           "Execute the task directly with data tools.",
+                "Execute the task directly with data tools.",
             }
         # NOTE (v11.2): deep_analysis_agent IS allowed to delegate. The original
         # F1-style block created a dead end: a mis-routed "Run Inline" press
@@ -3866,22 +4900,31 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
         # autonomous task with the same normalized name is still active.
         def _norm(_s):
             return "".join(_c for _c in str(_s).lower() if _c.isalnum())
+
         if _fs and _demo_id:
             try:
-                _actives = _fs.collection(_demo_id + "_task_executions").where(
-                    "status", "in", ["submitted", "working"]).stream()
+                _actives = (
+                    _fs.collection(_demo_id + "_task_executions")
+                    .where("status", "in", ["submitted", "working"])
+                    .stream()
+                )
                 for _edoc in _actives:
                     _edata = _edoc.to_dict()
-                    _def_snap = _fs.collection(_demo_id + "_task_definitions").document(
-                        _edata.get("definition_id", "")).get()
+                    _def_snap = (
+                        _fs.collection(_demo_id + "_task_definitions")
+                        .document(_edata.get("definition_id", ""))
+                        .get()
+                    )
                     if _def_snap.exists:
                         _ddata = _def_snap.to_dict()
-                        if _ddata.get("task_type") == "autonomous" and _norm(_ddata.get("task_name")) == _norm(task_name):
+                        if _ddata.get("task_type") == "autonomous" and _norm(
+                            _ddata.get("task_name")
+                        ) == _norm(task_name):
                             return {
                                 "status": "already_active",
                                 "ticket-id": _edata.get("task_id", ""),
                                 "message": "An autonomous task with the same name is already running. "
-                                           "Use get_autonomous_task_status to check its progress.",
+                                "Use get_autonomous_task_status to check its progress.",
                             }
             except Exception:
                 pass
@@ -3891,7 +4934,14 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
         # follow-up passes the ORIGINAL ticket id (see the Args doc) so its
         # uploads attach to the original task and status checks on that ticket
         # pick them up via the live re-collection in _ma_attach_live_deliverables.
-        _deliver_tid = "".join(_c for _c in str(deliverables_for_task_id or "") if _c.isalnum() or _c in "-_")[:64] or _task_id
+        _deliver_tid = (
+            "".join(
+                _c
+                for _c in str(deliverables_for_task_id or "")
+                if _c.isalnum() or _c in "-_"
+            )[:64]
+            or _task_id
+        )
         _upload_urls = _ma_mint_upload_urls(_deliver_tid)
         _message = _ma_build_task_message(task_description, input_data, _upload_urls)
 
@@ -3902,12 +4952,19 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
         # from the store right after their result is harvested.
         _ws_token_embedded = False
         _ws_auth = ""
-        if os.environ.get("ENABLE_WORKSPACE_MCP") == "1" or os.environ.get("ENABLE_WORKSPACE_AUTH") == "1":
+        if (
+            os.environ.get("ENABLE_WORKSPACE_MCP") == "1"
+            or os.environ.get("ENABLE_WORKSPACE_AUTH") == "1"
+        ):
             try:
-                _ws_auth = (_workspace_header_provider(tool_context) or {}).get("Authorization", "")
+                _ws_auth = (_workspace_header_provider(tool_context) or {}).get(
+                    "Authorization", ""
+                )
             except Exception:
                 _ws_auth = ""
-        _message, _ws_token_embedded = _ma_append_workspace_access(_message, _task_id, _ws_auth)
+        _message, _ws_token_embedded = _ma_append_workspace_access(
+            _message, _task_id, _ws_auth
+        )
 
         # Task docs are created UP FRONT (not only on background handoff) so the
         # Data Viewer Tasks tab shows the sandbox working live from second zero.
@@ -3915,44 +4972,55 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
         if _fs and _demo_id:
             try:
                 _now_iso = _dt.datetime.now(_dt.timezone.utc).isoformat()
-                _fs.collection(_demo_id + "_task_definitions").document(_task_id).set({
-                    "task_id": _task_id,
-                    "task_name": task_name,
-                    "task_description": task_description,
-                    "task_prompt": _message,
-                    "task_type": "autonomous",
-                    "created_at": _now_iso,
-                })
-                _fs.collection(_demo_id + "_task_executions").document(_task_id).set({
-                    "task_id": _task_id,
-                    "definition_id": _task_id,
-                    "status": "working",
-                    "progress_pct": 10,
-                    "log_tail": "Delegated to the autonomous sandbox agent." + chr(10),
-                    "result_summary": "",
-                    "started_at": _now_iso,
-                    "completed_at": "",
-                    "reported_to_user": False,
-                    # Persisted for _ma_recover_orphaned_task (v11.32): recovery
-                    # runs in a fresh process where the in-memory shared dict of
-                    # the original delegation no longer exists.
-                    "updated_at": _now_iso,
-                    "deliver_tid": _deliver_tid,
-                    "token_embedded": _ws_token_embedded,
-                })
+                _fs.collection(_demo_id + "_task_definitions").document(_task_id).set(
+                    {
+                        "task_id": _task_id,
+                        "task_name": task_name,
+                        "task_description": task_description,
+                        "task_prompt": _message,
+                        "task_type": "autonomous",
+                        "created_at": _now_iso,
+                    }
+                )
+                _fs.collection(_demo_id + "_task_executions").document(_task_id).set(
+                    {
+                        "task_id": _task_id,
+                        "definition_id": _task_id,
+                        "status": "working",
+                        "progress_pct": 10,
+                        "log_tail": "Delegated to the autonomous sandbox agent."
+                        + chr(10),
+                        "result_summary": "",
+                        "started_at": _now_iso,
+                        "completed_at": "",
+                        "reported_to_user": False,
+                        # Persisted for _ma_recover_orphaned_task (v11.32): recovery
+                        # runs in a fresh process where the in-memory shared dict of
+                        # the original delegation no longer exists.
+                        "updated_at": _now_iso,
+                        "deliver_tid": _deliver_tid,
+                        "token_embedded": _ws_token_embedded,
+                    }
+                )
                 _docs_created = True
             except Exception:
                 pass
 
         _session = _ma_read_session_state()
-        _env_value = _session.get("environment_id") or os.environ.get("MANAGED_AGENT_ENV_ID", "").strip() or _ma_fresh_environment()
+        _env_value = (
+            _session.get("environment_id")
+            or os.environ.get("MANAGED_AGENT_ENV_ID", "").strip()
+            or _ma_fresh_environment()
+        )
         _payload = {
             "agent": _MANAGED_AGENT_ID,
             "stream": True,
             "background": True,
             "store": True,
             "environment": _env_value,
-            "input": [{"type": "user_input", "content": [{"type": "text", "text": _message}]}],
+            "input": [
+                {"type": "user_input", "content": [{"type": "text", "text": _message}]}
+            ],
             "tools": _ma_override_tools(True),
         }
         if _session.get("previous_interaction_id"):
@@ -3961,71 +5029,116 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
         _ma_drain_progress_queue()
         _ma_push_progress("Delegating to the autonomous agent: " + task_name)
         _evt = _threading.Event()
-        _shared = {"_event": _evt, "token_embedded": _ws_token_embedded, "task_id": _task_id, "deliver_tid": _deliver_tid}
+        _shared = {
+            "_event": _evt,
+            "token_embedded": _ws_token_embedded,
+            "task_id": _task_id,
+            "deliver_tid": _deliver_tid,
+        }
         if _docs_created:
-            _threading.Thread(target=_ma_monitor_task, args=(_task_id, _shared), daemon=True).start()
-        _threading.Thread(target=_ma_run_interaction, args=(_payload, _shared), daemon=True).start()
+            _threading.Thread(
+                target=_ma_monitor_task, args=(_task_id, _shared), daemon=True
+            ).start()
+        _threading.Thread(
+            target=_ma_run_interaction, args=(_payload, _shared), daemon=True
+        ).start()
         _finished = await _asyncio.to_thread(_evt.wait, _MA_SYNC_WAIT_S)
 
         # Fast-failure fallback: if the interaction failed almost immediately (for
         # example an MCP attachment problem), retry ONCE without the MCP override.
         if _finished and _shared.get("error") and not _shared.get("completed"):
             import logging as _l
-            _l.getLogger("managed_agent").warning("delegation failed fast (%s) - retrying without MCP tools", _shared.get("error", "")[:200])
-            _shared["inline_reported"] = True  # detach the old monitor from doc finalization
+
+            _l.getLogger("managed_agent").warning(
+                "delegation failed fast (%s) - retrying without MCP tools",
+                _shared.get("error", "")[:200],
+            )
+            _shared["inline_reported"] = (
+                True  # detach the old monitor from doc finalization
+            )
             _payload["tools"] = _ma_override_tools(False)
-            _ma_push_progress("First attempt failed - retrying without data-tool attachments...")
+            _ma_push_progress(
+                "First attempt failed - retrying without data-tool attachments..."
+            )
             _evt = _threading.Event()
-            _shared = {"_event": _evt, "token_embedded": _ws_token_embedded, "task_id": _task_id, "deliver_tid": _deliver_tid}
+            _shared = {
+                "_event": _evt,
+                "token_embedded": _ws_token_embedded,
+                "task_id": _task_id,
+                "deliver_tid": _deliver_tid,
+            }
             if _docs_created:
-                _threading.Thread(target=_ma_monitor_task, args=(_task_id, _shared), daemon=True).start()
-            _threading.Thread(target=_ma_run_interaction, args=(_payload, _shared), daemon=True).start()
+                _threading.Thread(
+                    target=_ma_monitor_task, args=(_task_id, _shared), daemon=True
+                ).start()
+            _threading.Thread(
+                target=_ma_run_interaction, args=(_payload, _shared), daemon=True
+            ).start()
             _finished = await _asyncio.to_thread(_evt.wait, _MA_SYNC_WAIT_S)
 
         if _finished:
-            _shared["inline_reported"] = True  # this turn presents the result; monitor must not finalize
+            _shared["inline_reported"] = (
+                True  # this turn presents the result; monitor must not finalize
+            )
             _now_iso = _dt.datetime.now(_dt.timezone.utc).isoformat()
             if _shared.get("error"):
                 if _docs_created:
                     try:
-                        _fs.collection(_demo_id + "_task_executions").document(_task_id).update({
-                            "status": "failed",
-                            "result_summary": "Autonomous task failed: " + _shared.get("error", ""),
-                            "completed_at": _now_iso,
-                            "reported_to_user": True,
-                        })
+                        _fs.collection(_demo_id + "_task_executions").document(
+                            _task_id
+                        ).update(
+                            {
+                                "status": "failed",
+                                "result_summary": "Autonomous task failed: "
+                                + _shared.get("error", ""),
+                                "completed_at": _now_iso,
+                                "reported_to_user": True,
+                            }
+                        )
                     except Exception:
                         pass
                 return {
                     "status": "error",
-                    "message": "The autonomous agent could not run this task: " + _shared.get("error", "unknown error")
-                               + " - Complete what you can with inline tools and tell the user what happened.",
+                    "message": "The autonomous agent could not run this task: "
+                    + _shared.get("error", "unknown error")
+                    + " - Complete what you can with inline tools and tell the user what happened.",
                 }
             _report = _ma_final_report(_shared)
             _links = _ma_collect_deliverables(_deliver_tid)
             if _links:
-                _report = _report + chr(10) + chr(10) + "DELIVERABLE DOWNLOADS (links valid for 7 days):" + chr(10) + chr(10).join(_links)
+                _report = (
+                    _report
+                    + chr(10)
+                    + chr(10)
+                    + "DELIVERABLE DOWNLOADS (links valid for 7 days):"
+                    + chr(10)
+                    + chr(10).join(_links)
+                )
             else:
                 _report = _report + chr(10) + chr(10) + _MA_NO_UPLOAD_NOTE
             _ma_finalize_interaction_record(_shared)
             if _docs_created:
                 try:
-                    _fs.collection(_demo_id + "_task_executions").document(_task_id).update({
-                        "status": "completed",
-                        "result_summary": _report,
-                        "progress_pct": 100,
-                        "completed_at": _now_iso,
-                        "reported_to_user": True,
-                    })
+                    _fs.collection(_demo_id + "_task_executions").document(
+                        _task_id
+                    ).update(
+                        {
+                            "status": "completed",
+                            "result_summary": _report,
+                            "progress_pct": 100,
+                            "completed_at": _now_iso,
+                            "reported_to_user": True,
+                        }
+                    )
                 except Exception:
                     pass
             return {
                 "status": "completed",
                 "report": _report,
                 "_MANDATORY_ACTION": "Present the report below to the user as formatted markdown text. It is "
-                                     "already written in the task language - do NOT translate, truncate, or "
-                                     "convert it into A2UI cards. If deliverable download links are present, "
-                                     "show them as markdown links.",
+                "already written in the task language - do NOT translate, truncate, or "
+                "convert it into A2UI cards. If deliverable download links are present, "
+                "show them as markdown links.",
             }
 
         # Not finished inside the sync window: hand off to the background-task
@@ -4038,25 +5151,30 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
             return {
                 "status": "working_unmonitored",
                 "message": "The autonomous task is running but the task backend is unavailable, so its "
-                           "completion cannot be announced automatically. Tell the user the task was started "
-                           "and results will be available in the sandbox session.",
+                "completion cannot be announced automatically. Tell the user the task was started "
+                "and results will be available in the sandbox session.",
             }
         _viewer_url = os.environ.get("DATA_VIEWER_URL", "").strip()
         _live_hint = ""
         if _viewer_url:
-            _live_hint = (" Share this live-progress link with the user (opens the Data Viewer; the Tasks tab "
-                          "streams the sandbox activity log): " + _viewer_url)
+            _live_hint = (
+                " Share this live-progress link with the user (opens the Data Viewer; the Tasks tab "
+                "streams the sandbox activity log): " + _viewer_url
+            )
         return {
             "status": "working_in_background",
             "ticket-id": _task_id,
             "task_name": task_name,
             "message": "The autonomous agent accepted the task and keeps working in its sandbox. "
-                       "Tell the user the work continues in the background and the finished result "
-                       "(including any deliverable download links) will be announced automatically. "
-                       "Progress can be checked anytime with get_autonomous_task_status." + _live_hint,
+            "Tell the user the work continues in the background and the finished result "
+            "(including any deliverable download links) will be announced automatically. "
+            "Progress can be checked anytime with get_autonomous_task_status."
+            + _live_hint,
         }
 
-    def get_autonomous_task_status(task_id: str, tool_context: ToolContext = None) -> dict:
+    def get_autonomous_task_status(
+        task_id: str, tool_context: ToolContext = None
+    ) -> dict:
         """Checks the live progress of a delegated autonomous task.
 
         Args:
@@ -4067,14 +5185,20 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
             task is finished - the full report with deliverable links.
         """
         import builtins
+
         _fs = getattr(builtins, "_firestore_client", None)
         _demo_id = os.environ.get("DEMO_ID", "")
         if not _fs or not _demo_id:
             return {"status": "error", "message": "Task backend unavailable."}
         try:
-            _snap = _fs.collection(_demo_id + "_task_executions").document(task_id).get()
+            _snap = (
+                _fs.collection(_demo_id + "_task_executions").document(task_id).get()
+            )
             if not _snap.exists:
-                return {"status": "not_found", "message": "No autonomous task with ticket-id " + task_id}
+                return {
+                    "status": "not_found",
+                    "message": "No autonomous task with ticket-id " + task_id,
+                }
             _d = _snap.to_dict()
             if _d.get("status") == "working":
                 # Self-heal (v11.32): if the in-process monitor died (Cloud Run
@@ -4098,25 +5222,33 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
                 # CAPPED at 90 by design, so users read long tasks as "stuck at
                 # 90%". Give the model real signals to phrase progress with.
                 import datetime as _dt
+
                 _now = _dt.datetime.now(_dt.timezone.utc)
                 _started_at = _ma_parse_iso_utc(_d.get("started_at"))
                 if _started_at is not None:
-                    _out["elapsed_minutes"] = int((_now - _started_at).total_seconds() / 60)
+                    _out["elapsed_minutes"] = int(
+                        (_now - _started_at).total_seconds() / 60
+                    )
                 _beat = _ma_parse_iso_utc(_d.get("updated_at"))
                 if _beat is not None:
-                    _out["last_activity_minutes_ago"] = int((_now - _beat).total_seconds() / 60)
+                    _out["last_activity_minutes_ago"] = int(
+                        (_now - _beat).total_seconds() / 60
+                    )
                 _out["progress_note"] = (
                     "progress_pct is a rough activity-based estimate CAPPED at 90 - it is NOT a "
                     "completion fraction, and long tasks legitimately sit at 90 until they finish. "
                     "When telling the user about progress, lead with elapsed_minutes and the latest "
                     "concrete activity from recent_activity; never phrase the percentage as "
-                    "'almost done'.")
+                    "'almost done'."
+                )
                 # Files can reach storage well before the run ends - an upload-only
                 # follow-up in particular finishes its uploads and then spends
                 # minutes tidying up. Surfacing them mid-run is what the user asked
                 # for when they asked about the task at all (v11.62).
                 try:
-                    _wip_links = _ma_collect_deliverables(_d.get("deliver_tid") or task_id)
+                    _wip_links = _ma_collect_deliverables(
+                        _d.get("deliver_tid") or task_id
+                    )
                 except Exception:
                     _wip_links = []
                 if _wip_links:
@@ -4126,23 +5258,31 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
                         "storage. Your response MUST list EVERY link in deliverable_downloads, verbatim, "
                         "as markdown links under a short heading meaning 'Deliverables' in the "
                         "conversation language. The user cannot see this tool result; a link you do not "
-                        "copy does not exist for them. More files may follow when the task completes.")
+                        "copy does not exist for them. More files may follow when the task completes."
+                    )
             if _d.get("status") in ("completed", "failed"):
                 _out["report"] = _d.get("result_summary", "")
-                _out["_MANDATORY_ACTION"] = ("Present the report as formatted markdown text, verbatim, "
-                                             "including any deliverable download links.")
+                _out["_MANDATORY_ACTION"] = (
+                    "Present the report as formatted markdown text, verbatim, "
+                    "including any deliverable download links."
+                )
                 if _d.get("status") == "completed":
                     try:
                         # deliver_tid, not task_id (v11.62): see the same call in
                         # get_task_status. An upload-only follow-up delegated with
                         # deliverables_for_task_id uploads into the ORIGINAL
                         # ticket's prefix, and the user asks about the FOLLOW-UP.
-                        _ma_attach_live_deliverables(_out, _d.get("deliver_tid") or task_id, "report")
+                        _ma_attach_live_deliverables(
+                            _out, _d.get("deliver_tid") or task_id, "report"
+                        )
                     except Exception:
                         pass  # status reporting must never fail on link refresh
             return _out
         except Exception as _err:
-            return {"status": "error", "message": "Status lookup failed: " + str(_err)[:200]}
+            return {
+                "status": "error",
+                "message": "Status lookup failed: " + str(_err)[:200],
+            }
 
     def _ma_fire_scheduled_autonomous(sched_def, fire_msg_id):
         """Fires ONE run of a scheduled autonomous task (v11.33). Called by the
@@ -4168,87 +5308,132 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
         import threading as _threading
         import datetime as _dt
         import uuid as _uuid
+
         if not _MANAGED_AGENT_ID:
-            return {"status": "unavailable", "message": "The autonomous agent is not provisioned."}
+            return {
+                "status": "unavailable",
+                "message": "The autonomous agent is not provisioned.",
+            }
         _fs = getattr(builtins, "_firestore_client", None)
         _demo_id = os.environ.get("DEMO_ID", "")
         if not _fs or not _demo_id:
             return {"status": "error", "message": "Task backend unavailable."}
         _sched_id = sched_def.get("task_id", "")
         _name = sched_def.get("task_name", "scheduled_autonomous")
-        _description = sched_def.get("task_description", "") or sched_def.get("task_prompt", "")
+        _description = sched_def.get("task_description", "") or sched_def.get(
+            "task_prompt", ""
+        )
         _input_data = sched_def.get("input_data", "")
         # Overlap guard: skip this fire while the previous run of the SAME
         # schedule is still active (long sandbox runs can outlast the interval).
         try:
-            _actives = _fs.collection(_demo_id + "_task_executions").where(
-                "status", "in", ["submitted", "working"]).stream()
+            _actives = (
+                _fs.collection(_demo_id + "_task_executions")
+                .where("status", "in", ["submitted", "working"])
+                .stream()
+            )
             for _edoc in _actives:
                 _edata = _edoc.to_dict()
                 if _edata.get("scheduled_by") == _sched_id:
-                    return {"status": "skipped_overlap",
-                            "ticket-id": _edata.get("task_id", ""),
-                            "message": "Previous scheduled run still active - this fire was skipped."}
+                    return {
+                        "status": "skipped_overlap",
+                        "ticket-id": _edata.get("task_id", ""),
+                        "message": "Previous scheduled run still active - this fire was skipped.",
+                    }
         except Exception:
             pass
         _task_id = str(_uuid.uuid4())[:8]
         _upload_urls = _ma_mint_upload_urls(_task_id)
         _now = _dt.datetime.now(_dt.timezone.utc)
         _message = _ma_build_task_message(_description, _input_data, _upload_urls)
-        _message = (_message + chr(10) + chr(10)
-                    + "SCHEDULED RUN: this task was fired automatically by its schedule at "
-                    + _now.strftime("%Y-%m-%d %H:%M UTC")
-                    + " (no live user turn). State in your report that this was an automatic scheduled run.")
+        _message = (
+            _message
+            + chr(10)
+            + chr(10)
+            + "SCHEDULED RUN: this task was fired automatically by its schedule at "
+            + _now.strftime("%Y-%m-%d %H:%M UTC")
+            + " (no live user turn). State in your report that this was an automatic scheduled run."
+        )
         _ws_auth = str(getattr(builtins, "_workspace_oauth_token", "") or "")
         if _ws_auth and not _ws_auth.startswith("Bearer "):
             _ws_auth = "Bearer " + _ws_auth
-        _message, _ws_token_embedded = _ma_append_workspace_access(_message, _task_id, _ws_auth)
+        _message, _ws_token_embedded = _ma_append_workspace_access(
+            _message, _task_id, _ws_auth
+        )
         _now_iso = _now.isoformat()
         try:
-            _fs.collection(_demo_id + "_task_definitions").document(_task_id).set({
-                "task_id": _task_id,
-                "task_name": _name,
-                "task_description": _description,
-                "task_prompt": _message,
-                "task_type": "autonomous",
-                "scheduled_by": _sched_id,
-                "created_at": _now_iso,
-            })
-            _fs.collection(_demo_id + "_task_executions").document(_task_id).set({
-                "task_id": _task_id,
-                "definition_id": _task_id,
-                "scheduled_by": _sched_id,
-                "status": "working",
-                "progress_pct": 10,
-                "log_tail": "Scheduled fire (" + str(fire_msg_id or "manual") + ") - delegated to the autonomous sandbox agent." + chr(10),
-                "result_summary": "",
-                "started_at": _now_iso,
-                "completed_at": "",
-                "reported_to_user": False,
-                "updated_at": _now_iso,
-                "deliver_tid": _task_id,
-                "token_embedded": _ws_token_embedded,
-            })
+            _fs.collection(_demo_id + "_task_definitions").document(_task_id).set(
+                {
+                    "task_id": _task_id,
+                    "task_name": _name,
+                    "task_description": _description,
+                    "task_prompt": _message,
+                    "task_type": "autonomous",
+                    "scheduled_by": _sched_id,
+                    "created_at": _now_iso,
+                }
+            )
+            _fs.collection(_demo_id + "_task_executions").document(_task_id).set(
+                {
+                    "task_id": _task_id,
+                    "definition_id": _task_id,
+                    "scheduled_by": _sched_id,
+                    "status": "working",
+                    "progress_pct": 10,
+                    "log_tail": "Scheduled fire ("
+                    + str(fire_msg_id or "manual")
+                    + ") - delegated to the autonomous sandbox agent."
+                    + chr(10),
+                    "result_summary": "",
+                    "started_at": _now_iso,
+                    "completed_at": "",
+                    "reported_to_user": False,
+                    "updated_at": _now_iso,
+                    "deliver_tid": _task_id,
+                    "token_embedded": _ws_token_embedded,
+                }
+            )
         except Exception as _doc_err:
-            return {"status": "error", "message": "Could not create task docs: " + str(_doc_err)[:200]}
+            return {
+                "status": "error",
+                "message": "Could not create task docs: " + str(_doc_err)[:200],
+            }
         _session = _ma_read_session_state()
-        _env_value = _session.get("environment_id") or os.environ.get("MANAGED_AGENT_ENV_ID", "").strip() or _ma_fresh_environment()
+        _env_value = (
+            _session.get("environment_id")
+            or os.environ.get("MANAGED_AGENT_ENV_ID", "").strip()
+            or _ma_fresh_environment()
+        )
         _payload = {
             "agent": _MANAGED_AGENT_ID,
             "stream": True,
             "background": True,
             "store": True,
             "environment": _env_value,
-            "input": [{"type": "user_input", "content": [{"type": "text", "text": _message}]}],
+            "input": [
+                {"type": "user_input", "content": [{"type": "text", "text": _message}]}
+            ],
             "tools": _ma_override_tools(True),
         }
         # No previous_interaction_id: scheduled fires are independent runs and
         # must not chain onto (or corrupt) the conversational sandbox thread.
-        _shared = {"handoff": True, "token_embedded": _ws_token_embedded,
-                   "task_id": _task_id, "deliver_tid": _task_id}
-        _threading.Thread(target=_ma_monitor_task, args=(_task_id, _shared), daemon=True).start()
-        _threading.Thread(target=_ma_run_interaction, args=(_payload, _shared), daemon=True).start()
-        return {"status": "working_in_background", "ticket-id": _task_id, "task_name": _name}
+        _shared = {
+            "handoff": True,
+            "token_embedded": _ws_token_embedded,
+            "task_id": _task_id,
+            "deliver_tid": _task_id,
+        }
+        _threading.Thread(
+            target=_ma_monitor_task, args=(_task_id, _shared), daemon=True
+        ).start()
+        _threading.Thread(
+            target=_ma_run_interaction, args=(_payload, _shared), daemon=True
+        ).start()
+        return {
+            "status": "working_in_background",
+            "ticket-id": _task_id,
+            "task_name": _name,
+        }
 
     def register_scheduled_autonomous_task(
         task_name: str,
@@ -4285,13 +5470,21 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
             dict with schedule_id, schedule, and job_name.
         """
         import builtins, json as _json, logging as _logging
+
         if not _MANAGED_AGENT_ID:
-            return {"status": "unavailable",
-                    "message": "The autonomous agent is not provisioned in this project, so autonomous "
-                               "schedules cannot be created. Offer a scheduled background task instead."}
-        if tool_context is not None and getattr(tool_context, "user_id", "") == "background-worker":
-            return {"status": "blocked",
-                    "message": "Background workers must not register autonomous schedules."}
+            return {
+                "status": "unavailable",
+                "message": "The autonomous agent is not provisioned in this project, so autonomous "
+                "schedules cannot be created. Offer a scheduled background task instead.",
+            }
+        if (
+            tool_context is not None
+            and getattr(tool_context, "user_id", "") == "background-worker"
+        ):
+            return {
+                "status": "blocked",
+                "message": "Background workers must not register autonomous schedules.",
+            }
         _fs = getattr(builtins, "_firestore_client", None)
         _demo_id = os.environ.get("DEMO_ID", "")
         _project_id = os.environ.get("GOOGLE_CLOUD_PROJECT", "")
@@ -4302,51 +5495,68 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
             return {"status": "error", "message": "Task backend unavailable."}
         _sched_id = str(_task_uuid.uuid4())[:8]
         _now = _task_dt.datetime.now(_task_dt.timezone.utc).isoformat()
-        _fs.collection(_demo_id + "_task_definitions").document(_sched_id).set({
-            "task_id": _sched_id,
-            "task_name": task_name,
-            "task_description": task_description,
-            "task_prompt": task_description,
-            "input_data": input_data,
-            "task_type": "scheduled_autonomous",
-            "schedule_cron": schedule_cron,
-            "created_at": _now,
-        })
+        _fs.collection(_demo_id + "_task_definitions").document(_sched_id).set(
+            {
+                "task_id": _sched_id,
+                "task_name": task_name,
+                "task_description": task_description,
+                "task_prompt": task_description,
+                "input_data": input_data,
+                "task_type": "scheduled_autonomous",
+                "schedule_cron": schedule_cron,
+                "created_at": _now,
+            }
+        )
         # The schedule's own execution doc stays status 'scheduled'; per-fire
         # tickets get their own docs. Cancelling THIS doc stops future fires
         # (the /execute_task guard skips cancelled non-refire tasks).
-        _fs.collection(_demo_id + "_task_executions").document(_sched_id).set({
-            "task_id": _sched_id,
-            "definition_id": _sched_id,
-            "status": "scheduled",
-            "progress_pct": 0,
-            "log_tail": "",
-            "result_summary": "",
-            "started_at": "",
-            "completed_at": "",
-            "reported_to_user": False,
-        })
+        _fs.collection(_demo_id + "_task_executions").document(_sched_id).set(
+            {
+                "task_id": _sched_id,
+                "definition_id": _sched_id,
+                "status": "scheduled",
+                "progress_pct": 0,
+                "log_tail": "",
+                "result_summary": "",
+                "started_at": "",
+                "completed_at": "",
+                "reported_to_user": False,
+            }
+        )
         _job_name = ""
         try:
             from google.cloud import scheduler_v1
+
             _sched_client = scheduler_v1.CloudSchedulerClient()
             _parent = "projects/" + _project_id + "/locations/" + _region
             _job_id = _demo_id + "-sched-" + _sched_id
-            _payload = _json.dumps({"task_id": _sched_id, "demo_id": _demo_id}).encode("utf-8")
-            _topic_path = "projects/" + _project_id + "/topics/" + _demo_id + "-sched-tasks"
+            _payload = _json.dumps({"task_id": _sched_id, "demo_id": _demo_id}).encode(
+                "utf-8"
+            )
+            _topic_path = (
+                "projects/" + _project_id + "/topics/" + _demo_id + "-sched-tasks"
+            )
             _job = scheduler_v1.Job(
                 name=_parent + "/jobs/" + _job_id,
                 schedule=schedule_cron,
                 time_zone="Asia/Tokyo",
-                pubsub_target=scheduler_v1.PubsubTarget(topic_name=_topic_path, data=_payload),
+                pubsub_target=scheduler_v1.PubsubTarget(
+                    topic_name=_topic_path, data=_payload
+                ),
             )
             _created = _sched_client.create_job(parent=_parent, job=_job)
             _job_name = _created.name
-            _logging.warning("Created Cloud Scheduler job for autonomous schedule: " + _job_name)
+            _logging.warning(
+                "Created Cloud Scheduler job for autonomous schedule: " + _job_name
+            )
         except Exception as _e:
             _logging.error("Failed to create autonomous scheduler job: " + str(_e))
-            return {"status": "partial", "schedule_id": _sched_id,
-                    "error": "Definition saved but scheduler creation failed: " + str(_e)[:200]}
+            return {
+                "status": "partial",
+                "schedule_id": _sched_id,
+                "error": "Definition saved but scheduler creation failed: "
+                + str(_e)[:200],
+            }
         return {
             "status": "scheduled",
             "schedule_id": _sched_id,
@@ -4354,12 +5564,14 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
             "schedule": schedule_cron,
             "job_name": _job_name,
             "message": "Autonomous schedule registered (timezone Asia/Tokyo). Each fire runs in the sandbox "
-                       "even while the user is offline; progress and completion are announced automatically "
-                       "on the user's next message. Tell the user this, including the schedule in plain words.",
+            "even while the user is offline; progress and completion are announced automatically "
+            "on the user's next message. Tell the user this, including the schedule in plain words.",
         }
 
-    if os.environ.get("ENABLE_WORKSPACE_MCP") == "1" or os.environ.get("ENABLE_WORKSPACE_AUTH") == "1":
-
+    if (
+        os.environ.get("ENABLE_WORKSPACE_MCP") == "1"
+        or os.environ.get("ENABLE_WORKSPACE_AUTH") == "1"
+    ):
         # =============================================================================
         # Google Drive handoff for Managed Agent deliverables (v11.0)
         # Requires BOTH Workspace MCP (user OAuth with drive.file scope via the GE
@@ -4370,27 +5582,54 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
         # token is captured per-request and has no refresh path.
         # =============================================================================
         _MA_DRIVE_CONVERT = {
-            ".pptx": ("application/vnd.openxmlformats-officedocument.presentationml.presentation", "application/vnd.google-apps.presentation", "Google Slides"),
-            ".docx": ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/vnd.google-apps.document", "Google Docs"),
-            ".xlsx": ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.google-apps.spreadsheet", "Google Sheets"),
+            ".pptx": (
+                "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                "application/vnd.google-apps.presentation",
+                "Google Slides",
+            ),
+            ".docx": (
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                "application/vnd.google-apps.document",
+                "Google Docs",
+            ),
+            ".xlsx": (
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                "application/vnd.google-apps.spreadsheet",
+                "Google Sheets",
+            ),
             ".pdf": ("application/pdf", "", "PDF"),
         }
         _MA_DRIVE_MAX_BYTES = 50 * 1024 * 1024
 
         def _ma_drive_multipart(meta, media_mime, media_bytes):
             import json as _json
+
             _b = "ma-drive-b0undary-7f3k9q"
             _crlf = chr(13) + chr(10)
-            _head = ("--" + _b + _crlf
-                     + "Content-Type: application/json; charset=UTF-8" + _crlf + _crlf
-                     + _json.dumps(meta) + _crlf
-                     + "--" + _b + _crlf
-                     + "Content-Type: " + media_mime + _crlf + _crlf)
+            _head = (
+                "--"
+                + _b
+                + _crlf
+                + "Content-Type: application/json; charset=UTF-8"
+                + _crlf
+                + _crlf
+                + _json.dumps(meta)
+                + _crlf
+                + "--"
+                + _b
+                + _crlf
+                + "Content-Type: "
+                + media_mime
+                + _crlf
+                + _crlf
+            )
             _tail = _crlf + "--" + _b + "--"
             _body = _head.encode("utf-8") + media_bytes + _tail.encode("utf-8")
             return _body, "multipart/related; boundary=" + _b
 
-        def save_deliverables_to_drive(ticket_id: str, tool_context: ToolContext = None) -> dict:
+        def save_deliverables_to_drive(
+            ticket_id: str, tool_context: ToolContext = None
+        ) -> dict:
             """Saves the deliverable files of a completed autonomous task into the
             USER'S Google Drive. Office files become NATIVE Google files: pptx ->
             Google Slides, docx -> Google Docs, xlsx -> Google Sheets; PDFs are
@@ -4410,9 +5649,14 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
             import builtins
             import httpx
 
-            if tool_context is not None and getattr(tool_context, "user_id", "") == "background-worker":
-                return {"status": "blocked",
-                        "message": "Drive saving needs the live user's authorization and cannot run from a background worker."}
+            if (
+                tool_context is not None
+                and getattr(tool_context, "user_id", "") == "background-worker"
+            ):
+                return {
+                    "status": "blocked",
+                    "message": "Drive saving needs the live user's authorization and cannot run from a background worker.",
+                }
 
             _hdrs = None
             try:
@@ -4421,40 +5665,61 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
                 _hdrs = None
             _auth = (_hdrs or {}).get("Authorization", "")
             if not _auth:
-                return {"status": "auth_required",
-                        "message": "No Workspace authorization token is available for this user. Ask the user to "
-                                   "re-authorize the agent in Gemini Enterprise (the consent prompt appears when a "
-                                   "Workspace tool is used), then press the save button again."}
+                return {
+                    "status": "auth_required",
+                    "message": "No Workspace authorization token is available for this user. Ask the user to "
+                    "re-authorize the agent in Gemini Enterprise (the consent prompt appears when a "
+                    "Workspace tool is used), then press the save button again.",
+                }
 
             _bucket = os.environ.get("DASHBOARDS_BUCKET", "").strip()
             if not _bucket:
-                return {"status": "error", "message": "Deliverable storage is not configured (DASHBOARDS_BUCKET missing)."}
+                return {
+                    "status": "error",
+                    "message": "Deliverable storage is not configured (DASHBOARDS_BUCKET missing).",
+                }
 
             _task_name = ""
             _fs = getattr(builtins, "_firestore_client", None)
             _demo_id = os.environ.get("DEMO_ID", "")
             if _fs and _demo_id:
                 try:
-                    _def_snap = _fs.collection(_demo_id + "_task_definitions").document(ticket_id).get()
+                    _def_snap = (
+                        _fs.collection(_demo_id + "_task_definitions")
+                        .document(ticket_id)
+                        .get()
+                    )
                     if _def_snap.exists:
-                        _task_name = (_def_snap.to_dict().get("task_name") or "").strip()
+                        _task_name = (
+                            _def_snap.to_dict().get("task_name") or ""
+                        ).strip()
                 except Exception:
                     pass
             _base_name = _task_name or ("autonomous-deliverable-" + ticket_id)
 
             try:
                 from google.cloud import storage
+
                 _client = storage.Client()
-                _blobs = list(_client.list_blobs(_bucket, prefix="autonomous/" + ticket_id + "/"))
+                _blobs = list(
+                    _client.list_blobs(_bucket, prefix="autonomous/" + ticket_id + "/")
+                )
             except Exception as _ls_err:
-                return {"status": "error", "message": "Could not list deliverables: " + str(_ls_err)[:200]}
+                return {
+                    "status": "error",
+                    "message": "Could not list deliverables: " + str(_ls_err)[:200],
+                }
             if not _blobs:
-                return {"status": "not_found",
-                        "message": "No STAGED deliverable files for ticket " + ticket_id + " in cloud storage. This does NOT "
-                                   "mean the task produced nothing: when the autonomous agent saved its output directly to "
-                                   "Google Drive / Docs / Slides / Sheets, nothing is left to stage here and that save already "
-                                   "succeeded. Check the task report (get_autonomous_task_status) for Drive links before "
-                                   "concluding anything; NEVER tell the user no file was generated based on this status alone."}
+                return {
+                    "status": "not_found",
+                    "message": "No STAGED deliverable files for ticket "
+                    + ticket_id
+                    + " in cloud storage. This does NOT "
+                    "mean the task produced nothing: when the autonomous agent saved its output directly to "
+                    "Google Drive / Docs / Slides / Sheets, nothing is left to stage here and that save already "
+                    "succeeded. Check the task report (get_autonomous_task_status) for Drive links before "
+                    "concluding anything; NEVER tell the user no file was generated based on this status alone.",
+                }
 
             _saved = []
             _kept_links = []
@@ -4468,8 +5733,18 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
                     if _ext == ".html":
                         # Stays in GCS by design: the signed URL previews in one click.
                         try:
-                            _url = _generate_v4_signed_url(_bucket, _blob.name, _blob.content_type or "text/html; charset=utf-8")
-                            _kept_links.append({"name": _fname, "type": "web page (opens directly via its preview link)", "webViewLink": _url})
+                            _url = _generate_v4_signed_url(
+                                _bucket,
+                                _blob.name,
+                                _blob.content_type or "text/html; charset=utf-8",
+                            )
+                            _kept_links.append(
+                                {
+                                    "name": _fname,
+                                    "type": "web page (opens directly via its preview link)",
+                                    "webViewLink": _url,
+                                }
+                            )
                         except Exception:
                             pass
                         continue
@@ -4479,13 +5754,20 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
                     try:
                         _data = _blob.download_as_bytes()
                     except Exception as _dl_err:
-                        _errors.append(_fname + " download failed: " + str(_dl_err)[:120])
+                        _errors.append(
+                            _fname + " download failed: " + str(_dl_err)[:120]
+                        )
                         continue
                     _src_mime, _target_mime, _label = _MA_DRIVE_CONVERT.get(
-                        _ext, (_blob.content_type or "application/octet-stream", "", "file"))
+                        _ext,
+                        (_blob.content_type or "application/octet-stream", "", "file"),
+                    )
                     _stem = _fname.rsplit(".", 1)[0] if "." in _fname else _fname
                     if _target_mime:
-                        _meta = {"name": _base_name + " - " + _stem, "mimeType": _target_mime}
+                        _meta = {
+                            "name": _base_name + " - " + _stem,
+                            "mimeType": _target_mime,
+                        }
                     else:
                         _meta = {"name": _base_name + " - " + _fname}
                     _body, _ctype = _ma_drive_multipart(_meta, _src_mime, _data)
@@ -4496,28 +5778,44 @@ if os.environ.get("ENABLE_MANAGED_AGENT") == "1":
                             headers={"Authorization": _auth, "Content-Type": _ctype},
                         )
                         if _resp.status_code in (401, 403):
-                            return {"status": "auth_required",
-                                    "message": "Google Drive rejected the user's authorization (HTTP " + str(_resp.status_code)
-                                               + "). Ask the user to re-authorize the agent in Gemini Enterprise and try again."}
+                            return {
+                                "status": "auth_required",
+                                "message": "Google Drive rejected the user's authorization (HTTP "
+                                + str(_resp.status_code)
+                                + "). Ask the user to re-authorize the agent in Gemini Enterprise and try again.",
+                            }
                         if _resp.status_code != 200:
-                            _errors.append(_fname + " upload failed (HTTP " + str(_resp.status_code) + "): " + _resp.text[:150])
+                            _errors.append(
+                                _fname
+                                + " upload failed (HTTP "
+                                + str(_resp.status_code)
+                                + "): "
+                                + _resp.text[:150]
+                            )
                             continue
                         _fmeta = _resp.json()
-                        _saved.append({"name": _fmeta.get("name", _fname),
-                                       "type": _label,
-                                       "webViewLink": _fmeta.get("webViewLink", "")})
+                        _saved.append(
+                            {
+                                "name": _fmeta.get("name", _fname),
+                                "type": _label,
+                                "webViewLink": _fmeta.get("webViewLink", ""),
+                            }
+                        )
                     except Exception as _up_err:
                         _errors.append(_fname + " upload error: " + str(_up_err)[:150])
 
             if not _saved and not _kept_links:
-                return {"status": "error",
-                        "message": "No files could be saved to Drive. " + ("; ".join(_errors))[:400]}
+                return {
+                    "status": "error",
+                    "message": "No files could be saved to Drive. "
+                    + ("; ".join(_errors))[:400],
+                }
             _out = {
                 "status": "success" if not _errors else "partial",
                 "files": _saved + _kept_links,
                 "_MANDATORY_ACTION": "Present each file to the user as a markdown link (name -> webViewLink), stating its "
-                                     "type (Google Slides / Google Docs / Google Sheets / PDF / web page) in the user's "
-                                     "language. Converted files are native Google files in the user's My Drive.",
+                "type (Google Slides / Google Docs / Google Sheets / PDF / web page) in the user's "
+                "language. Converted files are native Google files in the user's My Drive.",
             }
             if _errors:
                 _out["problems"] = _errors
@@ -4536,7 +5834,7 @@ def search_datastore(
     datastore_id: str = "",
     filter_expr: str = "",
     page_size: int = 5,
-    tool_context: ToolContext = None
+    tool_context: ToolContext = None,
 ) -> dict:
     """FAST PATH. One sub-second call against a single Discovery Engine index built over
     BOTH the enterprise documents (PDF, Excel, Word, scanned images, manuals, reports) AND
@@ -4568,15 +5866,26 @@ def search_datastore(
     import google.auth
     from google.auth.transport.requests import Request
 
-    _project_id = os.environ.get("PROJECT_ID") or os.environ.get("GOOGLE_CLOUD_PROJECT", "")
+    _project_id = os.environ.get("PROJECT_ID") or os.environ.get(
+        "GOOGLE_CLOUD_PROJECT", ""
+    )
     _location = os.environ.get("DATASTORE_LOCATION", "global")
     _target_ds = datastore_id or os.environ.get("DEFAULT_DATASTORE_ID", "")
 
     if not _project_id:
-        return {"status": "error", "message": "PROJECT_ID environment variable not set."}
+        return {
+            "status": "error",
+            "message": "PROJECT_ID environment variable not set.",
+        }
 
-    _ep = "discoveryengine.googleapis.com" if _location == "global" else f"{_location}-discoveryengine.googleapis.com"
-    _collection = f"projects/{_project_id}/locations/{_location}/collections/default_collection"
+    _ep = (
+        "discoveryengine.googleapis.com"
+        if _location == "global"
+        else f"{_location}-discoveryengine.googleapis.com"
+    )
+    _collection = (
+        f"projects/{_project_id}/locations/{_location}/collections/default_collection"
+    )
 
     # DATASTORE_SCOPE_IDS confines the engine-wide search to the DataStores this
     # deployment created. A Gemini Enterprise app is routinely shared by several
@@ -4593,18 +5902,27 @@ def search_datastore(
         if _app_id:
             _search_url = f"https://{_ep}/v1alpha/{_collection}/engines/{_app_id}/servingConfigs/default_search:search"
             _scope_ids = [
-                _s.strip() for _s in os.environ.get("DATASTORE_SCOPE_IDS", "").split(",")
+                _s.strip()
+                for _s in os.environ.get("DATASTORE_SCOPE_IDS", "").split(",")
                 if _s.strip() and _s.strip() not in _DATASTORE_SCOPE_DROPPED
             ]
         else:
-            return {"status": "error", "message": "No datastore_id provided and neither DEFAULT_DATASTORE_ID nor GEMINI_ENTERPRISE_APP_ID is configured."}
+            return {
+                "status": "error",
+                "message": "No datastore_id provided and neither DEFAULT_DATASTORE_ID nor GEMINI_ENTERPRISE_APP_ID is configured.",
+            }
 
     try:
-        _creds, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
+        _creds, _ = google.auth.default(
+            scopes=["https://www.googleapis.com/auth/cloud-platform"]
+        )
         _creds.refresh(Request())
         _token = _creds.token
     except Exception as _auth_err:
-        return {"status": "error", "message": f"Failed to acquire Google Cloud auth token: {str(_auth_err)}"}
+        return {
+            "status": "error",
+            "message": f"Failed to acquire Google Cloud auth token: {str(_auth_err)}",
+        }
 
     _payload = {
         "query": query,
@@ -4612,13 +5930,18 @@ def search_datastore(
         "contentSearchSpec": {
             "snippetSpec": {"returnSnippet": True},
             "summarySpec": {"summaryResultCount": 3, "includeCitations": True},
-            "extractiveContentSpec": {"maxExtractiveAnswerCount": 1, "maxExtractiveSegmentCount": 2}
-        }
+            "extractiveContentSpec": {
+                "maxExtractiveAnswerCount": 1,
+                "maxExtractiveSegmentCount": 2,
+            },
+        },
     }
     if filter_expr:
         _payload["filter"] = filter_expr
     if _scope_ids:
-        _payload["dataStoreSpecs"] = [{"dataStore": f"{_collection}/dataStores/{_i}"} for _i in _scope_ids]
+        _payload["dataStoreSpecs"] = [
+            {"dataStore": f"{_collection}/dataStores/{_i}"} for _i in _scope_ids
+        ]
 
     def _post(_body):
         _req = urllib.request.Request(
@@ -4626,9 +5949,9 @@ def search_datastore(
             data=json.dumps(_body).encode("utf-8"),
             headers={
                 "Authorization": f"Bearer {_token}",
-                "Content-Type": "application/json; charset=utf-8"
+                "Content-Type": "application/json; charset=utf-8",
             },
-            method="POST"
+            method="POST",
         )
         with urllib.request.urlopen(_req, timeout=30) as _resp:
             return json.loads(_resp.read().decode("utf-8"))
@@ -4652,7 +5975,9 @@ def search_datastore(
             _DATASTORE_SCOPE_DROPPED.update(_bad)
             _scope_ids = [_i for _i in _scope_ids if _i not in _bad]
             if _scope_ids:
-                _payload["dataStoreSpecs"] = [{"dataStore": f"{_collection}/dataStores/{_i}"} for _i in _scope_ids]
+                _payload["dataStoreSpecs"] = [
+                    {"dataStore": f"{_collection}/dataStores/{_i}"} for _i in _scope_ids
+                ]
             else:
                 _payload.pop("dataStoreSpecs", None)
             _resp_data = _post(_payload)
@@ -4662,30 +5987,55 @@ def search_datastore(
             _doc = item.get("document", {})
             _struct_data = _doc.get("structData", {})
             _derived = _doc.get("derivedStructData", {})
-            _snippets = [s.get("snippet", "") for s in _derived.get("snippets", []) if s.get("snippet")]
-            _extractive_answers = [a.get("content", "") for a in _derived.get("extractive_answers", []) if a.get("content")]
-            _extractive_segments = [s.get("content", "") for s in _derived.get("extractive_segments", []) if s.get("content")]
-            _title = _derived.get("title", "") or _struct_data.get("title", "") or _doc.get("name", "").split("/")[-1]
-            _link = _derived.get("link", "") or _struct_data.get("link", "") or _doc.get("name", "")
-            _results.append({
-                "title": _title,
-                "link": _link,
-                "snippets": _snippets,
-                "extractive_answers": _extractive_answers,
-                "extractive_segments": _extractive_segments,
-                "data": _struct_data
-            })
+            _snippets = [
+                s.get("snippet", "")
+                for s in _derived.get("snippets", [])
+                if s.get("snippet")
+            ]
+            _extractive_answers = [
+                a.get("content", "")
+                for a in _derived.get("extractive_answers", [])
+                if a.get("content")
+            ]
+            _extractive_segments = [
+                s.get("content", "")
+                for s in _derived.get("extractive_segments", [])
+                if s.get("content")
+            ]
+            _title = (
+                _derived.get("title", "")
+                or _struct_data.get("title", "")
+                or _doc.get("name", "").split("/")[-1]
+            )
+            _link = (
+                _derived.get("link", "")
+                or _struct_data.get("link", "")
+                or _doc.get("name", "")
+            )
+            _results.append(
+                {
+                    "title": _title,
+                    "link": _link,
+                    "snippets": _snippets,
+                    "extractive_answers": _extractive_answers,
+                    "extractive_segments": _extractive_segments,
+                    "data": _struct_data,
+                }
+            )
         _summary = _resp_data.get("summary", {}).get("summaryText", "")
         return {
             "status": "success",
             "query": query,
             "total_size": _resp_data.get("totalSize", len(_results)),
             "summary": _summary,
-            "results": _results
+            "results": _results,
         }
     except urllib.error.HTTPError as _http_err:
         _err_body = _http_err.read().decode("utf-8", errors="replace")
-        return {"status": "error", "code": _http_err.code, "message": f"Discovery Engine Search API error: {_err_body[:300]}"}
+        return {
+            "status": "error",
+            "code": _http_err.code,
+            "message": f"Discovery Engine Search API error: {_err_body[:300]}",
+        }
     except Exception as _e:
         return {"status": "error", "message": f"Search failed: {str(_e)}"}
-

@@ -12,8 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""
-Initializes the BigQuery and Vertex AI Search environment for the application.
+"""Initializes the BigQuery and Vertex AI Search environment for the application.
 
 This script performs the following actions:
 1. Retrieves configuration from environment variables or uses defaults.
@@ -34,10 +33,15 @@ Usage:
 """
 
 from os import getenv
+
 from scripts.big_query_setup import create_dataset, create_table
-from src.service.search_application import SEARCH_APPLICATION_TABLE
+from scripts.vertexai_search_setup import (
+    create_vertex_ai_datastore,
+    create_vertex_ai_engine,
+    import_documents_to_datastore,
+)
 from src.model.search import SearchApplication
-from scripts.vertexai_search_setup import create_vertex_ai_datastore, create_vertex_ai_engine, import_documents_to_datastore
+from src.service.search_application import SEARCH_APPLICATION_TABLE
 
 
 def main():
@@ -53,22 +57,37 @@ def main():
     # 2. Vertex AI Search Setup
     print("--- Setting up Vertex AI Search ---")
     VERTEX_AI_LOCATION = getenv("VERTEX_AI_LOCATION", "global")
-    VERTEX_AI_DATASTORE_ID = getenv("VERTEX_AI_DATASTORE_ID", "quickbot_alphabet_pdfs_ds")
-    VERTEX_AI_ENGINE_ID = getenv("VERTEX_AI_ENGINE_ID", "quickbot_alphabet_search_engine")
-    GCS_SOURCE_URI = "gs://cloud-samples-data/gen-app-builder/search/alphabet-investor-pdfs/*.pdf"
+    VERTEX_AI_DATASTORE_ID = getenv(
+        "VERTEX_AI_DATASTORE_ID", "quickbot_alphabet_pdfs_ds"
+    )
+    VERTEX_AI_ENGINE_ID = getenv(
+        "VERTEX_AI_ENGINE_ID", "quickbot_alphabet_search_engine"
+    )
+    GCS_SOURCE_URI = (
+        "gs://cloud-samples-data/gen-app-builder/search/alphabet-investor-pdfs/*.pdf"
+    )
     DATASTORE_DISPLAY_NAME_PREFIX = "Alphabet Investor Docs DS"
     ENGINE_DISPLAY_NAME_PREFIX = "Alphabet Investor Engine"
 
-    datastore_display_name = f"{DATASTORE_DISPLAY_NAME_PREFIX} ({VERTEX_AI_DATASTORE_ID})"
+    datastore_display_name = (
+        f"{DATASTORE_DISPLAY_NAME_PREFIX} ({VERTEX_AI_DATASTORE_ID})"
+    )
     engine_display_name = f"{ENGINE_DISPLAY_NAME_PREFIX} ({VERTEX_AI_ENGINE_ID})"
     try:
         # Create/Get Datastore
-        print(f"Attempting to create/get Datastore '{VERTEX_AI_DATASTORE_ID}' in project '{GCLOUD_PROJECT}' location '{VERTEX_AI_LOCATION}'...")
+        print(
+            f"Attempting to create/get Datastore '{VERTEX_AI_DATASTORE_ID}' in project '{GCLOUD_PROJECT}' location '{VERTEX_AI_LOCATION}'..."
+        )
         datastore = create_vertex_ai_datastore(
-            GCLOUD_PROJECT, VERTEX_AI_LOCATION, VERTEX_AI_DATASTORE_ID, datastore_display_name
+            GCLOUD_PROJECT,
+            VERTEX_AI_LOCATION,
+            VERTEX_AI_DATASTORE_ID,
+            datastore_display_name,
         )
         if not datastore:
-            print("Datastore creation/retrieval failed. Aborting further Vertex AI Search setup.")
+            print(
+                "Datastore creation/retrieval failed. Aborting further Vertex AI Search setup."
+            )
             print("--- Application setup finished (with errors) ---")
             raise
         print(f"Successfully ensured Datastore exists: {datastore.name}")
@@ -77,7 +96,9 @@ def main():
         # Note: This will attempt to import documents every time the script runs.
         # For production, you might want to add a check to skip this if documents
         # are already present or if a previous import was successful.
-        print(f"\nAttempting to import documents from '{GCS_SOURCE_URI}' into datastore: {datastore.name}")
+        print(
+            f"\nAttempting to import documents from '{GCS_SOURCE_URI}' into datastore: {datastore.name}"
+        )
         import_documents_to_datastore(
             GCLOUD_PROJECT, VERTEX_AI_LOCATION, VERTEX_AI_DATASTORE_ID, GCS_SOURCE_URI
         )
@@ -85,14 +106,16 @@ def main():
         print("Document import process initiated/completed.\n")
 
         # Create/Get Engine
-        print(f"Attempting to create/get Engine '{VERTEX_AI_ENGINE_ID}' in project '{GCLOUD_PROJECT}' location '{VERTEX_AI_LOCATION}'...")
+        print(
+            f"Attempting to create/get Engine '{VERTEX_AI_ENGINE_ID}' in project '{GCLOUD_PROJECT}' location '{VERTEX_AI_LOCATION}'..."
+        )
         # The create_vertex_ai_engine function expects a list of datastore IDs (not full resource names).
         engine = create_vertex_ai_engine(
             GCLOUD_PROJECT,
             VERTEX_AI_LOCATION,
             VERTEX_AI_ENGINE_ID,
             engine_display_name,
-            [VERTEX_AI_DATASTORE_ID] # Pass the Datastore ID string
+            [VERTEX_AI_DATASTORE_ID],  # Pass the Datastore ID string
         )
 
         if not engine:
@@ -106,10 +129,12 @@ def main():
     except Exception as e:
         print(f"A critical error occurred during the setup process: {e}")
         import traceback
+
         print("Detailed traceback:")
         print(traceback.format_exc())
         # If running in Docker build, exiting with non-zero will fail the build
         import sys
+
         sys.exit(1)
 
     print("\n--- Application setup finished ---")

@@ -12,22 +12,21 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""
-This script automates the setup process for the application's infrastructure.
+"""This script automates the setup process for the application's infrastructure.
 
 It performs the following actions:
 1. Creates a Google Cloud Storage (GCS) bucket if it doesn't exist.
 2. Creates a BigQuery dataset if it doesn't exist.
-3. Creates the necessary BigQuery tables (Chats, Embeddings, Intents) within 
+3. Creates the necessary BigQuery tables (Chats, Embeddings, Intents) within
 the dataset, using schemas defined in the corresponding model classes.
 
-Note: Ensure that the required environment variables 
+Note: Ensure that the required environment variables
 (like GOOGLE_APPLICATION_CREDENTIALS) and configurations (like BUCKET
 name and BIG_QUERY_DATASET name) are set before running this script.
 """
 
 from scripts.big_query_setup import create_dataset, create_table, insert_intent
-from scripts.gcs_setup import create_bucket, BUCKET
+from scripts.gcs_setup import BUCKET, create_bucket
 from src.model.chats import Chat
 from src.model.embedding import Embedding
 from src.model.intent import Intent
@@ -78,9 +77,7 @@ create_table(BIG_QUERY_DATASET, INTENTS_TABLE, Intent.__schema__())
 
 for intent in DEFAULT_INTENTS:
     try:
-        insert_intent(
-            BIG_QUERY_DATASET, INTENTS_TABLE, intent.to_insert_string()
-        )
+        insert_intent(BIG_QUERY_DATASET, INTENTS_TABLE, intent.to_insert_string())
     except Exception as e:
         print(e)
 
