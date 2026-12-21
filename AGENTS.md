@@ -39,6 +39,10 @@ config, and follow the upstream README. If you cannot install it, read its
    - End-to-end solutions and infrastructure:
      [applied-ai-engineering-samples](https://github.com/GoogleCloudPlatform/applied-ai-engineering-samples),
      [genai-factory](https://github.com/GoogleCloudPlatform/genai-factory)
+   - Gemma-only samples:
+     [google-gemma/cookbook](https://github.com/google-gemma/cookbook)
+   - Gemini Developer API samples:
+     [google-gemini/cookbook](https://github.com/google-gemini/cookbook)
    - More options: see the **Related Repositories** section of
      [README.md](README.md#related-repositories).
 
@@ -67,6 +71,8 @@ tutorial notebook or open it in the right repository above.
   cell—`./scripts/format.sh` updates the badge and share links automatically.
 - **Edit notebooks safely.** Use a notebook-aware tool or `nbformat` script
   rather than fragile raw JSON diffs.
+- **Editorial-only edits.** When fixing prose in an existing notebook, preserve
+  code cells, outputs, execution counts, and metadata.
 - **Use current SDKs and models.** Use the `google-genai` SDK
   (`from google import genai`) and `%pip install`—never `google-generativeai` or
   `!pip`. Follow the client setup and default model ID in
@@ -89,12 +95,23 @@ tutorial notebook or open it in the right repository above.
 - **License headers.** Include the Apache 2.0 header on new `.py` and `.sh`
   files (already included in `notebook_template.ipynb`).
 
-## Public repository safety
+## Safety and policy
 
-This is a public repository. Never hardcode API keys, credentials, or real
-project IDs (use placeholders like `[your-project-id]`), and never include
-internal Google links, domains, API endpoints, project IDs, file paths, or
-internal-only tool names.
+- This is a public repository. Never hardcode API keys, credentials, or real
+  project IDs (use placeholders like `[your-project-id]`), and never include
+  internal Google links, domains, API endpoints, project IDs, file paths, or
+  internal-only tool names.
+- Follow
+  [Google's Generative AI Prohibited Use Policy](https://policies.google.com/terms/generative-ai/use-policy).
+- Third-party integrations must provide clear technical learning value rather
+  than pitching paid or proprietary services.
+
+## Git and scope
+
+- Stay inside the requested scope. Do not opportunistically edit unrelated files
+  (revert unrelated changes made by tools and flag issues elsewhere instead).
+- Never run `git commit`, `git push`, `git rebase`, or `gh pr create` unless the
+  user explicitly asks for that action.
 
 ## Before opening a PR
 
