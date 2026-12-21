@@ -17,9 +17,6 @@ on:
   pull_request:
     branches: [main]
 
-permissions:
-  contents: read
-
 ###############
 # Set the Job #
 ###############
@@ -38,17 +35,16 @@ jobs:
       # Checkout the code base #
       ##########################
       - name: Checkout Code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v6
         with:
           # Full git history is needed to get a proper list of changed files within `super-linter`
           fetch-depth: 0
-          persist-credentials: false
 
       ################################
       # Run Linter against code base #
       ################################
       - name: Lint Code Base
-        uses: super-linter/super-linter/slim@4ce20838b8ab83717e78138c5b3a1407148e0918 # v8.7.0
+        uses: super-linter/super-linter/slim@v7
         env:
           DEFAULT_BRANCH: main
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -67,8 +63,4 @@ jobs:
           VALIDATE_JUPYTER_NBQA_ISORT: false
           VALIDATE_JUPYTER_NBQA_MYPY: false
           VALIDATE_JUPYTER_NBQA_BLACK: false
-          VALIDATE_NATURAL_LANGUAGE: false
-          VALIDATE_BIOME_FORMAT: false
-          VALIDATE_BIOME_LINT: false
-          VALIDATE_TRIVY: false
           VALIDATE_JSCPD: false
