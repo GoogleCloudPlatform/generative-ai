@@ -9,7 +9,7 @@
 
 * @GoogleCloudPlatform/generative-ai-devrel
 /embeddings @GoogleCloudPlatform/generative-ai-devrel @kazunori279
-/gemini @GoogleCloudPlatform/generative-ai-devrel @polong-lin
+/gemini @GoogleCloudPlatform/generative-ai-devrel
 /gemini/agent-engine @GoogleCloudPlatform/generative-ai-devrel @koverholt
 /gemini/agent-engine/tutorial_ag2_on_agent_engine.ipynb @GoogleCloudPlatform/generative-ai-devrel @awaemmanuel
 /gemini/agentic-video/gemini-agentic-video-go @GoogleCloudPlatform/generative-ai-devrel @ghchinoy
