@@ -5,8 +5,8 @@ This folder contains instructions on:
 - Setting up your Google Cloud project
 - Notebook environments
   - Setting up Colab
-  - Setting up Vertex AI Workbench
-- Python SDK for Vertex AI
+  - Setting up Workbench
+- Installing the Google Gen AI Python SDK
 
 ## Setting up your Google Cloud project
 
@@ -14,7 +14,7 @@ This folder contains instructions on:
 
 2. [Make sure that billing is enabled for your project](https://cloud.google.com/billing/docs/how-to/modify-project).
 
-3. [Enable the Vertex AI API and Google Cloud Storage API](https://console.cloud.google.com/flows/enableapi?apiid=aiplatform.googleapis.com,storage.googleapis.com).
+3. [Enable the required APIs](https://console.cloud.google.com/flows/enableapi?apiid=aiplatform.googleapis.com,storage.googleapis.com) (AI Platform API and Cloud Storage API) for Gemini platform.
 
 ## Notebook environments
 
@@ -22,65 +22,57 @@ This folder contains instructions on:
 
 [Google Colab](https://colab.research.google.com/) allows you to write and execute Python in your browser with minimal setup.
 
-To use Colab with this repo, please click on the "Open in Colab" link at the top of any notebook file in this repo to launch it in Colab. Then follow the instructions within.
+To use Colab with this repo, select the **Open in Colab** link at the top of any notebook file in this repo to open it in Colab. Then follow the instructions within.
 
-For Colab you will need to authenticate so that you can use Google Cloud from Colab:
+For Colab, authenticate so that you can use Google Cloud:
 
 ```py
 from google.colab import auth
+
 auth.authenticate_user()
 ```
 
-When using the vertexai Python SDK, you will also need to initialize it with your Google Cloud `project_id` and `location`:
+### Workbench
 
-```py
-PROJECT_ID = "your-project-id"
-LOCATION = "" #e.g. us-central1
+[Workbench](https://cloud.google.com/vertex-ai-workbench) is the JupyterLab notebook environment on Google Cloud, which lets you create and customize notebook instances without extra authentication steps.
 
-import vertexai
-vertexai.init(project=PROJECT_ID, location=LOCATION)
-```
+#### Creating your notebook instance
 
-### Vertex AI Workbench
+To create a new Workbench instance, follow the [instructions to create a Workbench instance](https://cloud.google.com/vertex-ai/docs/workbench/instances/create).
 
-[Vertex AI Workbench](https://cloud.google.com/vertex-ai-workbench) is the JupyterLab notebook environment on Google Cloud, which enables you to create and customize notebook instances. You do not need extra authentication steps.
+#### Using this repository on Workbench
 
-#### Creating your notebook instance on Vertex AI Workbench
-
-To create a new JupyterLab instance on Vertex AI Workbench, follow the [instructions here to create a user-managed notebooks instance](https://cloud.google.com/vertex-ai/docs/workbench/user-managed/create-new).
-
-#### Using this repository on Vertex AI Workbench
-
-After launching the notebook instance, you can clone this repository in your JupyterLab environment. To do so, open a Terminal in JupyterLab. Then run the command below to clone the repository into your instance:
+After starting the notebook instance, open a Terminal in JupyterLab and clone this repository (using a shallow, blobless clone keeps the download fast):
 
 ```sh
-git clone https://github.com/GoogleCloudPlatform/generative-ai.git
+git clone --filter=blob:none --depth=1 https://github.com/GoogleCloudPlatform/generative-ai.git
 ```
 
 #### Local development
 
-- Install the [Google Cloud SDK](https://cloud.google.com/sdk).
+- Install the [Google Cloud CLI](https://cloud.google.com/sdk).
 
-- Obtain authentication credentials. Create local credentials by running the following command and following the oauth2 flow (read more about the command [here](https://cloud.google.com/sdk/gcloud/reference/beta/auth/application-default/login)):
+- Create Application Default Credentials:
 
   ```bash
   gcloud auth application-default login
   ```
 
-## Python library
+## Google Gen AI Python SDK
 
-Install the latest Python SDK:
+Install the latest Google Gen AI SDK:
 
 ```sh
-%pip install google-cloud-aiplatform --upgrade
+%pip install --upgrade --quiet google-genai
 ```
 
-You will need to initialize `vertexai` with your `project_id` and `location`:
+Initialize the client with your Google Cloud `PROJECT_ID` and `LOCATION`:
 
 ```py
-PROJECT_ID = "your-project-id"
-LOCATION = "" #e.g. us-central1
+from google import genai
 
-import vertexai
-vertexai.init(project=PROJECT_ID, location=LOCATION)
+PROJECT_ID = "your-project-id"
+LOCATION = "global"
+
+client = genai.Client(vertexai=True, project=PROJECT_ID, location=LOCATION)
 ```

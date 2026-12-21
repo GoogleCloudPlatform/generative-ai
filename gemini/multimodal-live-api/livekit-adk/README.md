@@ -2,6 +2,8 @@
 
 An enterprise-grade multi-agent voice orchestrator system built on **Google's Agent Development Kit (ADK)** and **LiveKit**. This application establishes a low-latency WebRTC-to-Gemini-Live bridge allowing users to naturally converse with specialized travel agents to search, book, and manage flights and hotels in a single session.
 
+> **Demo Video:** Watch the [LiveKit ADK demo video](https://storage.googleapis.com/github-repo/live-api/demo_livekit_adk.mov).
+
 ---
 
 ## 1. System Architecture & Flow
