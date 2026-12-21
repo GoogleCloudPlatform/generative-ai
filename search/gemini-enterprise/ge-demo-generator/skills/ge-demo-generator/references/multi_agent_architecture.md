@@ -76,7 +76,8 @@ The worker is prohibited from shallow hand-waving. It MUST:
    - **Always use `<variable_name>` or `[VARIABLE_NAME]`.**
 
 3. **Context Caching**:
-   - Configure `ContextCacheConfig(min_tokens=2048, ttl=3600)` on the ADK `App` to keep large system instructions and tool definitions cached in the Gemini platform.
+   - `gemini-4-*` models (`gemini-4-hydrogen`, `gemini-4-neon`, etc.) use automatic durable implicit caching (`>= 4,096` tokens) and do NOT support explicit `ContextCacheConfig` / `caches.create` (`context_cache_config=None` via `_supports_explicit_cache` in `templates/agent.py`).
+   - Explicit `ContextCacheConfig(min_tokens=2048, ttl_seconds=3600, cache_intervals=20)` applies only when overriding `AGENT_MODEL` / `AGENT_MODEL_LITE` to a non-`gemini-4*` model.
 
 4. **Plugins & Callbacks**:
    - `ReflectAndRetryToolPlugin`: Automatically catches tool execution errors (e.g. SQL syntax errors) and feeds them back to Gemini for self-correction.
