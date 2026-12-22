@@ -42,3 +42,28 @@ func TestCatalogScenarios(t *testing.T) {
 		t.Errorf("Find(999) error = nil, want non-nil")
 	}
 }
+
+func TestResolveBenchmarks(t *testing.T) {
+	suite, err := ResolveBenchmarks("")
+	if err != nil {
+		t.Fatalf("ResolveBenchmarks(%q) error = %v, want nil", "", err)
+	}
+	if len(suite) != 3 || suite[0].ID != 4 || suite[1].ID != 1 || suite[2].ID != 3 {
+		t.Errorf("ResolveBenchmarks(%q) IDs = %v, want [4, 1, 3]", "", []int{suite[0].ID, suite[1].ID, suite[2].ID})
+	}
+
+	subset, err := ResolveBenchmarks("shorts,trailcam,4")
+	if err != nil {
+		t.Fatalf("ResolveBenchmarks(%q) error = %v, want nil", "shorts,trailcam,4", err)
+	}
+	if len(subset) != 2 || subset[0].ID != 4 || subset[1].ID != 3 {
+		t.Errorf("ResolveBenchmarks(%q) = %+v, want scenarios 4 and 3 deduplicated", "shorts,trailcam,4", subset)
+	}
+
+	if _, err := ResolveBenchmarks("5"); err == nil {
+		t.Errorf("ResolveBenchmarks(%q) error = nil, want error for multi-video scenario", "5")
+	}
+	if _, err := ResolveBenchmarks("nonexistent"); err == nil {
+		t.Errorf("ResolveBenchmarks(%q) error = nil, want error for unknown scenario", "nonexistent")
+	}
+}
