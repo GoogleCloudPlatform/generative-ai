@@ -3,7 +3,7 @@
         "scientific_report": {
             "document_name": "Research findings document",
             "document_mime_type": "application/pdf",
-            "model": "gemini-2.5-flash",
+            "model": "gemini-3.8-flash",
             "fields": {
                 "title": "Title of the report",
                 "authors": "List of authors",
@@ -15,7 +15,7 @@
         "resume": {
             "document_name": "CV or work history",
             "document_mime_type": "application/pdf",
-            "model": "gemini-2.5-flash",
+            "model": "gemini-3.8-flash",
             "fields": {
                 "candidate_name": "Full name of the candidate",
                 "email": "Email address",
@@ -28,7 +28,7 @@
         "memo": {
             "document_name": "Internal office brief",
             "document_mime_type": "application/pdf",
-            "model": "gemini-2.5-flash",
+            "model": "gemini-3.8-flash",
             "fields": {
                 "sender": "Name or department sending the memo",
                 "recipient": "Name or department receiving the memo",
@@ -40,7 +40,7 @@
         "file_folder": {
             "document_name": "Folder cover or label",
             "document_mime_type": "application/pdf",
-            "model": "gemini-2.5-flash",
+            "model": "gemini-3.8-flash",
             "fields": {
                 "label_text": "Text written on the folder tab or cover",
                 "department": "Department or category associated with the folder",
@@ -51,7 +51,7 @@
         "specification": {
             "document_name": "Design requirements",
             "document_mime_type": "application/pdf",
-            "model": "gemini-2.5-flash",
+            "model": "gemini-3.8-flash",
             "fields": {
                 "project_name": "Name of the project or product",
                 "spec_id": "Specification ID or document number",
@@ -63,7 +63,7 @@
         "news_article": {
             "document_name": "News report",
             "document_mime_type": "application/pdf",
-            "model": "gemini-2.5-flash",
+            "model": "gemini-3.8-flash",
             "fields": {
                 "headline": "Main headline of the article",
                 "publication_source": "Name of the newspaper or website",
@@ -75,7 +75,7 @@
         "letter": {
             "document_name": "Written correspondence",
             "document_mime_type": "application/pdf",
-            "model": "gemini-2.5-flash",
+            "model": "gemini-3.8-flash",
             "fields": {
                 "sender_name": "Name of the sender",
                 "sender_address": "Address of the sender",
@@ -88,7 +88,7 @@
         "form": {
             "document_name": "Fill-in-the-blank document",
             "document_mime_type": "application/pdf",
-            "model": "gemini-2.5-flash",
+            "model": "gemini-3.8-flash",
             "fields": {
                 "form_title": "Title or header of the form",
                 "form_id": "Form ID number",
@@ -100,7 +100,7 @@
         "budget": {
             "document_name": "Financial plan",
             "document_mime_type": "application/pdf",
-            "model": "gemini-2.5-flash",
+            "model": "gemini-3.8-flash",
             "fields": {
                 "period_start": "Start date of the budget period",
                 "period_end": "End date of the budget period",
@@ -112,7 +112,7 @@
         "handwritten": {
             "document_name": "Non-typed text",
             "document_mime_type": "application/pdf",
-            "model": "gemini-2.5-flash",
+            "model": "gemini-3.8-flash",
             "fields": {
                 "transcription": "Full text transcription of the handwriting",
                 "language": "Language of the text",
@@ -123,7 +123,7 @@
         "email": {
             "document_name": "Digital message",
             "document_mime_type": "application/pdf",
-            "model": "gemini-2.5-flash",
+            "model": "gemini-3.8-flash",
             "fields": {
                 "from": "Sender email address",
                 "to": "Recipient email address",
@@ -136,7 +136,7 @@
         "invoice": {
             "document_name": "Request for payment",
             "document_mime_type": "application/pdf",
-            "model": "gemini-2.5-flash",
+            "model": "gemini-3.8-flash",
             "fields": {
                 "invoice_number": "Unique invoice identifier",
                 "vendor_name": "Name of the vendor or seller",
@@ -149,7 +149,7 @@
         "presentation": {
             "document_name": "Slide deck",
             "document_mime_type": "application/pdf",
-            "model": "gemini-2.5-flash",
+            "model": "gemini-3.8-flash",
             "fields": {
                 "title": "Title of the presentation",
                 "presenter": "Name of the presenter or author",
@@ -161,7 +161,7 @@
         "scientific_publication": {
             "document_name": "Scholarly article",
             "document_mime_type": "application/pdf",
-            "model": "gemini-2.5-flash",
+            "model": "gemini-3.8-flash",
             "fields": {
                 "article_title": "Title of the article",
                 "journal_name": "Name of the academic journal",
@@ -174,7 +174,7 @@
         "questionnaire": {
             "document_name": "Survey instrument",
             "document_mime_type": "application/pdf",
-            "model": "gemini-2.5-flash",
+            "model": "gemini-3.8-flash",
             "fields": {
                 "survey_title": "Title of the questionnaire",
                 "target_audience": "Intended audience description",
@@ -186,7 +186,7 @@
         "advertisement": {
             "document_name": "Promotional content",
             "document_mime_type": "application/pdf",
-            "model": "gemini-2.5-flash",
+            "model": "gemini-3.8-flash",
             "fields": {
                 "brand_name": "Name of the brand",
                 "product_name": "Name of the product or service",
@@ -199,7 +199,7 @@
         "form_10_k": {
             "document_name": "Annual report of a company",
             "document_mime_type": "application/pdf",
-            "model": "gemini-2.5-flash",
+            "model": "gemini-3.8-flash",
             "fields": {
                 "year": "Year of the report",
                 "company_name": "Name of the company",
@@ -210,7 +210,7 @@
         "form_10_q": {
             "document_name": "Quarter report of a company",
             "document_mime_type": "application/pdf",
-            "model": "gemini-2.5-flash",
+            "model": "gemini-3.8-flash",
             "fields": {
                 "year": "Year of the report",
                 "quarter": "Quarter of the report (Q1, Q2, Q3, Q4)",
@@ -223,7 +223,7 @@
         "other": {
             "document_name": "Unclassified Document",
             "document_mime_type": "application/pdf",
-            "model": "gemini-2.5-flash",
+            "model": "gemini-3.8-flash",
             "fields": {
                 "summary": "Brief summary of the document content",
                 "suggested_category": "A suggested category if none of the above fit",
@@ -235,7 +235,7 @@
 
     "classification_config": {
         "document_mime_type": "image/png",
-        "model": "gemini-2.5-flash",
+        "model": "gemini-3.8-flash",
         "classes": {
             "handwritten": "Document entirely handwritten. Process this before other classes", 
             "form_10_k": "Annual report of a company",
