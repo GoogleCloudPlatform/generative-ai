@@ -19,10 +19,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"log/slog"
 	"os"
 	"time"
 
 	"github.com/GoogleCloudPlatform/generative-ai/gemini/agentic-video/gemini-agentic-video-go/internal/client"
+	"github.com/GoogleCloudPlatform/generative-ai/gemini/agentic-video/gemini-agentic-video-go/internal/models"
+	"github.com/GoogleCloudPlatform/generative-ai/gemini/agentic-video/gemini-agentic-video-go/internal/runner"
 	"github.com/GoogleCloudPlatform/generative-ai/gemini/agentic-video/gemini-agentic-video-go/internal/ui"
 	"github.com/spf13/cobra"
 	"google.golang.org/genai"
@@ -34,12 +38,16 @@ const (
 )
 
 var (
-	modelFlag    string
-	projectFlag  string
-	locationFlag string
-	backendFlag  string
-	jsonFlag     bool
-	timeoutFlag  time.Duration
+	modelFlag     string
+	projectFlag   string
+	locationFlag  string
+	backendFlag   string
+	jsonFlag      bool
+	timeoutFlag   time.Duration
+	debugFlag     bool
+	logFileFlag   string
+	debugLogger   *slog.Logger
+	logFileCloser io.Closer
 )
 
 // RootCmd represents the base command when called without any subcommands.
@@ -50,22 +58,36 @@ var RootCmd = &cobra.Command{
 Think ➔ Act ➔ Observe dynamic timeline navigation, sub-second precision,
 and up to 96% token reduction compared to static frame ingestion.
 
-Powered by Google Gen AI SDK (google.golang.org/genai) and Gemini 3.7 Flash,
-Gemini 3.8 Flash, and Gemini 4 Argon.`,
-	Example: `  # List all built-in tutorial scenarios
+Powered by Google Gen AI SDK (google.golang.org/genai) and the Gemini 4 series
+(Hydrogen, Argon, Carbon, Neon) alongside Gemini Helium and Gemini 3.8 Flash.`,
+	Example: `  # List built-in tutorial scenarios or registered models
   gemini-agentic-video-go example list
+  gemini-agentic-video-go models
 
   # Run Scenario 4 (YouTube Shorts) with Gemini 4 Argon and X-Ray thought trace
-  gemini-agentic-video-go example 4 --model gemini-4-argon --show-thoughts
+  gemini-agentic-video-go example 4 --model argon --show-thoughts
 
   # Run an ad-hoc query with streaming output
   gemini-agentic-video-go run --video "https://www.youtube.com/shorts/y-mrGw1wW8E" --stream
 
-  # Benchmark all supported models (3.6, 3.7, 3.8, 4-argon) in parallel
-  gemini-agentic-video-go compare --models all --video "https://www.youtube.com/shorts/y-mrGw1wW8E"
+  # Probe any model ID for live Agentic Video capabilities
+  gemini-agentic-video-go probe --model gemini-4-hydrogen
+
+  # Run the full 3-scenario benchmark matrix across all registered generations
+  gemini-agentic-video-go matrix --models all --markdown
+
+  # Compare models on a single video in parallel
+  gemini-agentic-video-go compare --models 4 --video "https://www.youtube.com/shorts/y-mrGw1wW8E"
 
   # Emit structured JSON for automated pipelines / agents
-  gemini-agentic-video-go example list --json`,
+  gemini-agentic-video-go models --json`,
+	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+		modelFlag = models.CanonicalID(modelFlag)
+		return initDebugLogger()
+	},
+	PersistentPostRunE: func(cmd *cobra.Command, args []string) error {
+		return closeDebugLogger()
+	},
 }
 
 // Execute adds all child commands to the root command and sets flags appropriately.
@@ -76,19 +98,25 @@ func Execute() error {
 func init() {
 	RootCmd.AddGroup(
 		&cobra.Group{ID: groupExecution, Title: "Execution Commands:"},
-		&cobra.Group{ID: groupBenchmarking, Title: "Benchmarking & Shootout Commands:"},
+		&cobra.Group{ID: groupBenchmarking, Title: "Benchmarking & Diagnostics Commands:"},
 	)
 
-	RootCmd.PersistentFlags().StringVarP(&modelFlag, "model", "m", "gemini-3.7-flash", "Gemini model ID (e.g. gemini-4-argon, gemini-3.8-flash, gemini-3.7-flash, gemini-3.6-flash, gemini-3.5-flash-lite)")
+	RootCmd.PersistentFlags().StringVarP(&modelFlag, "model", "m", models.DefaultID, fmt.Sprintf("Gemini model ID or alias (registered: %s; any ad-hoc ID accepted)", models.SupportedIDsSummary()))
 	RootCmd.PersistentFlags().StringVarP(&projectFlag, "project", "p", "", "Google Cloud project ID (defaults to GOOGLE_CLOUD_PROJECT or active gcloud config)")
 	RootCmd.PersistentFlags().StringVarP(&locationFlag, "location", "l", "global", "Google Cloud location / region (defaults to GOOGLE_CLOUD_LOCATION or 'global')")
 	RootCmd.PersistentFlags().StringVarP(&backendFlag, "backend", "b", "enterprise", "Client backend: 'enterprise', 'vertex', or 'gemini'")
 	RootCmd.PersistentFlags().BoolVar(&jsonFlag, "json", false, "Emit structured JSON output for programmatic and A2A consumption")
 	RootCmd.PersistentFlags().DurationVar(&timeoutFlag, "timeout", 10*time.Minute, "Maximum execution timeout per command (e.g. 2m, 5m, 10m)")
+	RootCmd.PersistentFlags().BoolVar(&debugFlag, "debug", false, "Enable structured debug logging (HTTP requests, TTFB, streaming milestones) to stderr or --log-file")
+	RootCmd.PersistentFlags().StringVar(&logFileFlag, "log-file", "", "Write structured debug logs to file path (ideal for live compare runs without cluttering TUI)")
 }
 
 // InitClient initializes and returns the Gen AI client with resolved project configuration.
 func InitClient(ctx context.Context) (*genai.Client, error) {
+	return initClient(ctx, jsonFlag)
+}
+
+func initClient(ctx context.Context, quiet bool) (*genai.Client, error) {
 	proj := client.ResolveProject(projectFlag)
 	loc := client.ResolveLocation(locationFlag)
 
@@ -96,16 +124,63 @@ func InitClient(ctx context.Context) (*genai.Client, error) {
 		Backend:  backendFlag,
 		Project:  proj,
 		Location: loc,
+		Logger:   debugLogger,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("initializing Gen AI client: %w", err)
 	}
 
-	if !jsonFlag {
+	if !quiet {
 		fmt.Println(ui.RenderBanner(modelFlag, backendFlag, proj, loc))
+		if logFileFlag != "" {
+			fmt.Printf("%s %s\n\n", ui.MutedStyle.Render("Debug log:"), ui.CyanStyle.Render(logFileFlag))
+		}
 	}
 
 	return genaiClient, nil
+}
+
+func initDebugLogger() error {
+	if err := closeDebugLogger(); err != nil {
+		return err
+	}
+	if !debugFlag && logFileFlag == "" {
+		return nil
+	}
+
+	var out io.Writer = os.Stderr
+	if logFileFlag != "" {
+		f, err := os.Create(logFileFlag)
+		if err != nil {
+			return fmt.Errorf("opening log file %q: %w", logFileFlag, err)
+		}
+		if err := f.Chmod(0o600); err != nil {
+			_ = f.Close()
+			return fmt.Errorf("setting permissions on log file %q: %w", logFileFlag, err)
+		}
+		logFileCloser = f
+		out = f
+	}
+
+	handler := slog.NewTextHandler(out, &slog.HandlerOptions{Level: slog.LevelDebug})
+	debugLogger = slog.New(handler)
+	debugLogger.Debug("debug logging initialized",
+		"model", modelFlag,
+		"backend", backendFlag,
+		"timeout", timeoutFlag.String(),
+		"log_file", logFileFlag,
+	)
+	return nil
+}
+
+func closeDebugLogger() error {
+	debugLogger = nil
+	if logFileCloser != nil {
+		err := logFileCloser.Close()
+		logFileCloser = nil
+		return err
+	}
+	return nil
 }
 
 // withCommandTimeout wraps ctx with timeoutFlag if timeoutFlag > 0.
@@ -124,4 +199,11 @@ func writeJSON(v any) error {
 	encoder := json.NewEncoder(os.Stdout)
 	encoder.SetIndent("", "  ")
 	return encoder.Encode(v)
+}
+
+func thoughtTokens(result *runner.Result) int32 {
+	if result != nil && result.Usage != nil {
+		return result.Usage.ThoughtsTokenCount
+	}
+	return 0
 }
