@@ -299,7 +299,7 @@ async def call_gemini_flash(prompt: str) -> str:
     Returns:
         The text response from the Gemini model.
     """
-    model_name = "gemini-4-hydrogen"
+    model_name = "gemini-helium"
     return await call_gemini_model(model_name, prompt)
 
 
