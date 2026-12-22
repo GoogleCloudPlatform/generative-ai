@@ -34,7 +34,7 @@ This repository contains notebooks, code samples, sample apps, and other resourc
       <br>
       <a href="search/"><code>search/</code></a>
     </td>
-    <td>Use this folder if you're interested in using <a href="https://cloud.google.com/enterprise-search">Agent Search</a>, a Google-managed solution to help you rapidly build search engines for websites and across enterprise data. (Formerly known as Enterprise Search on Generative AI App Builder).</td>
+    <td>Use this folder for <a href="https://cloud.google.com/generative-ai-app-builder/docs/enterprise-search-introduction">Vertex AI Search</a> and <a href="https://cloud.google.com/products/gemini-enterprise">Gemini Enterprise</a> samples, including RAG evaluation, ranking APIs, and enterprise search building blocks.</td>
   </tr>
   <tr>
     <td>
@@ -51,7 +51,7 @@ This repository contains notebooks, code samples, sample apps, and other resourc
       <a href="vision/"><code>vision/</code></a>
     </td>
     <td>
-      Use this folder if you're interested in building your own solutions from scratch using features from Imagen and Veo.
+      Use this folder for image and video generation with Gemini Image (Nano Banana), Gemini Omni, and Veo.
     </td>
   </tr>
   <tr>
@@ -61,7 +61,57 @@ This repository contains notebooks, code samples, sample apps, and other resourc
       <a href="audio/"><code>audio/</code></a>
     </td>
     <td>
-      Use this folder if you're interested in building your own solutions from scratch using features from Chirp, a version of Google's Universal Speech Model (USM).
+      Use this folder for speech synthesis, transcription, live translation, and music generation using Gemini Audio models and Lyria.
+    </td>
+  </tr>
+  <tr>
+    <td>
+      <img src="https://fonts.gstatic.com/s/i/short-term/release/googlesymbols/smart_toy/default/40px.svg" alt="Agents">
+      <br>
+      <a href="agents/"><code>agents/</code></a>
+    </td>
+    <td>
+      Samples and reference architectures for building, deploying, and governing AI agents using Agent Development Kit (ADK), Agent Engine, Managed Agents, and Gemini Data Analytics.
+    </td>
+  </tr>
+  <tr>
+    <td>
+      <img src="https://fonts.gstatic.com/s/i/short-term/release/googlesymbols/hub/default/40px.svg" alt="Embeddings">
+      <br>
+      <a href="embeddings/"><code>embeddings/</code></a>
+    </td>
+    <td>
+      Notebooks for text and multimodal embeddings (Gemini Embedding) and Vector Search / Agent Retrieval.
+    </td>
+  </tr>
+  <tr>
+    <td>
+      <img src="https://fonts.gstatic.com/s/i/short-term/release/googlesymbols/deployed_code/default/40px.svg" alt="Open Models">
+      <br>
+      <a href="open-models/"><code>open-models/</code></a>
+    </td>
+    <td>
+      Deploying, serving, fine-tuning, and evaluating open models (such as Gemma, Llama, and Qwen) on Google Cloud.
+    </td>
+  </tr>
+  <tr>
+    <td>
+      <img src="https://fonts.gstatic.com/s/i/short-term/release/googlesymbols/handshake/default/40px.svg" alt="Partner Models">
+      <br>
+      <a href="partner-models/"><code>partner-models/</code></a>
+    </td>
+    <td>
+      Examples for using third-party partner models available on Google Cloud.
+    </td>
+  </tr>
+  <tr>
+    <td>
+      <img src="https://fonts.gstatic.com/s/i/short-term/release/googlesymbols/translate/default/40px.svg" alt="Translation">
+      <br>
+      <a href="translation/"><code>translation/</code></a>
+    </td>
+    <td>
+      Notebooks for translation workflows and training data preparation.
     </td>
   </tr>
   <tr>
