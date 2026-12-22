@@ -23,7 +23,7 @@ a folder. See `references/datastore_connectors.md` §2.3 for the live evidence.
 |---|---|---|---|
 | **Audit / Reconciliation Report** | PDF (`.pdf`) | Multi-section business report (at least 1,500 chars) with Executive Summary, Background, Table Data, Chart placeholders / graphs, and specific transaction IDs. | Seeds 5-20% intentional discrepancies against BigQuery tables to trigger **Prompt 3 (Cross-Source WOW Moment)**. |
 | **Operational Supplier Ledger** | Excel (`.xlsx`) | Composite workbook with Report Title, KPI summary cards, and 40-80 detailed transaction rows with units, currency formatting, and FK references (70%+ ID match). | Enables high-volume cross-referencing and JOIN-based reconciliation against BigQuery data. |
-| **Simulated Operational Documents** | JPEG (`.jpg`) | Scanned purchase order sheets or delivery slips generated with `gemini-3.1-flash-image` featuring realistic handwritten ink annotations, company stamps, headers, and line items. | Triggers OCR / Multimodal extraction and **(J) Dynamic Multi-Entity Batch Editor** workflows. |
+| **Simulated Operational Documents** | JPEG (`.jpg`) | Scanned purchase order sheets or delivery slips created with `gemini-nano-banana-3` featuring realistic handwritten ink annotations, company stamps, headers, and line items. | Triggers OCR / Multimodal extraction and **(J) Dynamic Multi-Entity Batch Editor** workflows. |
 
 ---
 
