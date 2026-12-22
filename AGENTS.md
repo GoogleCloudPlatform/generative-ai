@@ -85,9 +85,14 @@ tutorial notebook or open it in the right repository above.
   `notebook_template.ipynb` (or the latest notebook in
   `gemini/getting-started/`).
 - **Keep files small.** Clear saved notebook outputs before committing (or keep
-  total notebook size under ~500 KB). Never commit base64-embedded images or
-  large binaries; host media in `gs://github-repo/` (maintainers) or omit large
-  media.
+  total notebook size under ~500 KB). Never commit base64-embedded images,
+  large media, or data files. Reuse existing assets in `gs://github-repo/` (or
+  small inline sample data) when possible; otherwise, upload them to Google
+  Cloud Storage at a path mirroring the repo (for example,
+  `gs://github-repo/generative-ai/<repo-path>/<file>`). If you do not have
+  write access, do not commit the file—attach it to the PR (or share a link a
+  reviewer can download) and list the intended destination path and its source
+  or license in the PR description for a maintainer to upload after review.
 - **Do not break existing links.** Existing `blob/main` paths are linked from
   external docs and one-click launchers. Do not move or rename published
   notebooks unless required; if you must, leave a valid one-cell stub `.ipynb`
