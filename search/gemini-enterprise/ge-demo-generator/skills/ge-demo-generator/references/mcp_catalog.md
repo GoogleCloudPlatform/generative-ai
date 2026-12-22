@@ -11,7 +11,7 @@ The GE Demo Generator supports Google Official MCP toolsets, Advanced Enterprise
 | **BigQuery MCP** | `StreamableHTTP` or Python Factory | `execute_sql_readonly`, `execute_sql`, `get_table_info` (the listing tools are filtered out - see `_BIGQUERY_TOOL_FILTER`) | Querying enterprise data warehouse, running analytics, anomaly detection, aggregation. |
 | **Google Maps MCP** | `StreamableHTTP` or Python Factory | `search_places`, `compute_routes`, `geocode`, `reverse_geocode` | Calculating detour routes, finding nearby sites/branches, travel times. |
 | **Firestore MCP** | `StreamableHTTP` or Python Factory | `get_document`, `list_documents`, `add_document`, `update_document`, `delete_document` | Managing operational records, incident states, pending tasks, ticket queues. |
-| **Image Generation** | Python Custom Tool (`gemini-3.1-flash-image`) | `generate_image(prompt)` | Generating executive infographics, KPI summary charts, route maps. |
+| **Image Generation** | Python Custom Tool (`gemini-nano-banana-3`) | `generate_image(prompt)` | Generating executive infographics, KPI summary charts, route maps. |
 
 ---
 
@@ -84,11 +84,11 @@ If OAuth credentials are not found in Secret Manager, the generator / setup scri
   agent tool.
 - **Build changes required.** Computer Use does not work on the default image. Uncomment
   the `enableComputerUse` block in `requirements.txt` (`playwright==1.55.0`,
-  `google-genai>=2.7.0,<3.0.0`, `opentelemetry-exporter-gcp-logging>=1.12.0a0,<2.0.0`,
+  `google-genai>=2.34.0,<3.0.0`, `opentelemetry-exporter-gcp-logging>=1.12.0a0,<2.0.0`,
   `opentelemetry-resourcedetector-gcp>=1.12.0a0,<2.0.0`) **and** the matching
   `RUN playwright install --with-deps chromium` layer in the `Dockerfile`. All four
   requirement lines go together - the two OTel floors exist only so uv will resolve the
-  pre-release Google Cloud OTel packages that `google-genai>=2.7.0` transitively needs.
+  pre-release Google Cloud OTel packages that `google-genai>=2.34.0` transitively needs.
 
 ### B. Custom MCP GitHub Importer (`customMcpRepos`)
 - Clones target GitHub repository.

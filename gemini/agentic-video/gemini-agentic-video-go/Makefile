@@ -19,7 +19,7 @@ TARGET      := $(BIN_DIR)/$(BINARY_NAME)
 GO          := go
 ADDLICENSE  := addlicense
 
-.PHONY: all build clean run list compare multivideo multiturn test fmt vet license license-check help
+.PHONY: all build clean run list models probe matrix compare multivideo multiturn test fmt vet license license-check help
 
 all: build
 
@@ -43,6 +43,18 @@ run: build
 ## list: List all available tutorial scenarios in the catalog
 list: build
 	./$(TARGET) example list
+
+## models: List registered Gemini models, aliases, and groups
+models: build
+	./$(TARGET) models $(ARGS)
+
+## probe: Probe a model's live Agentic Video capabilities
+probe: build
+	./$(TARGET) probe $(ARGS)
+
+## matrix: Run the multi-scenario, multi-model benchmark matrix
+matrix: build
+	./$(TARGET) matrix $(ARGS)
 
 ## compare: Run the Agentic vs. Static performance comparison benchmark
 compare: build
