@@ -106,9 +106,15 @@ func RenderTelemetryCard(usage *genai.GenerateContentResponseUsageMetadata, mode
 	return CardBox.Render(content)
 }
 
-// RenderThoughtsCard formats intermediate Think -> Act reasoning hops into an X-Ray inspector card.
+// RenderThoughtsCard formats intermediate Think -> Act reasoning hops into the X-Ray inspector card.
 func RenderThoughtsCard(thoughts []string, hops int) string {
-	if len(thoughts) == 0 && hops == 0 {
+	return RenderThoughtsCardWithUsage(thoughts, hops, 0)
+}
+
+// RenderThoughtsCardWithUsage formats intermediate Think -> Act reasoning hops into the X-Ray
+// inspector card, surfacing reasoning token counts when a model omits text thought summaries.
+func RenderThoughtsCardWithUsage(thoughts []string, hops int, thoughtTokens int32) string {
+	if len(thoughts) == 0 && hops == 0 && thoughtTokens == 0 {
 		return ""
 	}
 	header := SubtitleStyle.Render("🔬 Agentic X-Ray: Think ➔ Act Timeline Navigation Trace")
@@ -117,7 +123,11 @@ func RenderThoughtsCard(thoughts []string, hops int) string {
 	var lines []string
 	lines = append(lines, header+" "+hopBadge)
 	if len(thoughts) == 0 {
-		lines = append(lines, MutedStyle.Render("  (No intermediate thought summaries returned by model)"))
+		if thoughtTokens > 0 {
+			lines = append(lines, MutedStyle.Render(fmt.Sprintf("  (Model spent %d reasoning tokens but did not emit intermediate thought summaries)", thoughtTokens)))
+		} else {
+			lines = append(lines, MutedStyle.Render("  (No intermediate thought summaries returned by model)"))
+		}
 	} else {
 		for i, t := range thoughts {
 			stepLabel := IDStyle.Render(fmt.Sprintf("  [Hop %d]", i+1))

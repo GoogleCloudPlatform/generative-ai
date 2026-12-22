@@ -12,24 +12,21 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""
-Evaluation code for document classification use case. This code reads in a 
-CSV file with image paths and labels, prepares the data for evaluation, runs 
-inference using a specified Gemini model, and then evaluates the predictions 
-against the reference labels using the exact match metric in the Generative AI 
+"""Evaluation code for document classification use case. This code reads in a
+CSV file with image paths and labels, prepares the data for evaluation, runs
+inference using a specified Gemini model, and then evaluates the predictions
+against the reference labels using the exact match metric in the Generative AI
 Evaluation framework.
 """
 
-import dotenv
 import json
 import os
-import pandas as pd
-
-from google.genai import types
-import vertexai
 
 import document_processing
-
+import dotenv
+import pandas as pd
+import vertexai
+from google.genai import types
 
 # Load environment variables.
 dotenv.load_dotenv()
@@ -42,7 +39,7 @@ IMAGE_PREFIX = os.environ.get("IMAGE_PREFIX", "")
 EVAL_DEST = os.environ.get("EVAL_DEST")
 
 # Other default constants.
-EVAL_MODEL = "gemini-2.5-flash"
+EVAL_MODEL = "gemini-3.8-flash"
 SAMPLE_SIZE = 10
 
 
@@ -54,26 +51,23 @@ def load_eval_data(csv_path: str, image_prefix: str) -> pd.DataFrame:
     df = df.rename(columns={"label": "reference"})
     return df
 
+
 def prepare_eval_df(
-    csv_path: str, 
-    image_prefix: str, 
+    csv_path: str,
+    image_prefix: str,
     sample_size: int = None,
     random_state: int = None,
     stratify: bool = False,
-    classes: list[str] = None
+    classes: list[str] = None,
 ) -> pd.DataFrame:
-    """Prepares the eval_df based on the data from csv file with image paths."""  
-    config_classes = (
-        document_processing.CONFIGS["classification_config"]["classes"]
-    )
+    """Prepares the eval_df based on the data from csv file with image paths."""
+    config_classes = document_processing.CONFIGS["classification_config"]["classes"]
 
     if classes is None:
         prompt_classes = config_classes
         filter_classes = list(config_classes.keys())
     else:
-        prompt_classes = {
-            k: v for k, v in config_classes.items() if k in classes
-        }
+        prompt_classes = {k: v for k, v in config_classes.items() if k in classes}
         filter_classes = classes
 
     prompt = document_processing.CLASSIFY_PROMPT_TEMPLATE.format(
@@ -88,22 +82,18 @@ def prepare_eval_df(
 
     requests = []
     for uri in df["img_path"]:
-        image_part = types.Part.from_uri(
-            file_uri=uri,
-            mime_type="image/png"
-        )
+        image_part = types.Part.from_uri(file_uri=uri, mime_type="image/png")
         requests.append([image_part, prompt])
-    
+
     df["request"] = requests
-    
+
     if sample_size and sample_size < len(df):
         if stratify:
             # Proportional stratified sampling per class
             fraction = sample_size / len(df)
             df = df.groupby("reference", group_keys=False).apply(
                 lambda x: x.sample(
-                    n=max(1, int(round(len(x) * fraction))), 
-                    random_state=random_state
+                    n=max(1, int(round(len(x) * fraction))), random_state=random_state
                 )
             )
             # Correct any slight oversampling due to rounding
@@ -111,12 +101,12 @@ def prepare_eval_df(
                 df = df.sample(n=sample_size, random_state=random_state)
             df = df.reset_index(drop=True)
         else:
-            df = df.sample(
-                n=sample_size, 
-                random_state=random_state
-            ).reset_index(drop=True)
-    
+            df = df.sample(n=sample_size, random_state=random_state).reset_index(
+                drop=True
+            )
+
     return df
+
 
 def extract_class(response_str):
     """Extract the class from the JSON response."""
@@ -124,6 +114,7 @@ def extract_class(response_str):
         return json.loads(response_str).get("class")
     except (json.JSONDecodeError, AttributeError):
         return response_str
+
 
 def run_evaluation(
     project_id: str = PROJECT_ID,
@@ -135,17 +126,17 @@ def run_evaluation(
     random_state: int = 42,
     stratify: bool = False,
     classes: list[str] = None,
-    eval_dest: str = EVAL_DEST
+    eval_dest: str = EVAL_DEST,
 ):
     client = vertexai.Client(project=project_id, location=location)
 
     eval_df = prepare_eval_df(
-        csv_path=csv_path, 
-        image_prefix=image_prefix, 
+        csv_path=csv_path,
+        image_prefix=image_prefix,
         sample_size=sample_size,
         random_state=random_state,
         stratify=stratify,
-        classes=classes
+        classes=classes,
     )
 
     eval_dataset = client.evals.run_inference(
@@ -154,39 +145,33 @@ def run_evaluation(
         config={
             "generate_content_config": {
                 "response_mime_type": "application/json",
-                "temperature": 0
+                "temperature": 0,
             },
-            "dest": eval_dest if eval_dest else None
-        }
+            "dest": eval_dest if eval_dest else None,
+        },
     )
 
     if hasattr(eval_dataset, "eval_dataset_df"):
         eval_dataset = eval_dataset.eval_dataset_df
 
-    eval_dataset["predicted_class"] = (
-        eval_dataset["response"].apply(extract_class)
-    )
+    eval_dataset["predicted_class"] = eval_dataset["response"].apply(extract_class)
 
     # The evaluate function expects 'prompt', 'response', and 'reference'
-    # columns, even though the comparison is done between 'response' and 
+    # columns, even though the comparison is done between 'response' and
     # 'reference' only.
     eval_input_df = eval_dataset.copy()
     eval_input_df["response"] = eval_input_df["predicted_class"]
     eval_input_df["prompt"] = "Multimodal classification prompt"
-    eval_input_df = (
-        eval_input_df[["img_path", "prompt", "response", "reference"]]
-    )
+    eval_input_df = eval_input_df[["img_path", "prompt", "response", "reference"]]
 
-    eval_result = (
-        client.evals.evaluate(
-            dataset=eval_input_df,
-            metrics=[vertexai.types.Metric(name='exact_match')],
-            config={"dest": eval_dest} if eval_dest else None
-        )
+    eval_result = client.evals.evaluate(
+        dataset=eval_input_df,
+        metrics=[vertexai.types.Metric(name="exact_match")],
+        config={"dest": eval_dest} if eval_dest else None,
     )
 
     exact_match_scores = [
-        case.response_candidate_results[0].metric_results["exact_match"].score 
+        case.response_candidate_results[0].metric_results["exact_match"].score
         for case in eval_result.eval_case_results
     ]
 
@@ -197,11 +182,10 @@ def run_evaluation(
     eval_input_df["request"] = eval_dataset["request"]
 
     # Select and reorder columns for the final results table
-    results_df = eval_input_df[
-        ["img_path", "response", "reference", "exact_match"]
-    ]
+    results_df = eval_input_df[["img_path", "response", "reference", "exact_match"]]
 
     return eval_result, results_df
+
 
 # if __name__ == "__main__":
 #     run_evaluation()
