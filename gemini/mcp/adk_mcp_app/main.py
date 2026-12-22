@@ -36,7 +36,7 @@ def create_agent(server_params: StdioServerParameters):
      - Please format your response using Markdown to make it easy to read and understand.
     """
     root_agent = LlmAgent(
-        model="gemini-4-hydrogen",
+        model="gemini-helium",
         name="ai_assistant",
         instruction=agent_instruction,
         tools=[MCPToolset(connection_params=server_params)],
