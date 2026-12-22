@@ -29,16 +29,18 @@ deployment; the root project's `clasp push` does not include it.
 
 ## Setup
 
-1. Create the Google Cloud-backed Apps Script project and set `scriptId` in `.clasp.json`
-   (or run `clasp create` from inside this directory).
-2. From inside `ge-demo-generator-lite/`, run `clasp push` (uses the local `.clasp.json`,
+Deploy this app into your own Google Cloud project and Google Workspace domain. No external or shared hosted account is required: because the web app runs as `USER_ACCESSING` and writes directly into each user's My Drive, each organization hosts its own instance.
+
+1. In a billed Google Cloud project, enable the required APIs: `aiplatform.googleapis.com`, `drive.googleapis.com`, `sheets.googleapis.com`, `docs.googleapis.com`, and `slides.googleapis.com`. Configure the Google Auth Platform / OAuth consent screen as **Internal** for your Google Workspace organization (required for `"access": "DOMAIN"`).
+2. Create a Google Apps Script project, open **Project Settings**, and link it to your Google Cloud **project number**. Set `scriptId` in `.clasp.json` (or run `clasp create` from inside this directory).
+3. From inside `ge-demo-generator-lite/`, run `clasp push` (uses the local `.clasp.json`,
    not the repo root one).
-3. Set Script Properties via the editor: run `initializeProject(projectId)` — or set
+4. Set Script Properties via the editor: run `initializeProject(projectId)` — or set
    `PROJECT_ID` manually. Optional: `LOCATION` (default `global`), `MODEL`
-   (default `gemini-3.8-flash`).
-4. Deploy as a Web App with **Execute as: User accessing the web app** and **Access: anyone
+   (default `gemini-4-hydrogen`).
+5. Deploy as a Web App with **Execute as: User accessing the web app** and **Access: anyone
    in your domain** (matches `appsscript.json`).
-5. Each user grants Drive/Docs/Sheets/Slides + Vertex AI Agent Platform consent on first open, and needs
+6. Each user grants Drive/Docs/Sheets/Slides and Gemini platform consent on first open, and needs
    `roles/aiplatform.user` on `PROJECT_ID`.
 
 ## Files
