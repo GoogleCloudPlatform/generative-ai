@@ -28,7 +28,7 @@ V-Start is divided into two main categories: Prompting and Evaluation.
 * **Backend**: Node.js with Express.js
 * **Frontend**: HTML, CSS, and modern vanilla JavaScript (ES modules)
 * **Styling**: Tailwind CSS (via CDN) with a custom dark mode theme.
-* **Core AI**: Google Gemini API (specifically gemini-2.5-pro)
+* **Core AI**: Google Gemini API (specifically gemini-4-neon)
 * **Deployment**: The application also includes a Dockerfile for containerization.
 
 ## 📂 Project Structure
