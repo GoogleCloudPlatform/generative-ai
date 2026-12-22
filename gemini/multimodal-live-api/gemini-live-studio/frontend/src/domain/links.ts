@@ -13,8 +13,7 @@
 // limitations under the License.
 
 /**
- * Where the app's source is published. Points at the samples folder until
- * the gemini-live-studio directory is merged there.
+ * Where the app's source is published.
  */
 export const SOURCE_REPO_URL =
   'https://github.com/GoogleCloudPlatform/generative-ai/tree/main/gemini/multimodal-live-api/gemini-live-studio';

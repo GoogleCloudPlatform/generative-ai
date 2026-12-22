@@ -110,6 +110,22 @@ func (r *FuncRegistry) Execute(ctx context.Context, name string, args map[string
 	return res
 }
 
+// VisualResultDelivery controls how ToolRunner delivers page-relayed tool
+// result images when SeeVisualResults is enabled.
+type VisualResultDelivery string
+
+const (
+	// VisualResultInlineParts (default) embeds decoded PNG/JPEG tool snapshots
+	// directly inside FunctionResponse.Parts (genai.NewFunctionResponsePartFromBytes)
+	// for atomic same-turn visual grounding on gemini-3.8-live and gemini-4-live.
+	VisualResultInlineParts VisualResultDelivery = "inline_parts"
+	// VisualResultRealtimeVideo sends the decoded snapshot as a separate
+	// SendRealtimeInput({Video}) frame immediately before SendToolResponse
+	// (legacy fallback; arrives asynchronously on the video track and is
+	// typically unseen until the next turn).
+	VisualResultRealtimeVideo VisualResultDelivery = "realtime_video"
+)
+
 // ToolRunnerConfig configures asynchronous server-side and page-relayed tool
 // execution for a Live session.
 type ToolRunnerConfig struct {
@@ -120,9 +136,16 @@ type ToolRunnerConfig struct {
 	AllowPageRelay bool
 	// Timeout bounds each server-side or page-relayed tool call. Defaults to 2m.
 	Timeout time.Duration
-	// SeeVisualResults injects any PNG/JPEG data URL returned by a page tool as
-	// a realtime Video frame immediately before SendToolResponse.
+	// SeeVisualResults forwards any PNG/JPEG data URL returned by a page tool
+	// upstream so the model can inspect visual outputs. By default
+	// (VisualResultInlineParts), the image is embedded inside
+	// FunctionResponse.Parts for same-turn grounding; set VisualResultDelivery
+	// to VisualResultRealtimeVideo to use the legacy SendRealtimeInput({Video})
+	// fallback.
 	SeeVisualResults bool
+	// VisualResultDelivery selects how SeeVisualResults delivers decoded PNG/JPEG
+	// snapshots. Empty defaults to VisualResultInlineParts.
+	VisualResultDelivery VisualResultDelivery
 	// EmitTiming sends a {"type": "tool_timing", ...} message after page tools complete.
 	EmitTiming bool
 	// ServerToolEventType overrides the JSON "type" sent to the browser when a
@@ -165,6 +188,9 @@ func NewToolRunner(cfg ToolRunnerConfig) *ToolRunner {
 	if cfg.CancelEventType == "" {
 		cfg.CancelEventType = "tool_call_cancellation"
 	}
+	if cfg.VisualResultDelivery == "" {
+		cfg.VisualResultDelivery = VisualResultInlineParts
+	}
 	return &ToolRunner{
 		cfg:              cfg,
 		activeServer:     make(map[string]context.CancelFunc),
@@ -174,7 +200,8 @@ func NewToolRunner(cfg ToolRunnerConfig) *ToolRunner {
 }
 
 // SetSeeVisualResults toggles whether page-relayed tool image snapshots are
-// forwarded as realtime Video frames before SendToolResponse.
+// forwarded upstream (inline in FunctionResponse.Parts by default, or as
+// realtime Video frames when VisualResultDelivery is VisualResultRealtimeVideo).
 func (tr *ToolRunner) SetSeeVisualResults(enabled bool) {
 	tr.mu.Lock()
 	tr.seeVisualResults = enabled
@@ -323,8 +350,10 @@ func (tr *ToolRunner) takePendingPage(id string) *pendingPageCall {
 
 // CompletePageCall processes a browser tool_response / tool_result frame. When
 // SeeVisualResults is enabled and imageDataURL holds a PNG/JPEG data URL, the
-// decoded frame is injected via sendRealtime({Video: ...}) strictly before
-// sendResponses so the model sees the visual result before speaking.
+// decoded image is attached inline to FunctionResponse.Parts by default
+// (same-turn visual grounding), or injected via sendRealtime({Video: ...})
+// strictly before sendResponses when VisualResultDelivery is
+// VisualResultRealtimeVideo.
 func (tr *ToolRunner) CompletePageCall(
 	id, fallbackName string,
 	result map[string]any,
@@ -359,20 +388,34 @@ func (tr *ToolRunner) CompletePageCall(
 	see := tr.seeVisualResults
 	tr.mu.Unlock()
 
-	if see && imageDataURL != "" && sendRealtime != nil {
+	resp := &genai.FunctionResponse{
+		ID:       id,
+		Name:     name,
+		Response: result,
+	}
+
+	if see && imageDataURL != "" {
 		if mimeType, data, err := ParseImageDataURL(imageDataURL, RealtimeVideoMIMETypes); err == nil {
-			if err := sendRealtime(genai.LiveSendRealtimeInputParameters{
-				Video: &genai.Blob{MIMEType: mimeType, Data: data},
-			}); err != nil {
-				if onSendErr != nil {
-					onSendErr("tool result image", err)
+			if tr.cfg.VisualResultDelivery == VisualResultRealtimeVideo {
+				if sendRealtime != nil {
+					if err := sendRealtime(genai.LiveSendRealtimeInputParameters{
+						Video: &genai.Blob{MIMEType: mimeType, Data: data},
+					}); err != nil {
+						if onSendErr != nil {
+							onSendErr("tool result image", err)
+						}
+						return true
+					}
 				}
-				return true
+			} else {
+				resp.Parts = []*genai.FunctionResponsePart{
+					genai.NewFunctionResponsePartFromBytes(data, mimeType),
+				}
 			}
 		}
 	}
 
-	if err := sendResponses([]*genai.FunctionResponse{{ID: id, Name: name, Response: result}}); err != nil {
+	if err := sendResponses([]*genai.FunctionResponse{resp}); err != nil {
 		if onSendErr != nil {
 			onSendErr("tool response", err)
 		}
