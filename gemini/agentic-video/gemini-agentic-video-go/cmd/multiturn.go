@@ -86,7 +86,13 @@ without re-ingesting frames.`,
 			}
 		}
 
-		results, err := runner.ExecuteMultiTurnWithCallback(ctx, genaiClient, modelFlag, mtVideoURI, turns, thinking, turnCallback)
+		results, err := runner.ExecuteMultiTurnRequest(ctx, genaiClient, runner.MultiTurnRequest{
+			ModelID:       modelFlag,
+			VideoURI:      mtVideoURI,
+			Turns:         turns,
+			ThinkingLevel: thinking,
+			Logger:        debugLogger,
+		}, turnCallback)
 		if err != nil {
 			return err
 		}

@@ -17,6 +17,8 @@ package catalog
 
 import (
 	"fmt"
+	"strconv"
+	"strings"
 
 	"google.golang.org/genai"
 )
@@ -112,4 +114,87 @@ func Find(scenarioID int) (*Scenario, error) {
 		}
 	}
 	return nil, fmt.Errorf("scenario %d not found (available: 1-%d)", scenarioID, len(Scenarios))
+}
+
+// FindByNameOrID looks up a scenario by numeric ID or short slug name (case-insensitive).
+func FindByNameOrID(token string) (*Scenario, error) {
+	trimmed := strings.TrimSpace(token)
+	if trimmed == "" {
+		return nil, fmt.Errorf("scenario identifier cannot be empty")
+	}
+	if id, err := strconv.Atoi(trimmed); err == nil {
+		return Find(id)
+	}
+	for _, scenario := range Scenarios {
+		if strings.EqualFold(scenario.Name, trimmed) {
+			copyScenario := scenario
+			return &copyScenario, nil
+		}
+	}
+	return nil, fmt.Errorf("scenario %q not found\nHint: run 'gemini-agentic-video-go example list' to view valid IDs and names", trimmed)
+}
+
+// BenchmarkSuite returns the canonical 3-scenario multi-model benchmark matrix in execution order:
+// Scenario 4 (YouTube Short, MEDIUM), Scenario 1 (54m Earnings Call, MEDIUM), and Scenario 3 (GCS Trailcam, HIGH).
+func BenchmarkSuite() []Scenario {
+	suite := make([]Scenario, 0, 3)
+	for _, entry := range []struct {
+		id       int
+		thinking genai.ThinkingLevel
+	}{
+		{id: 4, thinking: genai.ThinkingLevelMedium},
+		{id: 1, thinking: genai.ThinkingLevelMedium},
+		{id: 3, thinking: genai.ThinkingLevelHigh},
+	} {
+		if sc, err := Find(entry.id); err == nil {
+			sc.Mode = genai.MediaProcessingAgentic
+			sc.ThinkingLevel = entry.thinking
+			suite = append(suite, *sc)
+		}
+	}
+	return suite
+}
+
+// ResolveBenchmarks expands a comma-separated list of scenario IDs or names (e.g. "4,1,3" or "shorts,trailcam")
+// for multi-model matrix execution. Empty, "default", or "all" returns BenchmarkSuite.
+func ResolveBenchmarks(expr string) ([]Scenario, error) {
+	trimmed := strings.TrimSpace(expr)
+	if trimmed == "" || strings.EqualFold(trimmed, "default") || strings.EqualFold(trimmed, "all") {
+		return BenchmarkSuite(), nil
+	}
+
+	defaultByID := make(map[int]Scenario)
+	for _, sc := range BenchmarkSuite() {
+		defaultByID[sc.ID] = sc
+	}
+
+	var resolved []Scenario
+	seen := make(map[int]bool)
+	for _, rawToken := range strings.Split(trimmed, ",") {
+		token := strings.TrimSpace(rawToken)
+		if token == "" {
+			continue
+		}
+		sc, err := FindByNameOrID(token)
+		if err != nil {
+			return nil, err
+		}
+		if len(sc.MultiVideos) > 0 || len(sc.MultiTurns) > 0 {
+			return nil, fmt.Errorf("scenario %d (%q) is not a single-video matrix scenario\nHint: choose from single-video scenarios 1 (youtube-agentic), 3 (trailcam), or 4 (shorts)", sc.ID, sc.Name)
+		}
+		if seen[sc.ID] {
+			continue
+		}
+		seen[sc.ID] = true
+		if benchDefault, ok := defaultByID[sc.ID]; ok {
+			resolved = append(resolved, benchDefault)
+		} else {
+			sc.Mode = genai.MediaProcessingAgentic
+			resolved = append(resolved, *sc)
+		}
+	}
+	if len(resolved) == 0 {
+		return nil, fmt.Errorf("no valid benchmark scenarios selected from %q", expr)
+	}
+	return resolved, nil
 }

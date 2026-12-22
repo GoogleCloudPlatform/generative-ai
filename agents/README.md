@@ -19,7 +19,7 @@ The `agent_engine` directory contains notebooks that demonstrate how to use Agen
 - [Claude with ADK on Agent Engine](agent_engine/tutorial_claude_with_adk_on_agent_engine.ipynb): A tutorial on using the Claude model with ADK on Agent Engine.
 - [Get Started with Code Execution](agent_engine/tutorial_get_started_with_code_execution.ipynb): A tutorial on how to get started with code execution on Agent Engine.
 - [Get Started with Live API on Agent Engine](agent_engine/tutorial_get_started_with_live_api_on_agent_engine.ipynb): A tutorial on how to get started with a live API on Agent Engine.
-- [MCP on Agent Engine](agent_engine/tutorial_mcp_on_agent_engine.ipynb): A tutorial on how to use the Multi-turn Conversation Platform (MCP) on Agent Engine.
+- [MCP on Agent Engine](agent_engine/tutorial_mcp_on_agent_engine.ipynb): A tutorial on how to use the Model Context Protocol (MCP) on Agent Engine.
 - [Detect anomalous agent behavior with Agent Anomaly Detection](agent_engine/tutorial_agent_anomaly_detection.ipynb): Deploy an ADK agent with an over-permissive tool, simulate an attack, and read the anomaly findings.
 
 ### gemini_data_analytics
@@ -42,3 +42,13 @@ The `self-evolving-ai` directory contains **Project Chrysalis**, a reference arc
 The `pooled-multi-tenant-agents` directory contains a companion sample for B2B SaaS multi-tenant AI agents on shared Google Cloud infrastructure using FastAPI, `google-genai`, and Terraform. It enforces `Tenant ∩ User ∩ Agent` isolation across an ingress gateway (issuer-bound OIDC, RFC 9449 DPoP, ES256 `ctx+jwt`), an out-of-process credential broker, CMEK-encrypted sessions, **Memory Bank in Gemini** IAM CEL scopes, and **AlloyDB for PostgreSQL** `FORCE ROW LEVEL SECURITY`.
 
 - [Pooled Multi-Tenant AI Agents on Google Cloud](pooled-multi-tenant-agents/README.md): Reference code, Terraform configs, `demo.py` walkthrough, and cross-tenant isolation tests.
+
+### Additional Subdirectories
+
+- [adk-gemma-agentops/](adk-gemma-agentops/): AgentOps reference architecture on Google Cloud with ADK and Gemma 4.
+- [cloud_run/](cloud_run/): Deploying stateful ADK agents with memory on Cloud Run.
+- [gke/](gke/): Deploying stateful ADK agents with memory on GKE.
+- [managed-agents/](managed-agents/): Getting started notebooks for the Managed Agents API.
+- [personalized-agent-swarms/](personalized-agent-swarms/): Personalized multi-agent swarm reference architecture.
+- [skill-registry/](skill-registry/): Creating and managing agent skills with Skill Registry.
+- [invoice-processing/](invoice-processing/): Invoice processing multi-agent sample.
