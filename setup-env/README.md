@@ -74,5 +74,5 @@ from google import genai
 PROJECT_ID = "your-project-id"
 LOCATION = "global"
 
-client = genai.Client(vertexai=True, project=PROJECT_ID, location=LOCATION)
+client = genai.Client(enterprise=True, project=PROJECT_ID, location=LOCATION)
 ```
