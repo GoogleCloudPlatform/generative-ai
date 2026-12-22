@@ -287,7 +287,7 @@ async def call_gemini_flash_lite(prompt: str) -> str:
 @mcp_host.tool(
     name="gemini_flash_2_0",
     description=(
-        "Calls the Gemini 2.0 Flash Thinking model for prompts relating to science."
+        "Calls the Gemini model for prompts relating to science."
     ),
 )
 async def call_gemini_flash(prompt: str) -> str:
