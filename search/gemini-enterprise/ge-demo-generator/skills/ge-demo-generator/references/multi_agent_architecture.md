@@ -1,22 +1,22 @@
 # Multi-Agent Architecture & Routing Reference
 
-The synthesized demo agent employs a **Triple-Agent Architecture** built on the Google Agent Development Kit (ADK) and **Gemini 3.8 Flash**:
+The synthesized demo agent employs a **Triple-Agent Architecture** built on the Google Agent Development Kit (ADK) and **Gemini 4 Hydrogen**:
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
 │  root_agent (Coordinator + A2UI Builder)                     │
-│  Model: gemini-3.8-flash (AGENT_MODEL_LITE)                  │
+│  Model: gemini-4-hydrogen (AGENT_MODEL_LITE)                 │
 │  Role: Main conversation, greetings, simple queries,         │
 │        building A2UI cards, routing to sub-agents.           │
 │                                                              │
 │  Sub-Agents:                                                 │
 │  ├── deep_analysis_agent (Inline Analytical Sub-Agent)       │
-│  │   Model: gemini-3.8-flash (AGENT_MODEL)                   │
+│  │   Model: gemini-4-hydrogen (AGENT_MODEL)                  │
 │  │   Role: Complex inline multi-step analytical reasoning.   │
 │  │   Transfer: Returns control to root_agent on completion.  │
 │  │                                                           │
 │  └── background_agent (Standalone Async Worker)              │
-│      Model: gemini-3.8-flash (AGENT_MODEL)                   │
+│      Model: gemini-4-hydrogen (AGENT_MODEL)                  │
 │      Role: Deep batch operations & long-running pipelines.   │
 │      Trigger: Invoked via /execute_task endpoint.            │
 └──────────────────────────────────────────────────────────────┘
@@ -69,14 +69,15 @@ The worker is prohibited from shallow hand-waving. It MUST:
 ## 3. ADK Configuration Best Practices
 
 1. **Model Selection**:
-   - Standard: `gemini-3.8-flash` (Highest quality, native reasoning, sub-second latency across all agent tiers).
+   - Standard: `gemini-4-hydrogen` (Fast, balanced reasoning and agentic execution across all agent tiers).
 
 2. **Placeholder Escaping Rule**:
    - In agent instructions (`base_instruction`), NEVER use `{variable_name}` or `{{variable_name}}`. ADK's `inject_session_state` regex matches all `{...}` and will crash with `KeyError`.
    - **Always use `<variable_name>` or `[VARIABLE_NAME]`.**
 
 3. **Context Caching**:
-   - Configure `ContextCacheConfig(min_tokens=2048, ttl=3600)` on the ADK `App` to keep large system instructions and tool definitions cached in the Vertex AI Agent Platform.
+   - `gemini-4-*` models (`gemini-4-hydrogen`, `gemini-4-neon`, etc.) use automatic durable implicit caching (`>= 4,096` tokens) and do NOT support explicit `ContextCacheConfig` / `caches.create` (`context_cache_config=None` via `_supports_explicit_cache` in `templates/agent.py`).
+   - Explicit `ContextCacheConfig(min_tokens=2048, ttl_seconds=3600, cache_intervals=20)` applies only when overriding `AGENT_MODEL` / `AGENT_MODEL_LITE` to a non-`gemini-4*` model.
 
 4. **Plugins & Callbacks**:
    - `ReflectAndRetryToolPlugin`: Automatically catches tool execution errors (e.g. SQL syntax errors) and feeds them back to Gemini for self-correction.
