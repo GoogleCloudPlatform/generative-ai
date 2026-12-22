@@ -6,7 +6,6 @@ exclude = [
     'https://medium.com/',
 ]
 exclude_path = [
-    ".github/actions/spelling",
     "gemini/sample-apps/genwealth/ui/src/app/research",
     "search/web-app/templates",
 ]
