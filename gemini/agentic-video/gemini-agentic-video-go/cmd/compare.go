@@ -42,9 +42,9 @@ var compareCmd = &cobra.Command{
 	Long: `Executes side-by-side performance comparisons on the same video:
 
 1. Mode Comparison (Default): Compares Agentic timeline navigation vs. Static 1 FPS
-   frame ingestion on a single model (gemini-4-hydrogen by default).
+   frame ingestion on a single model (gemini-helium by default).
 2. Model Comparison (--models): Compares multiple model generations (e.g. 3.8-flash,
-   4-hydrogen, 4-argon, 4-carbon, 4-neon, gemini-helium) running Agentic video
+   4-argon, 4-carbon, 4-neon, gemini-helium) running Agentic video
    understanding concurrently in parallel goroutines.`,
 	Example: `  # Benchmark Agentic vs. Static 1-FPS concurrently on the default 54m earnings call
   gemini-agentic-video-go compare
@@ -52,10 +52,10 @@ var compareCmd = &cobra.Command{
   # Benchmark Agentic vs. Static on Gemini 4 Neon using a YouTube Short
   gemini-agentic-video-go compare --model gemini-4-neon --video "https://www.youtube.com/shorts/y-mrGw1wW8E"
 
-  # Multi-model shootout across the Gemini 4 series (hydrogen, argon, carbon, neon)
+  # Multi-model shootout across the Gemini 4 series (argon, carbon, neon)
   gemini-agentic-video-go compare --models 4 --video "https://www.youtube.com/shorts/y-mrGw1wW8E"
 
-  # Multi-model shootout across all generations (3.8-flash + Gemini 4 series)
+  # Multi-model shootout across all generations (3.8-flash, Gemini 4 series, gemini-helium)
   gemini-agentic-video-go compare --models all --video "https://www.youtube.com/shorts/y-mrGw1wW8E"
 
   # Multi-model shootout comparing 4 Carbon vs. 4 Neon on GCS Trailcam
@@ -247,6 +247,6 @@ func init() {
 	compareCmd.Flags().StringVar(&comparePrompt, "prompt", "What were the key revenue figures mentioned by the presenter, and at what timestamp do they appear?", "Prompt for comparison benchmark")
 	compareCmd.Flags().StringVar(&compareThinking, "thinking", "medium", "Thinking level: 'low', 'medium', or 'high'")
 	compareCmd.Flags().BoolVar(&compareConcurrent, "concurrent", true, "Execute Agentic and Static benchmarks concurrently in parallel goroutines with live telemetry")
-	compareCmd.Flags().StringVar(&compareModels, "models", "", "Compare across multiple models (e.g. 'all', '4', 'flash', or 'hydrogen,argon,carbon,neon')")
+	compareCmd.Flags().StringVar(&compareModels, "models", "", "Compare across multiple models (e.g. 'all', '4', 'flash', or 'helium,argon,carbon,neon')")
 	compareCmd.Flags().BoolVar(&compareStream, "stream", true, "Stream benchmark responses for live thought/hop progress and connection keepalive")
 }

@@ -58,8 +58,8 @@ var RootCmd = &cobra.Command{
 Think ➔ Act ➔ Observe dynamic timeline navigation, sub-second precision,
 and up to 96% token reduction compared to static frame ingestion.
 
-Powered by Google Gen AI SDK (google.golang.org/genai) and the Gemini 4 series
-(Hydrogen, Argon, Carbon, Neon) alongside Gemini Helium and Gemini 3.8 Flash.`,
+Powered by Google Gen AI SDK (google.golang.org/genai) and Gemini Helium
+alongside the Gemini 4 series (Argon, Carbon, Neon) and Gemini 3.8 Flash.`,
 	Example: `  # List built-in tutorial scenarios or registered models
   gemini-agentic-video-go example list
   gemini-agentic-video-go models
@@ -71,7 +71,7 @@ Powered by Google Gen AI SDK (google.golang.org/genai) and the Gemini 4 series
   gemini-agentic-video-go run --video "https://www.youtube.com/shorts/y-mrGw1wW8E" --stream
 
   # Probe any model ID for live Agentic Video capabilities
-  gemini-agentic-video-go probe --model gemini-4-hydrogen
+  gemini-agentic-video-go probe --model gemini-helium
 
   # Run the full 3-scenario benchmark matrix across all registered generations
   gemini-agentic-video-go matrix --models all --markdown
