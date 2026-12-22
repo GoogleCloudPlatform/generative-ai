@@ -44,21 +44,21 @@ LOCATION = os.environ.get("GOOGLE_CLOUD_LOCATION", "global")
 AGENT_MODEL = "gemini-3-flash-preview"
 
 # Simulated user in the harvest phase.
-USER_SIM_MODEL = "gemini-4-hydrogen"
+USER_SIM_MODEL = "gemini-helium"
 
 # Assistant used during the harvest phase (cheaper than the runtime agent for
 # bulk history generation).
-HARVEST_ASSISTANT_MODEL = "gemini-4-hydrogen"
+HARVEST_ASSISTANT_MODEL = "gemini-helium"
 
 # Simulated user during evaluation (stronger model than harvest for higher-
 # quality test turns).
 EVAL_USER_SIM_MODEL = "gemini-3-flash-preview"
 
 # Trigger matching: feature extraction + questionnaire eval.
-TRIGGER_MODEL = "gemini-4-hydrogen"
+TRIGGER_MODEL = "gemini-helium"
 
 # Web-search sub-agent (currently unused; kept for parity).
-SEARCH_AGENT_MODEL = "gemini-4-hydrogen"
+SEARCH_AGENT_MODEL = "gemini-helium"
 
 # Analysis / pattern extraction / swarm generation (with fallbacks).
 ANALYSIS_MODEL = "gemini-3.1-pro-preview"

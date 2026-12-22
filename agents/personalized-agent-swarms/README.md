@@ -1074,10 +1074,10 @@ When a mini-agent fires, the augmented agent delivers a personalized, domain-exp
 | Purpose | Model | Why |
 |---------|-------|-----|
 | Baseline + augmented agent runtime | `gemini-3-flash-preview` | Fast, cost-effective for interactive use |
-| Feature extraction (Phase 3 runtime) | `gemini-4-hydrogen` | Single-call structured feature extraction for trigger matching |
-| Binary questionnaire eval (Phase 3 runtime) | `gemini-4-hydrogen` | Evaluates per-agent yes/no questions for Stage 2 disambiguation |
-| Post-generation fact-check (Phase 2) | `gemini-4-hydrogen` | Scans agent prompts for fabricated claims, revises LOW-confidence ones |
-| Parallel generation comparison (Phase 2) | `gemini-4-hydrogen` | Selects the more grounded candidate from two parallel generations |
+| Feature extraction (Phase 3 runtime) | `gemini-helium` | Single-call structured feature extraction for trigger matching |
+| Binary questionnaire eval (Phase 3 runtime) | `gemini-helium` | Evaluates per-agent yes/no questions for Stage 2 disambiguation |
+| Post-generation fact-check (Phase 2) | `gemini-helium` | Scans agent prompts for fabricated claims, revises LOW-confidence ones |
+| Parallel generation comparison (Phase 2) | `gemini-helium` | Selects the more grounded candidate from two parallel generations |
 | Scope embedding (Phase 2 generation) | `gemini-embedding-001` | 768-dim embeddings for semantic similarity matching; batch-embedded at generation time |
 | Message embedding (Phase 3 runtime) | `gemini-embedding-001` | Embeds user message for cosine similarity against pre-computed agent scopes |
 | Pattern extraction (Phase 2) | `gemini-3.1-pro-preview` | Stronger reasoning for analyzing 50 conversations; requires `location="global"` |
@@ -1085,7 +1085,7 @@ When a mini-agent fires, the augmented agent delivers a personalized, domain-exp
 | LLM-as-judge (Phase 4) | `gemini-3.1-pro-preview` (fallback: `gemini-4-neon`) | Stronger reasoning for structured evaluation; retry + fallback on 429 quota errors; temperature 1.0 |
 | Eval pool generation (eval) | `gemini-3.1-pro-preview` (fallback: `gemini-4-argon`, `gemini-4-neon`) | Synthesizes diverse test cases from historic sessions |
 | Eval sampler LLM review (eval) | `gemini-4-neon` | Confirms candidate test cases would realistically trigger the correct agent |
-| User simulation (Phase 1) | `gemini-4-hydrogen` | Fast role-playing for 250 conversations |
+| User simulation (Phase 1) | `gemini-helium` | Fast role-playing for 250 conversations |
 
 ---
 
