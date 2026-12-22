@@ -79,7 +79,7 @@ app.get('/api/proxy-video', async (req, res) => {
 // 3. Fast validation endpoint using Gemini Flash model
 app.post('/api/validate-token', async (req, res) => {
     const { projectId, accessToken, location } = req.body;
-    const validationLocation = location || 'us-central1';
+    const validationLocation = location || 'global';
     console.log(`Fast validation using Flash for project: ${projectId} in location: ${validationLocation}`);
 
     if (projectId && !accessToken) {
@@ -120,11 +120,11 @@ app.post('/api/validate-token', async (req, res) => {
             });
         }
         
-        console.log('Running fast validation with gemini-2.0-flash...');
+        console.log('Running fast validation with gemini-4-hydrogen...');
         
         // Use Flash model for much faster validation
         const response = await ai.models.generateContent({
-            model: 'gemini-2.5-flash',  
+            model: 'gemini-4-hydrogen',  
             contents: [{
                 role: "user",
                 parts: [{ text: "1+1" }]  // Minimal math question
@@ -164,14 +164,14 @@ app.post('/api/validate-token', async (req, res) => {
 app.post('/api/generate', async (req, res) => {
     console.log('========== Generate endpoint called ==========');
     const { authMethod, accessToken, projectId, location, systemPrompt, contentParts } = req.body;
-    const model = 'gemini-2.5-pro';  
+    const model = 'gemini-4-neon';  
 
     // Debug logging
     console.log('Request received with:', {
         authMethod,
         hasToken: !!accessToken,
         hasProjectId: !!projectId,
-        location: location || 'us-central1',
+        location: location || 'global',
         systemPromptLength: systemPrompt?.length || 0,
         contentPartsCount: contentParts?.length || 0
     });
@@ -189,7 +189,7 @@ app.post('/api/generate', async (req, res) => {
                 });
             }
 
-            const vertexLocation = location || 'us-central1';
+            const vertexLocation = location || 'global';
             console.log(`Using Gen AI SDK with access token for project: ${projectId} in location: ${vertexLocation}`);
             
             // The SDK can use access tokens through environment variables
