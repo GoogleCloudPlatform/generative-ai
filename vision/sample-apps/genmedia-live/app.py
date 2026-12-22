@@ -75,10 +75,19 @@ if not DEFAULT_PROJECT_ID:
 
 VEO_MODEL_ID = "veo-3.1-generate-001"
 GEMINI_IMAGE_MODEL = "gemini-3-pro-image"
-GEMINI_LIVE_MODEL = "gemini-live-2.5-flash-native-audio"
+GEMINI_LIVE_MODEL = "gemini-3.8-live"
 
 IMAGE_ASPECT_RATIOS = [
-    "1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"
+    "1:1",
+    "2:3",
+    "3:2",
+    "3:4",
+    "4:3",
+    "4:5",
+    "5:4",
+    "9:16",
+    "16:9",
+    "21:9",
 ]
 VIDEO_ASPECT_RATIOS = ["16:9", "9:16"]
 
@@ -93,7 +102,7 @@ try:
     storage_client = storage.Client(project=DEFAULT_PROJECT_ID)
     logging.info(f"Initialized with project: {DEFAULT_PROJECT_ID}")
 except Exception as e:
-    logging.error(f"Initialization failed: {e}")
+    logging.exception(f"Initialization failed: {e}")
     default_gemini_client = None
     default_image_client = None
 
@@ -471,9 +480,7 @@ async def run_live_session(session_id, sid):
                                 await session.send_client_content(
                                     turns=types.Content(
                                         role="user",
-                                        parts=[
-                                            types.Part(text=item.get("text", ""))
-                                        ],
+                                        parts=[types.Part(text=item.get("text", ""))],
                                     ),
                                     turn_complete=True,
                                 )
@@ -517,7 +524,7 @@ async def run_live_session(session_id, sid):
                         except asyncio.TimeoutError:
                             continue
                         except Exception as e:
-                            logging.error(f"Send error: {e}")
+                            logging.exception(f"Send error: {e}")
 
                 async def receiver_loop():
                     try:
@@ -593,7 +600,7 @@ async def run_live_session(session_id, sid):
                             return "capacity_error"
                         if "1000" in error_msg or "cancelled" in error_msg.lower():
                             return "reconnect"
-                        logging.error(f"Receive error: {e}")
+                        logging.exception(f"Receive error: {e}")
                         return "error"
                     return "ended"
 
@@ -609,9 +616,9 @@ async def run_live_session(session_id, sid):
                 for task in done:
                     try:
                         result = task.result()
-                        if result == "reconnect":
-                            should_reconnect = True
-                        elif result == "ended" and session_active:
+                        if result == "reconnect" or (
+                            result == "ended" and session_active
+                        ):
                             should_reconnect = True
                     except Exception:
                         pass
@@ -639,11 +646,10 @@ async def run_live_session(session_id, sid):
                 )
                 await asyncio.sleep(1)
                 continue
-            else:
-                break
+            break
 
         except Exception as e:
-            logging.error(f"Session error: {e}")
+            logging.exception(f"Session error: {e}")
             current_sid = live_sessions.get(session_id, {}).get("sid", sid)
             error_msg = str(e)
 
@@ -658,9 +664,7 @@ async def run_live_session(session_id, sid):
                 )
                 break
 
-            socketio.emit(
-                "live_session_error", {"error": str(e)}, room=current_sid
-            )
+            socketio.emit("live_session_error", {"error": str(e)}, room=current_sid)
 
             if (
                 "1000" in error_msg or "cancelled" in error_msg.lower()
@@ -668,11 +672,9 @@ async def run_live_session(session_id, sid):
                 reconnect_count += 1
                 await asyncio.sleep(2)
                 continue
-            else:
-                break
+            break
 
-    if session_id in bridges:
-        del bridges[session_id]
+    bridges.pop(session_id, None)
     if session_id in live_sessions:
         final_sid = live_sessions[session_id]["sid"]
         del live_sessions[session_id]
@@ -691,7 +693,7 @@ def start_background_loop(session_id, sid):
     try:
         loop.run_until_complete(run_live_session(session_id, sid))
     except Exception as e:
-        logging.error(f"Loop error: {e}")
+        logging.exception(f"Loop error: {e}")
     finally:
         starting_sessions.discard(session_id)
         loop.close()
@@ -756,7 +758,7 @@ def handle_check_session(data):
         live_sessions[session_id]["sid"] = sid
         emit("live_session_started", {"status": "reconnected", "user_name": user_name})
         return {"active": True}
-    elif session_id in starting_sessions:
+    if session_id in starting_sessions:
         starting_session_sids[session_id] = sid
         return {"active": False, "starting": True}
     return {"active": False}
@@ -781,7 +783,7 @@ def handle_audio(data):
         audio_blob = types.Blob(mime_type="audio/pcm;rate=16000", data=b)
         bridges[session_id].put_nowait({"type": "audio", "data": audio_blob})
     except Exception as e:
-        logging.error(f"Audio error: {e}")
+        logging.exception(f"Audio error: {e}")
 
 
 @socketio.on("send_camera_frame")
@@ -791,9 +793,9 @@ def handle_video(data):
     frame = data.get("frame")
 
     if session_id and frame:
-        get_session_state(session_id)[
-            "last_seen_frame"
-        ] = f"data:image/jpeg;base64,{frame}"
+        get_session_state(session_id)["last_seen_frame"] = (
+            f"data:image/jpeg;base64,{frame}"
+        )
 
     if session_id in bridges and frame:
         try:
@@ -801,7 +803,7 @@ def handle_video(data):
             video_blob = types.Blob(mime_type="image/jpeg", data=frame_bytes)
             bridges[session_id].put_nowait({"type": "video", "data": video_blob})
         except Exception as e:
-            logging.error(f"Frame error: {e}")
+            logging.exception(f"Frame error: {e}")
 
 
 @socketio.on("send_text_message")
@@ -861,7 +863,7 @@ def handle_uploaded_images(data):
                 )
                 return {"status": "ok", "queued": len(processed_images)}
         except Exception as e:
-            logging.error(f"Image upload error: {e}")
+            logging.exception(f"Image upload error: {e}")
             return {"status": "error", "message": str(e)}
     return {"status": "stored"}
 
@@ -914,7 +916,7 @@ def handle_message_with_images(data):
         )
         return {"status": "ok"}
     except Exception as e:
-        logging.error(f"Message with images error: {e}")
+        logging.exception(f"Message with images error: {e}")
         return {"status": "error", "message": str(e)}
 
 
@@ -931,7 +933,10 @@ def handle_gen_complete(data):
             types.FunctionResponse(
                 id=call_id,
                 name="generate_content",
-                response={"status": "completed", "result": f"Generated {gen_type} {gen_id}"},
+                response={
+                    "status": "completed",
+                    "result": f"Generated {gen_type} {gen_id}",
+                },
             )
         ]
         bridges[session_id].put_nowait({"type": "tool_response", "data": response})
@@ -949,7 +954,7 @@ def handle_gen_complete(data):
                         }
                     )
             except Exception as e:
-                logging.error(f"Error sending generated image: {e}")
+                logging.exception(f"Error sending generated image: {e}")
 
 
 # REST API routes
@@ -966,9 +971,11 @@ def handle_genmedia_chat():
         tool_name = data.get("function_name") or data.get("tool") or data.get("name")
         tool_decision = data.get("tool_decision") or {}
         if isinstance(tool_decision, dict):
-            tool_name = tool_name or tool_decision.get(
-                "function_name"
-            ) or tool_decision.get("tool")
+            tool_name = (
+                tool_name
+                or tool_decision.get("function_name")
+                or tool_decision.get("tool")
+            )
 
         args = {}
         if data.get("function_args") and isinstance(data.get("function_args"), dict):
@@ -983,9 +990,9 @@ def handle_genmedia_chat():
 
         if tool_name in ["nano_banana", "generate_image"]:
             return handle_image_generation(args, session_id)
-        elif tool_name in ["veo", "generate_video"]:
+        if tool_name in ["veo", "generate_video"]:
             return handle_video_generation(args, session_id)
-        elif tool_name == "extract_frame":
+        if tool_name == "extract_frame":
             video_id = args.get("video_id") or get_last_id_for_type("video", session_id)
             if video_id is None:
                 return jsonify({"error": "No videos found"}), 404
@@ -993,7 +1000,7 @@ def handle_genmedia_chat():
                 {"video_id": video_id, "timestamp": args.get("timestamp", 0)},
                 session_id,
             )
-        elif tool_name == "combine_videos":
+        if tool_name == "combine_videos":
             video_ids = args.get("video_ids", [])
             if len(video_ids) < 2:
                 session_videos = [
@@ -1005,7 +1012,7 @@ def handle_genmedia_chat():
             if len(video_ids) < 2:
                 return jsonify({"error": "Need at least 2 videos"}), 400
             return handle_combine_videos({"video_ids": video_ids}, session_id)
-        elif tool_name == "view_generated_image":
+        if tool_name == "view_generated_image":
             image_id = args.get("image_id")
             if image_id is None:
                 return jsonify({"error": "No image_id provided"}), 400
@@ -1016,15 +1023,20 @@ def handle_genmedia_chat():
                 bridges[session_id].put_nowait(
                     {
                         "type": "generated_image_feedback",
-                        "data": {"mime_type": "image/png", "data": img_path.read_bytes()},
+                        "data": {
+                            "mime_type": "image/png",
+                            "data": img_path.read_bytes(),
+                        },
                         "id": image_id,
                     }
                 )
-            return jsonify({"response": f"Image {image_id} loaded", "image_id": image_id})
+            return jsonify(
+                {"response": f"Image {image_id} loaded", "image_id": image_id}
+            )
 
         return jsonify({"response": "Unknown tool", "tool": tool_name})
     except Exception as e:
-        logging.error(f"API error: {e}")
+        logging.exception(f"API error: {e}")
         traceback.print_exc()
         return jsonify({"error": str(e)}), 500
 
@@ -1129,7 +1141,12 @@ def handle_image_generation(args, session_id):
 
         session_state["last_image"] = str(image_path)
         file_history.append(
-            {"id": next_id, "type": "image", "path": str(image_path), "session_id": session_id}
+            {
+                "id": next_id,
+                "type": "image",
+                "path": str(image_path),
+                "session_id": session_id,
+            }
         )
 
         return jsonify(
@@ -1143,7 +1160,7 @@ def handle_image_generation(args, session_id):
             }
         )
     except Exception as e:
-        logging.error(f"Image generation error: {e}")
+        logging.exception(f"Image generation error: {e}")
         traceback.print_exc()
         return jsonify({"error": str(e)}), 500
 
@@ -1238,7 +1255,9 @@ def handle_video_generation(args, session_id):
         if not operation.done:
             return jsonify({"error": "Video generation timed out"}), 500
 
-        result = operation.result if hasattr(operation, "result") else operation.response
+        result = (
+            operation.result if hasattr(operation, "result") else operation.response
+        )
         if not result or not result.generated_videos:
             return jsonify({"error": "No video generated"}), 500
 
@@ -1260,7 +1279,12 @@ def handle_video_generation(args, session_id):
 
         session_state["last_video"] = str(video_path)
         file_history.append(
-            {"id": next_id, "type": "video", "path": str(video_path), "session_id": session_id}
+            {
+                "id": next_id,
+                "type": "video",
+                "path": str(video_path),
+                "session_id": session_id,
+            }
         )
 
         return jsonify(
@@ -1275,7 +1299,7 @@ def handle_video_generation(args, session_id):
         )
 
     except Exception as e:
-        logging.error(f"Video generation error: {e}")
+        logging.exception(f"Video generation error: {e}")
         traceback.print_exc()
         return jsonify({"error": str(e)}), 500
 
@@ -1328,7 +1352,12 @@ def handle_extract_frame(args, session_id):
         session_state = get_session_state(session_id)
         session_state["last_image"] = str(frame_path)
         file_history.append(
-            {"id": next_id, "type": "image", "path": str(frame_path), "session_id": session_id}
+            {
+                "id": next_id,
+                "type": "image",
+                "path": str(frame_path),
+                "session_id": session_id,
+            }
         )
 
         return jsonify(
@@ -1343,7 +1372,7 @@ def handle_extract_frame(args, session_id):
         )
 
     except Exception as e:
-        logging.error(f"Frame extraction error: {e}")
+        logging.exception(f"Frame extraction error: {e}")
         traceback.print_exc()
         return jsonify({"error": str(e)}), 500
 
@@ -1424,7 +1453,12 @@ def handle_combine_videos(args, session_id):
         session_state = get_session_state(session_id)
         session_state["last_video"] = str(output_path)
         file_history.append(
-            {"id": next_id, "type": "video", "path": str(output_path), "session_id": session_id}
+            {
+                "id": next_id,
+                "type": "video",
+                "path": str(output_path),
+                "session_id": session_id,
+            }
         )
 
         return jsonify(
@@ -1439,7 +1473,7 @@ def handle_combine_videos(args, session_id):
         )
 
     except Exception as e:
-        logging.error(f"Video combination error: {e}")
+        logging.exception(f"Video combination error: {e}")
         traceback.print_exc()
         return jsonify({"error": str(e)}), 500
 
@@ -1460,11 +1494,11 @@ def validate_token():
         creds = Credentials(token=access_token)
 
         test_client = genai.Client(
-            vertexai=True, project=project_id, location=location, credentials=creds
+            vertexai=True, project=project_id, location="global", credentials=creds
         )
 
         test_client.models.generate_content(
-            model="gemini-2.0-flash", contents="Say 'ok' and nothing else"
+            model="gemini-4-hydrogen", contents="Say 'ok' and nothing else"
         )
 
         session_credentials["oauth"] = {
@@ -1477,7 +1511,7 @@ def validate_token():
         logging.info(f"User authenticated with project: {project_id}")
         return jsonify({"valid": True, "project": project_id})
     except Exception as e:
-        logging.error(f"Token validation failed: {e}")
+        logging.exception(f"Token validation failed: {e}")
         return jsonify({"valid": False, "message": str(e)})
 
 
@@ -1486,7 +1520,10 @@ def auth_status():
     """Get current authentication status."""
     if "oauth" in session_credentials:
         return jsonify(
-            {"authenticated": True, "project": session_credentials["oauth"]["project_id"]}
+            {
+                "authenticated": True,
+                "project": session_credentials["oauth"]["project_id"],
+            }
         )
     return jsonify(
         {"authenticated": False, "project": DEFAULT_PROJECT_ID, "using": "default"}
@@ -1536,10 +1573,8 @@ def clear_all():
     """Clear all session data."""
     global file_history
     session_id = request.json.get("session_id", "default")
-    if session_id in session_states:
-        del session_states[session_id]
-    if session_id in session_handles:
-        del session_handles[session_id]
+    session_states.pop(session_id, None)
+    session_handles.pop(session_id, None)
     file_history = [f for f in file_history if f.get("session_id") != session_id]
     return jsonify({"success": True})
 
