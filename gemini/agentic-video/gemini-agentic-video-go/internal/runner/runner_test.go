@@ -67,7 +67,7 @@ func TestValidateThinkingLevel(t *testing.T) {
 		{name: "carbon_minimal_rejected", modelID: "gemini-4-carbon", level: genai.ThinkingLevelMinimal, wantErr: true},
 		{name: "neon_medium_ok", modelID: "gemini-4-neon", level: genai.ThinkingLevelMedium, wantErr: false},
 		{name: "neon_minimal_rejected", modelID: "gemini-4-neon", level: genai.ThinkingLevelMinimal, wantErr: true},
-		{name: "hydrogen_minimal_ok", modelID: "gemini-4-hydrogen", level: genai.ThinkingLevelMinimal, wantErr: false},
+		{name: "helium_minimal_ok", modelID: "gemini-helium", level: genai.ThinkingLevelMinimal, wantErr: false},
 		{name: "3.8_minimal_rejected", modelID: "gemini-3.8-flash", level: genai.ThinkingLevelMinimal, wantErr: true},
 		{name: "3.5_lite_minimal_ok", modelID: "gemini-3.5-flash-lite", level: genai.ThinkingLevelMinimal, wantErr: false},
 	}
@@ -273,7 +273,7 @@ func TestStreamAccumulator_TrailingThoughtSignatureNotCountedAsHop(t *testing.T)
 
 	t.Run("agentic_ignores_post_answer_signature", func(t *testing.T) {
 		var phases []string
-		acc := newStreamAccumulator("gemini-4-hydrogen", genai.MediaProcessingAgentic, func(p StreamProgress) {
+		acc := newStreamAccumulator("gemini-helium", genai.MediaProcessingAgentic, func(p StreamProgress) {
 			phases = append(phases, p.Phase)
 		}, nil)
 
@@ -301,7 +301,7 @@ func TestStreamAccumulator_TrailingThoughtSignatureNotCountedAsHop(t *testing.T)
 
 	t.Run("static_never_counts_tool_hops", func(t *testing.T) {
 		var phases []string
-		acc := newStreamAccumulator("gemini-4-hydrogen", genai.MediaProcessingStatic, func(p StreamProgress) {
+		acc := newStreamAccumulator("gemini-helium", genai.MediaProcessingStatic, func(p StreamProgress) {
 			phases = append(phases, p.Phase)
 		}, nil)
 

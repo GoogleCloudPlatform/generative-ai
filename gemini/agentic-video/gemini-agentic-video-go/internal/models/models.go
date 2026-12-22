@@ -22,7 +22,7 @@ import (
 )
 
 // DefaultID is the default Gemini model used across CLI commands.
-const DefaultID = "gemini-4-hydrogen"
+const DefaultID = "gemini-helium"
 
 // DefaultIcon is the fallback badge icon for unregistered or ad-hoc model IDs.
 const DefaultIcon = "🔷"
@@ -61,15 +61,6 @@ var registry = []Spec{
 		Summary:                 "Fast timeline navigation and pure transcript triage",
 	},
 	{
-		ID:                      "gemini-4-hydrogen",
-		Aliases:                 []string{"hydrogen", "4-hydrogen"},
-		Groups:                  []string{"all", "generations", "4", "gemini-4", "flash"},
-		Tier:                    TierStable,
-		SupportsMinimalThinking: true,
-		Icon:                    "⚡",
-		Summary:                 "Fastest Gemini 4 model (default); supports minimal thinking",
-	},
-	{
 		ID:                      "gemini-4-argon",
 		Aliases:                 []string{"argon", "4-argon"},
 		Groups:                  []string{"all", "generations", "4", "gemini-4"},
@@ -103,7 +94,7 @@ var registry = []Spec{
 		Tier:                    TierStable,
 		SupportsMinimalThinking: true,
 		Icon:                    "🎈",
-		Summary:                 "Ultra-fast flash-tier model with lean tokens; supports minimal thinking",
+		Summary:                 "Fast, low-cost flash-tier model (default); supports minimal thinking",
 	},
 	{
 		ID:                      "gemini-3.5-flash-lite",

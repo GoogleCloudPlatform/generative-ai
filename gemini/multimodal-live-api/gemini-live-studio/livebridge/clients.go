@@ -27,6 +27,11 @@ import (
 // DefaultLocation is the default Google Cloud regional endpoint for Gemini Live.
 const DefaultLocation = "us-central1"
 
+// DefaultGeminiAPIVersion is the default API version for Gemini Developer API
+// (BackendGeminiAPI) Live Bidi sessions. google.golang.org/genai defaults to
+// v1 when unset, which does not serve BidiGenerateContent.
+const DefaultGeminiAPIVersion = "v1beta"
+
 // Session abstracts *genai.Session so the switchboard and tool runner can be
 // tested hermetically without dialing the Gemini Live API.
 type Session interface {
@@ -41,61 +46,141 @@ type Connector interface {
 	Connect(ctx context.Context, model, location string, config *genai.LiveConnectConfig) (Session, error)
 }
 
-// ClientPool caches one *genai.Client per Vertex location (e.g. "us-central1"
-// for Live Bidi streams and "global" for image or TTS synthesis).
+// ClientPoolOptions configures a ClientPool for either Google Cloud or the
+// Gemini Developer API (API key).
+type ClientPoolOptions struct {
+	Backend        genai.Backend
+	ProjectID      string
+	APIKey         string
+	BaseURL        string
+	APIVersion     string
+	KnownLocations []string
+}
+
+// ClientPool caches *genai.Client instances per Google Cloud location (e.g.
+// "us-central1" for Live Bidi streams and "global" for image or TTS synthesis),
+// or a single API-key client when configured with BackendGeminiAPI.
 type ClientPool struct {
 	mu             sync.Mutex
+	backend        genai.Backend
 	projectID      string
+	apiKey         string
 	baseURL        string
+	apiVersion     string
 	knownLocations []string
 	clients        map[string]*genai.Client
 }
 
-// NewClientPool creates a per-location Vertex *genai.Client cache.
+// NewClientPool creates a per-location Google Cloud *genai.Client cache.
 func NewClientPool(projectID, baseURL string, knownLocations ...string) *ClientPool {
-	if len(knownLocations) == 0 {
-		knownLocations = []string{DefaultLocation, "global"}
+	return NewClientPoolWithOptions(ClientPoolOptions{
+		Backend:        genai.BackendVertexAI,
+		ProjectID:      projectID,
+		BaseURL:        baseURL,
+		KnownLocations: knownLocations,
+	})
+}
+
+// NewGeminiAPIClientPool creates a *genai.Client pool authenticated with a
+// Gemini Developer API key (audio and tool sessions over v1beta).
+func NewGeminiAPIClientPool(apiKey, baseURL string) *ClientPool {
+	return NewClientPoolWithOptions(ClientPoolOptions{
+		Backend: genai.BackendGeminiAPI,
+		APIKey:  apiKey,
+		BaseURL: baseURL,
+	})
+}
+
+// NewClientPoolWithOptions constructs a ClientPool from explicit options.
+func NewClientPoolWithOptions(opts ClientPoolOptions) *ClientPool {
+	backend := opts.Backend
+	if backend == genai.BackendUnspecified {
+		backend = genai.BackendVertexAI
+		if opts.ProjectID == "" && opts.APIKey != "" {
+			backend = genai.BackendGeminiAPI
+		}
+	}
+	known := opts.KnownLocations
+	if len(known) == 0 {
+		known = []string{DefaultLocation, "global"}
 	}
 	return &ClientPool{
-		projectID:      projectID,
-		baseURL:        baseURL,
-		knownLocations: append([]string(nil), knownLocations...),
+		backend:        backend,
+		projectID:      opts.ProjectID,
+		apiKey:         opts.APIKey,
+		baseURL:        opts.BaseURL,
+		apiVersion:     strings.TrimSpace(opts.APIVersion),
+		knownLocations: append([]string(nil), known...),
 		clients:        make(map[string]*genai.Client),
 	}
+}
+
+// Backend returns the configured genai.Backend for this pool.
+func (p *ClientPool) Backend() genai.Backend {
+	return p.backend
 }
 
 // ClientFor returns the cached *genai.Client for location, creating it from
 // context.Background() on first use without holding the cache mutex across
 // genai.NewClient.
 func (p *ClientPool) ClientFor(location string) (*genai.Client, error) {
-	if location == "" {
-		location = DefaultLocation
-	}
+	key := p.cacheKey(location)
 
 	p.mu.Lock()
-	cached, ok := p.clients[location]
+	cached, ok := p.clients[key]
 	p.mu.Unlock()
 	if ok {
 		return cached, nil
 	}
 
-	created, err := genai.NewClient(context.Background(), &genai.ClientConfig{
-		Backend:     genai.BackendVertexAI,
-		Project:     p.projectID,
-		Location:    location,
-		HTTPOptions: genai.HTTPOptions{BaseURL: BaseURLForLocation(p.baseURL, location, p.knownLocations...)},
-	})
+	created, err := genai.NewClient(context.Background(), p.clientConfig(key))
 	if err != nil {
-		return nil, fmt.Errorf("creating genai client for %q: %w", location, err)
+		return nil, fmt.Errorf("creating genai client for %q: %w", key, err)
 	}
 
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if existing, ok := p.clients[location]; ok {
+	if existing, ok := p.clients[key]; ok {
 		return existing, nil
 	}
-	p.clients[location] = created
+	p.clients[key] = created
 	return created, nil
+}
+
+func (p *ClientPool) cacheKey(location string) string {
+	if p.backend == genai.BackendGeminiAPI {
+		return "gemini-api"
+	}
+	if location == "" {
+		return DefaultLocation
+	}
+	return location
+}
+
+func (p *ClientPool) clientConfig(key string) *genai.ClientConfig {
+	if p.backend == genai.BackendGeminiAPI {
+		apiVersion := p.apiVersion
+		if apiVersion == "" {
+			apiVersion = DefaultGeminiAPIVersion
+		}
+		return &genai.ClientConfig{
+			Backend: genai.BackendGeminiAPI,
+			APIKey:  p.apiKey,
+			HTTPOptions: genai.HTTPOptions{
+				BaseURL:    p.baseURL,
+				APIVersion: apiVersion,
+			},
+		}
+	}
+	return &genai.ClientConfig{
+		Backend:  genai.BackendVertexAI,
+		Project:  p.projectID,
+		Location: key,
+		HTTPOptions: genai.HTTPOptions{
+			BaseURL:    BaseURLForLocation(p.baseURL, key, p.knownLocations...),
+			APIVersion: p.apiVersion,
+		},
+	}
 }
 
 // Connect dials a Gemini Live session for model and location. Note that

@@ -5591,8 +5591,8 @@
           "type": {
             "text": "string"
           },
-          "default": "'https://github.com/GoogleCloudPlatform/generative-ai/tree/main/gemini/multimodal-live-api'",
-          "description": "Where the app's source is published. Points at the samples folder until\nthe gemini-live-studio directory is merged there."
+          "default": "'https://github.com/GoogleCloudPlatform/generative-ai/tree/main/gemini/multimodal-live-api/gemini-live-studio'",
+          "description": "Where the app's source is published."
         }
       ],
       "exports": [
@@ -7848,7 +7848,7 @@
             {
               "name": "def",
               "type": {
-                "text": "Pick<\n    WebmcpToolDefinition<unknown>,\n    'readOnly' | 'consequential' | 'untrusted'\n  >"
+                "text": "Pick<\n    WebmcpToolDefinition<unknown>,\n    'readOnly' | 'consequential' | 'untrusted' | 'debugging'\n  >"
               }
             }
           ]
@@ -7956,6 +7956,24 @@
             },
             {
               "kind": "method",
+              "name": "waitForToolsUntil",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "promise",
+                  "type": {
+                    "text": "Promise<unknown>"
+                  }
+                }
+              ],
+              "description": "Signals to browser agents that the page is asynchronously registering or\nupdating tools until `promise` settles (`document.modelContext.waitForToolsUntil`).\nSafe no-op in fallback mode or browsers predating PR #373."
+            },
+            {
+              "kind": "method",
               "name": "register",
               "return": {
                 "type": {
@@ -7987,6 +8005,15 @@
                   }
                 }
               ]
+            },
+            {
+              "kind": "method",
+              "name": "unregisterAll",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              }
             },
             {
               "kind": "method",

@@ -38,7 +38,7 @@ var probeCmd = &cobra.Command{
 (registered or newly released) to verify Agentic video navigation, Static 1-FPS
 processing, SSE streaming, minimal thinking acceptance, thought summary output,
 and multi-turn ThoughtSignature context reuse.`,
-	Example: `  # Probe the default model (gemini-4-hydrogen)
+	Example: `  # Probe the default model (gemini-helium)
   gemini-agentic-video-go probe
 
   # Probe a newly released or ad-hoc model ID
@@ -48,7 +48,7 @@ and multi-turn ThoughtSignature context reuse.`,
   gemini-agentic-video-go probe --model gemini-4-argon --quick
 
   # Emit structured JSON capability report with HTTP debug logs
-  gemini-agentic-video-go probe --model gemini-4-hydrogen --json --log-file probe.log`,
+  gemini-agentic-video-go probe --model gemini-helium --json --log-file probe.log`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		ctx, cancel := withCommandTimeout(cmd.Context())
 		defer cancel()
