@@ -1453,7 +1453,7 @@ limitations under the License.
                 <span>🚀 <strong>Native Agent Skill Released:</strong> GE Demo Generator is now available for AI coding agents (Antigravity, Claude Code, Codex, Cursor)! Run via <code class="px-1 py-0.5 rounded bg-black/40 text-sky-300 font-mono text-[11px]">/ge-demo-generator</code>. <button onclick="openAgentSkillModal()" class="text-sky-400 underline font-bold cursor-pointer hover:text-sky-300 focus:outline-none">Learn more</button></span>
               </div>
               <div class="banner-slide absolute inset-0 transition-all duration-500 ease-in-out opacity-0 pointer-events-none flex items-center">
-                <span>⚡ <strong>Default Model Updated:</strong> The default agent model has been upgraded to <strong>Gemini 3.8 Flash</strong>, delivering state-of-the-art reasoning, coding, and autonomous agent capabilities out of the box!</span>
+                <span>⚡ <strong>Default Model Updated:</strong> The default agent model has been upgraded to <strong>Gemini 4 Hydrogen</strong>, delivering state-of-the-art reasoning, coding, and autonomous agent capabilities out of the box!</span>
               </div>
               <div class="banner-slide absolute inset-0 transition-all duration-500 ease-in-out opacity-0 pointer-events-none flex items-center">
                 <span>🧪 <strong>Agent Sandbox (Code Execution):</strong> Next '26 — Secure Python sandbox for advanced analysis, NLP & data science. <a href="https://docs.cloud.google.com/gemini-enterprise-agent-platform/scale/sandbox/code-execution-overview" target="_blank" class="text-sky-400 underline cursor-pointer hover:text-sky-300 focus:outline-none">Learn more</a></span>
@@ -1572,10 +1572,10 @@ limitations under the License.
 
                 </div>
 
-                <!-- Section 2: Agent Runtime Architecture -->
+                <!-- Section 2: Agent runtime architecture -->
                 <div>
 
-                  <h3 class="text-xs font-bold text-gray-400 uppercase tracking-widest mb-4">Agent Runtime Architecture</h3>
+                  <h3 class="text-xs font-bold text-gray-400 uppercase tracking-widest mb-4">Agent runtime architecture</h3>
                   <p class="text-[13px] text-gray-300 leading-relaxed mb-6">
                     The diagram below illustrates the dual-model delegation architecture. The <span class="text-sky-400 font-semibold">Flash-Lite Root Agent</span> coordinates most interactions directly, delegating complex multi-step analysis to the <span class="text-emerald-400 font-semibold">Pro Deep Analysis Agent</span>. Both agents share the same MCP toolsets and image generation capabilities.
                   </p>
@@ -2175,7 +2175,7 @@ limitations under the License.
                       <div class="w-8 h-4 bg-gray-700 rounded-full peer peer-checked:bg-sky-500 transition-all after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:after:translate-x-4"></div>
                     </div>
                   </label>
-                  <p class="text-[10px] text-gray-500 leading-snug flex-1">Deploy a fully autonomous <a href="https://docs.cloud.google.com/gemini-enterprise-agent-platform/build/managed-agents" target="_blank" rel="noopener" class="text-sky-400 hover:underline">Managed Agent</a> (Antigravity harness) the demo agent can delegate long-running tasks to: web research, code execution, and professional deliverables (slides, documents, PDFs, web pages). Pre-GA Preview — works in any project with the Vertex AI Agent Platform API enabled (no allowlist required); agent provisioning adds ~10 min to setup. Combine with Workspace MCP or the Workspace Authorization toggle to unlock Google Drive / Workspace handoff. <span class="text-emerald-400/80 font-bold">Enabled by default</span> — switch it off for quick lightweight demos.</p>
+                  <p class="text-[10px] text-gray-500 leading-snug flex-1">Deploy a fully autonomous <a href="https://docs.cloud.google.com/gemini-enterprise-agent-platform/build/managed-agents" target="_blank" rel="noopener" class="text-sky-400 hover:underline">Managed Agent</a> (Antigravity harness) the demo agent can delegate long-running tasks to: web research, code execution, and professional deliverables (slides, documents, PDFs, web pages). Pre-GA Preview — works in any project with the Gemini platform API enabled (no allowlist required); agent provisioning adds ~10 min to setup. Combine with Workspace MCP or the Workspace Authorization toggle to unlock Google Drive / Workspace handoff. <span class="text-emerald-400/80 font-bold">Enabled by default</span> — switch it off for quick lightweight demos.</p>
                 </div>
               </div>
 
@@ -2188,7 +2188,7 @@ limitations under the License.
                       <div class="w-8 h-4 bg-gray-700 rounded-full peer peer-checked:bg-sky-500 transition-all after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:after:translate-x-4"></div>
                     </div>
                   </label>
-                  <p class="text-[10px] text-gray-500 leading-snug flex-1">Let the agent operate a real Chromium browser (<a href="https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/computer-use" target="_blank" rel="noopener" class="text-sky-400 hover:underline">Gemini 3.8 Flash Computer Use</a>) to run no-API websites. Watchable via a live-view link + in-chat screenshots.</p>
+                  <p class="text-[10px] text-gray-500 leading-snug flex-1">Let the agent operate a real Chromium browser (<a href="https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/computer-use" target="_blank" rel="noopener" class="text-sky-400 hover:underline">Gemini 4 Hydrogen Computer Use</a>) to run no-API websites. Watchable via a live-view link + in-chat screenshots.</p>
                 </div>
               </div>
             </div>
@@ -2207,7 +2207,7 @@ limitations under the License.
             </div>
             <div class="flex items-center gap-2 text-[10px] text-gray-400">
               <span>Model:</span>
-              <span class="px-2 py-0.5 rounded bg-sky-500/10 border border-sky-500/20 font-mono text-sky-400 font-semibold"><?= typeof generatorModel !== 'undefined' ? generatorModel : 'gemini-3.8-flash' ?></span>
+              <span class="px-2 py-0.5 rounded bg-sky-500/10 border border-sky-500/20 font-mono text-sky-400 font-semibold"><?= typeof generatorModel !== 'undefined' ? generatorModel : 'gemini-4-hydrogen' ?></span>
             </div>
           </div>
 
@@ -2818,11 +2818,11 @@ limitations under the License.
   <div id="toast">Copied to clipboard!</div>
 
   <script>
-    const GENERATOR_MODEL = '<?= typeof generatorModel !== "undefined" ? generatorModel : "gemini-3.8-flash" ?>';
+    const GENERATOR_MODEL = '<?= typeof generatorModel !== "undefined" ? generatorModel : "gemini-4-hydrogen" ?>';
     const CURRENT_USER_EMAIL = '<?= typeof userEmail !== "undefined" ? userEmail : "" ?>';
     
     function formatModelName(modelId) {
-      if (!modelId) return 'Gemini 3.8 Flash';
+      if (!modelId) return 'Gemini 4 Hydrogen';
       return modelId
         .split('-')
         .map(word => word.charAt(0).toUpperCase() + word.slice(1))
@@ -3608,7 +3608,7 @@ limitations under the License.
     // Premium Synthesis and Bundling Carousel and Timer Logic
     const SYNTHESIS_TIPS = [
       {
-        heading: "⚡ with Gemini 3.8 Flash",
+        heading: "⚡ Built with Gemini 4 Hydrogen",
         body: "Using Google's latest model to synthesize domain models, SQL queries, and reasoning paths in seconds."
       },
       {
