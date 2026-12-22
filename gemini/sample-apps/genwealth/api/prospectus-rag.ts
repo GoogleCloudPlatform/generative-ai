@@ -42,9 +42,9 @@ export class ProspectusRag {
 
         const projectId = this.getProjectId();
 
-        // Initialize Vertex AI with global location (required for gemini-4-hydrogen)
+        // Initialize Vertex AI with global location (required for gemini-helium)
         const ai = new GoogleGenAI({vertexai: true, project: projectId, location: 'global'});
-        const model = process.env['RAG_MODEL'] ?? 'gemini-4-hydrogen';
+        const model = process.env['RAG_MODEL'] ?? 'gemini-helium';
 
         const result = await ai.models.generateContent({
             model,

@@ -54,9 +54,9 @@ def analyze_prospectus(cloud_event):
     # Prep SQL statement
     sql = f"SELECT content FROM {table_name} WHERE ticker = '{ticker}' ORDER BY page, page_chunk"
 
-    # Prep model and template (gemini-4-hydrogen requires global/us/eu location)
+    # Prep model and template (gemini-helium requires global/us location)
     client = genai.Client(vertexai=True, project=project_id, location="global")
-    model_name = "gemini-4-hydrogen"
+    model_name = "gemini-helium"
     generation_config = types.GenerateContentConfig(
         max_output_tokens=1024, temperature=0.0
     )

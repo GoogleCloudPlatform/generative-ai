@@ -69,8 +69,8 @@ EOF
 )
 echo $sql | PGPASSWORD=${ALLOYDB_PASSWORD} psql -h "${ALLOYDB_IP}" -U postgres -d ragdemos
 
-# Register Gemini model (gemini-4-hydrogen requires global/us/eu; global endpoint omits region prefix)
-GEMINI_ENDPOINT="https://aiplatform.googleapis.com/v1/projects/${PROJECT_ID}/locations/global/publishers/google/models/gemini-4-hydrogen:generateContent"
+# Register Gemini model (gemini-helium requires global/us; global endpoint omits region prefix)
+GEMINI_ENDPOINT="https://aiplatform.googleapis.com/v1/projects/${PROJECT_ID}/locations/global/publishers/google/models/gemini-helium:generateContent"
 sql=$(
   cat <<EOF
 CALL
