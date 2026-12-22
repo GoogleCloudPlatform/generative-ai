@@ -16,7 +16,7 @@ jobs:
   format:
     name: Auto Format
     # Only run on PRs from the same repository so GITHUB_TOKEN can push commits
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.state == 'open'
     runs-on: ubuntu-latest
 
     steps:

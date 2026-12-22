@@ -59,7 +59,10 @@ def fix_markdown_links(
                 continue
 
             start_index = line.find(prefix) + len(prefix)
-            end_index = line.find(".ipynb", start_index) + len(".ipynb")
+            suffix_index = line.find(".ipynb", start_index)
+            if suffix_index == -1:
+                continue
+            end_index = suffix_index + len(".ipynb")
             correct_link = ""
 
             if key in {"colab_link", "github_link"}:
@@ -140,9 +143,7 @@ def process_notebooks(
             with open(notebook_path, encoding="utf-8") as f:
                 notebook = nbformat.read(f, as_version=4)
 
-            relative_notebook_path = os.path.relpath(
-                notebook_path, start=os.getcwd()
-            ).lower()
+            relative_notebook_path = os.path.relpath(notebook_path, start=os.getcwd())
             check_links = "vector-search-2-intro" not in notebook_path
             params_modified = False
             links_modified = False
