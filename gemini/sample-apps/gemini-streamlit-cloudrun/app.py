@@ -34,7 +34,7 @@ def _region() -> str:
 
 
 MODELS = {
-    "gemini-4-hydrogen": "Gemini 4 Hydrogen",
+    "gemini-helium": "Gemini Helium",
     "gemini-4-neon": "Gemini 4 Neon",
     "gemini-3.8-flash": "Gemini 3.8 Flash",
     "gemini-3.5-flash-lite": "Gemini 3.5 Flash-Lite",

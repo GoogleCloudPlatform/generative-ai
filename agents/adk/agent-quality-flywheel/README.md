@@ -4,14 +4,14 @@ Author: [Lavi Nigam](https://github.com/lavinigam-gcp)
 
 Companion code for the blog post "Run the Agent Quality Flywheel Yourself: A Hands-On Guide with agents-cli."
 
-`fx-agent` is a tiny currency-conversion agent with one tool. It exists to demonstrate one loop end to end: catch a real failure with an evaluation, fix it with a one-line change, and prove the fix moved the metric you care about. Everything here was run against the Gemini Enterprise Agent Platform evaluation service on `gemini-4-hydrogen`.
+`fx-agent` is a tiny currency-conversion agent with one tool. It exists to demonstrate one loop end to end: catch a real failure with an evaluation, fix it with a one-line change, and prove the fix moved the metric you care about. Everything here was run against the Gemini Enterprise Agent Platform evaluation service on `gemini-helium`.
 
 The seeded bug: the baseline instruction never asks the agent to end its answer with a `Tools used:` footer, so the model never writes one. A custom metric makes that behavior countable, and a one-line instruction change takes it from 0 of 6 to 6 of 6.
 
 ## Prerequisites
 
 - A Google Cloud project with Vertex AI and the Agent Platform evaluation service enabled.
-- Access to `gemini-4-hydrogen` in your Google Cloud project and region.
+- Access to `gemini-helium` in your Google Cloud project and region.
 - Application default credentials: `gcloud auth application-default login`.
 - [`uv`](https://docs.astral.sh/uv/) and [`agents-cli`](https://adk.dev/get-started/agents-cli/): `uv tool install google-agents-cli`.
 
@@ -63,7 +63,7 @@ agents-cli eval compare \
   "$(ls -t artifacts/candidate_footer/results_*.json | head -1)"
 ```
 
-## Expected results (gemini-4-hydrogen, 6 cases)
+## Expected results (gemini-helium, 6 cases)
 
 | Metric | Baseline | After fix |
 | --- | --- | --- |

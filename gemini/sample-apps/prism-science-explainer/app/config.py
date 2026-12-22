@@ -114,7 +114,7 @@ BACKEND_NAME = (
 # Prism is a single-model demo, so every stage you see on screen is the same
 # Gemini 3.7 Flash. It is a plain `gemini-*` id, so ADK attaches the built-in
 # google_search tool with no opt-out needed.
-MODEL = os.getenv("PRISM_MODEL", "gemini-4-hydrogen")
+MODEL = os.getenv("PRISM_MODEL", "gemini-helium")
 
 # Public display name. Everything user-visible (frontend, MODES notes,
 # /api/modes) reads this, never the raw id — so a model swap is a one-line
