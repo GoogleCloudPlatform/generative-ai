@@ -38,7 +38,7 @@ func TestValidateMatrixRequest(t *testing.T) {
 		{
 			name: "valid_default_runs",
 			req: MatrixRequest{
-				Models:    []string{"gemini-3.8-flash", "gemini-4-hydrogen"},
+				Models:    []string{"gemini-3.8-flash", "gemini-helium"},
 				Scenarios: []MatrixScenario{validScenario},
 			},
 			wantErr: false,
@@ -53,14 +53,14 @@ func TestValidateMatrixRequest(t *testing.T) {
 		{
 			name: "missing_scenarios",
 			req: MatrixRequest{
-				Models: []string{"gemini-4-hydrogen"},
+				Models: []string{"gemini-helium"},
 			},
 			wantErr: true,
 		},
 		{
 			name: "negative_runs",
 			req: MatrixRequest{
-				Models:    []string{"gemini-4-hydrogen"},
+				Models:    []string{"gemini-helium"},
 				Scenarios: []MatrixScenario{validScenario},
 				Runs:      -1,
 			},

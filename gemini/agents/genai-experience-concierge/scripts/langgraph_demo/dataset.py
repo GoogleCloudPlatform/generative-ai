@@ -7,10 +7,12 @@
 
 import json
 import subprocess
-from typing import Callable, TypedDict, TypeVar
+from collections.abc import Callable
+from typing import TypeVar, TypedDict
 
 from google.api_core import exceptions, retry
 from google.cloud import bigquery
+
 from scripts.langgraph_demo import defaults
 
 connection_permission_retry_config = retry.Retry(
@@ -19,7 +21,7 @@ connection_permission_retry_config = retry.Retry(
     maximum=60,
     multiplier=2,
     timeout=120,
-    on_error=lambda exc: print(f"API Error: {str(exc)}"),
+    on_error=lambda exc: print(f"API Error: {exc!s}"),
 )
 
 embedding_model_retry_config = retry.Retry(
@@ -28,12 +30,12 @@ embedding_model_retry_config = retry.Retry(
     maximum=60,
     multiplier=2,
     timeout=120,
-    on_error=lambda exc: print(f"API Error: {str(exc)}"),
+    on_error=lambda exc: print(f"API Error: {exc!s}"),
 )
 
 _T = TypeVar("_T")
 
-TEXT_EMBEDDING_MODEL = "text-embedding-004"
+TEXT_EMBEDDING_MODEL = "gemini-embedding-001"
 
 CREATE_EMBEDDING_MODEL_QUERY = """
 CREATE OR REPLACE MODEL `{embedding_model_uri}`
@@ -79,8 +81,7 @@ def create(
     store_path: str = str(defaults.STORE_GCS_DATASET_PATH),
     inventory_path: str = str(defaults.INVENTORY_GCS_DATASET_PATH),
 ) -> GeneratedDataset:
-    """
-    Create the required Cymbal dataset models and tables.
+    """Create the required Cymbal dataset models and tables.
 
     Only the project is required to exist before calling this function.
 
@@ -104,7 +105,6 @@ def create(
     Raises:
         Exception: If any BigQuery operation fails.
     """  # pylint: disable=line-too-long
-
     bq_client = bigquery.Client(project=project, location=location)
 
     setup_dataset(
@@ -173,7 +173,6 @@ def load_table_from_parquet(
     source_path: str,
 ) -> None:
     """Load a Parquet file into a BigQuery table."""
-
     job_config = bigquery.LoadJobConfig()
     job_config.write_disposition = bigquery.WriteDisposition.WRITE_TRUNCATE
     job_config.source_format = bigquery.SourceFormat.PARQUET
@@ -195,7 +194,6 @@ def create_product_table_with_embeddings(
     embedding_model_uri: str,
 ) -> None:
     """Create a table with embeddings for product semantic search."""
-
     product_with_embedding_query = CREATE_PRODUCTS_WITH_EMBEDDINGS_QUERY.format(
         product_with_embedding_table_uri=products_table_uri,
         embedding_model_uri=embedding_model_uri,
@@ -216,7 +214,6 @@ def create_embedding_model(
     embedding_model_name: str = defaults.EMBEDDING_MODEL_NAME,
 ) -> str:
     """Create a BigQuery embedding model in the dataset using the provided connection."""
-
     embedding_endpoint = TEXT_EMBEDDING_MODEL
     embedding_model_uri = f"{project}.{dataset_id}.{embedding_model_name}"
 
@@ -251,7 +248,6 @@ def setup_dataset(
     connection_id: str,
 ) -> None:
     """Ensure a BigQuery dataset with a Cloud Resource connection is correctly configured."""
-
     dataset_uri = f"{project}.{dataset_id}"
 
     dataset = bigquery.Dataset(dataset_uri)
@@ -324,7 +320,6 @@ def get_connection_service_account(
     connection_id: str,
 ) -> str:
     """Retrieve the service account associated with a BigQuery connection."""
-
     completed_process = subprocess.run(
         [
             "bq",
@@ -346,8 +341,7 @@ def get_connection_service_account(
 
 
 def with_check(start_message: str, fn: Callable[[], _T]) -> _T:
-    """
-    Executes a function and prints a success or failure message.
+    """Executes a function and prints a success or failure message.
 
     Args:
         start_message (str): The message to print before executing the function.
@@ -359,7 +353,6 @@ def with_check(start_message: str, fn: Callable[[], _T]) -> _T:
     Raises:
         Exception: If the function execution fails.
     """
-
     print(f"{start_message}... ", end="")
 
     try:

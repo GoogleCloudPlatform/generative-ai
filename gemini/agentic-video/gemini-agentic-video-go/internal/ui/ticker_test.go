@@ -34,14 +34,14 @@ func TestBenchmarkTrackerLifecycle(t *testing.T) {
 	tracker.Start()
 
 	tracker.UpdateProgress(runner.StreamProgress{
-		ModelID:       "gemini-4-hydrogen",
+		ModelID:       "gemini-helium",
 		Mode:          genai.MediaProcessingAgentic,
 		Phase:         "thinking",
 		ToolHops:      1,
 		LatestThought: "Scanning transcript",
 	})
 	tracker.UpdateProgress(runner.StreamProgress{
-		ModelID: "gemini-4-hydrogen",
+		ModelID: "gemini-helium",
 		Mode:    genai.MediaProcessingStatic,
 		Phase:   "streaming",
 	})
@@ -88,7 +88,7 @@ func TestBenchmarkTrackerFormatElapsed(t *testing.T) {
 }
 
 func TestMultiModelTrackerLifecycle(t *testing.T) {
-	models := []string{"gemini-3.5-flash-lite", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-4-argon", "gemini-4-carbon", "gemini-4-neon"}
+	models := []string{"gemini-3.5-flash-lite", "gemini-helium", "gemini-3.8-flash", "gemini-4-argon", "gemini-4-carbon", "gemini-4-neon"}
 	tracker := NewMultiModelTracker(models)
 	if tracker == nil {
 		t.Fatalf("NewMultiModelTracker(%v) = nil, want valid tracker", models)
@@ -139,8 +139,8 @@ func TestMultiModelTrackerLifecycle(t *testing.T) {
 	}, nil)
 
 	// Update third model
-	tracker.Update("gemini-4-hydrogen", true, &runner.Result{
-		Title:    "gemini-4-hydrogen",
+	tracker.Update("gemini-helium", true, &runner.Result{
+		Title:    "gemini-helium",
 		Duration: 18 * time.Second,
 		Usage: &genai.GenerateContentResponseUsageMetadata{
 			TotalTokenCount: 8200,
