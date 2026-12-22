@@ -17,24 +17,45 @@ package runner
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/GoogleCloudPlatform/generative-ai/gemini/agentic-video/gemini-agentic-video-go/internal/models"
 	"google.golang.org/genai"
 )
 
 // Request defines the parameters for a single-video query.
 type Request struct {
-	ModelID         string
-	VideoURI        string
-	MIMEType        string
-	Prompt          string
-	Mode            genai.MediaProcessing
-	ThinkingLevel   genai.ThinkingLevel
-	IncludeThoughts bool
+	ModelID                string
+	VideoURI               string
+	MIMEType               string
+	Prompt                 string
+	Mode                   genai.MediaProcessing
+	ThinkingLevel          genai.ThinkingLevel
+	IncludeThoughts        bool
+	Stream                 bool
+	SkipThinkingValidation bool
+	OnProgress             ProgressCallback
+	Logger                 *slog.Logger
 }
+
+// StreamProgress captures mid-flight streaming activity for live progress displays and logging.
+type StreamProgress struct {
+	ModelID       string
+	Mode          genai.MediaProcessing
+	Phase         string
+	ToolHops      int
+	ThoughtChars  int
+	TextChars     int
+	LatestThought string
+}
+
+// ProgressCallback receives mid-flight streaming activity updates during execution.
+type ProgressCallback func(progress StreamProgress)
 
 // VideoInput represents a video in a multi-video request.
 type VideoInput struct {
@@ -50,6 +71,16 @@ type MultiVideoRequest struct {
 	Prompt          string
 	ThinkingLevel   genai.ThinkingLevel
 	IncludeThoughts bool
+	Logger          *slog.Logger
+}
+
+// MultiTurnRequest defines parameters for a multi-turn video dialogue.
+type MultiTurnRequest struct {
+	ModelID       string
+	VideoURI      string
+	Turns         []string
+	ThinkingLevel genai.ThinkingLevel
+	Logger        *slog.Logger
 }
 
 // Result captures the model output, reasoning trace, and performance telemetry.
@@ -60,6 +91,7 @@ type Result struct {
 	Thoughts []string
 	ToolHops int
 	Duration time.Duration
+	TTFB     time.Duration `json:"TTFB,omitempty"`
 	Usage    *genai.GenerateContentResponseUsageMetadata
 }
 
@@ -78,6 +110,23 @@ type BenchmarkResult struct {
 	TotalWallClock time.Duration
 }
 
+// MarshalJSON serializes BenchmarkResult with readable error strings instead of empty JSON objects.
+func (br BenchmarkResult) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		AgenticResult  *Result       `json:"AgenticResult"`
+		AgenticError   *string       `json:"AgenticError"`
+		StaticResult   *Result       `json:"StaticResult"`
+		StaticError    *string       `json:"StaticError"`
+		TotalWallClock time.Duration `json:"TotalWallClock"`
+	}{
+		AgenticResult:  br.AgenticResult,
+		AgenticError:   errorString(br.AgenticError),
+		StaticResult:   br.StaticResult,
+		StaticError:    errorString(br.StaticError),
+		TotalWallClock: br.TotalWallClock,
+	})
+}
+
 // BenchmarkProgressCallback receives updates when individual benchmark pipelines complete.
 type BenchmarkProgressCallback func(agenticDone, staticDone bool, aRes, sRes *Result, aErr, sErr error)
 
@@ -87,6 +136,29 @@ type ModelBenchmarkResult struct {
 	Result   *Result
 	Error    error
 	Duration time.Duration
+}
+
+// MarshalJSON serializes ModelBenchmarkResult with a readable error string instead of an empty JSON object.
+func (mr ModelBenchmarkResult) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		ModelID  string        `json:"ModelID"`
+		Result   *Result       `json:"Result"`
+		Error    *string       `json:"Error"`
+		Duration time.Duration `json:"Duration"`
+	}{
+		ModelID:  mr.ModelID,
+		Result:   mr.Result,
+		Error:    errorString(mr.Error),
+		Duration: mr.Duration,
+	})
+}
+
+func errorString(err error) *string {
+	if err == nil {
+		return nil
+	}
+	msg := err.Error()
+	return &msg
 }
 
 // ModelProgressCallback receives updates when an individual model run finishes.
@@ -114,8 +186,10 @@ func NormalizeVideoURI(uri string) string {
 
 // Execute performs a single-video understanding request.
 func Execute(ctx context.Context, client *genai.Client, req Request) (*Result, error) {
-	if err := ValidateThinkingLevel(req.ModelID, req.ThinkingLevel); err != nil {
-		return nil, err
+	if !req.SkipThinkingValidation {
+		if err := ValidateThinkingLevel(req.ModelID, req.ThinkingLevel); err != nil {
+			return nil, err
+		}
 	}
 
 	mimeType := req.MIMEType
@@ -143,14 +217,45 @@ func Execute(ctx context.Context, client *genai.Client, req Request) (*Result, e
 		},
 	}
 
+	if req.Logger != nil {
+		req.Logger.Debug("execute start",
+			"model", req.ModelID,
+			"mode", string(req.Mode),
+			"thinking", string(req.ThinkingLevel),
+			"include_thoughts", req.IncludeThoughts,
+			"video_uri", NormalizeVideoURI(req.VideoURI),
+		)
+	}
+
 	start := time.Now()
 	response, err := client.Models.GenerateContent(ctx, req.ModelID, contents, genConfig)
 	duration := time.Since(start)
 	if err != nil {
+		if req.Logger != nil {
+			req.Logger.Error("execute error",
+				"model", req.ModelID,
+				"mode", string(req.Mode),
+				"duration", duration.Round(time.Millisecond).String(),
+				"err", err,
+			)
+		}
 		return nil, fmt.Errorf("generating content: %w", err)
 	}
 
-	thoughts, hops := extractResponseDetails(response)
+	thoughts, hops := extractResponseDetails(response, req.Mode)
+	if req.Logger != nil {
+		var totalTokens int32
+		if response.UsageMetadata != nil {
+			totalTokens = response.UsageMetadata.TotalTokenCount
+		}
+		req.Logger.Debug("execute complete",
+			"model", req.ModelID,
+			"mode", string(req.Mode),
+			"duration", duration.Round(time.Millisecond).String(),
+			"tool_hops", hops,
+			"total_tokens", totalTokens,
+		)
+	}
 
 	return &Result{
 		Mode:     req.Mode,
@@ -164,8 +269,10 @@ func Execute(ctx context.Context, client *genai.Client, req Request) (*Result, e
 
 // ExecuteStream performs a streaming single-video understanding request with automatic continuation.
 func ExecuteStream(ctx context.Context, client *genai.Client, req Request, onChunk StreamCallback) (*Result, error) {
-	if err := ValidateThinkingLevel(req.ModelID, req.ThinkingLevel); err != nil {
-		return nil, err
+	if !req.SkipThinkingValidation {
+		if err := ValidateThinkingLevel(req.ModelID, req.ThinkingLevel); err != nil {
+			return nil, err
+		}
 	}
 
 	mimeType := req.MIMEType
@@ -190,60 +297,223 @@ func ExecuteStream(ctx context.Context, client *genai.Client, req Request, onChu
 		},
 	}
 
-	start := time.Now()
-	var textBuilder strings.Builder
-	var thoughts []string
-	var sigOnlyParts int
-	var lastUsage *genai.GenerateContentResponseUsageMetadata
+	if req.Logger != nil {
+		req.Logger.Debug("stream start",
+			"model", req.ModelID,
+			"mode", string(req.Mode),
+			"thinking", string(req.ThinkingLevel),
+			"include_thoughts", req.IncludeThoughts,
+			"video_uri", NormalizeVideoURI(req.VideoURI),
+		)
+	}
+	if req.OnProgress != nil {
+		req.OnProgress(StreamProgress{
+			ModelID: req.ModelID,
+			Mode:    req.Mode,
+			Phase:   "connecting",
+		})
+	}
+
+	acc := newStreamAccumulator(req.ModelID, req.Mode, req.OnProgress, req.Logger)
 
 	for chunk, err := range client.Models.GenerateContentStream(ctx, req.ModelID, contents, genConfig) {
 		if err != nil {
+			if req.Logger != nil {
+				req.Logger.Error("stream error",
+					"model", req.ModelID,
+					"mode", string(req.Mode),
+					"duration", time.Since(acc.start).Round(time.Millisecond).String(),
+					"tool_hops", acc.toolHops(),
+					"err", err,
+				)
+			}
 			return nil, fmt.Errorf("streaming content: %w", err)
 		}
-		if chunk == nil {
+		acc.consume(chunk, onChunk)
+	}
+
+	return acc.finish(), nil
+}
+
+type streamAccumulator struct {
+	modelID        string
+	mode           genai.MediaProcessing
+	onProgress     ProgressCallback
+	logger         *slog.Logger
+	start          time.Time
+	ttfb           time.Duration
+	textBuilder    strings.Builder
+	thoughtBuilder strings.Builder
+	thoughts       []string
+	sigOnlyParts   int
+	thoughtChars   int
+	textChars      int
+	firstChunkSeen bool
+	answerStarted  bool
+	lastHeadline   string
+	lastLoggedHops int
+	lastUsage      *genai.GenerateContentResponseUsageMetadata
+}
+
+func newStreamAccumulator(modelID string, mode genai.MediaProcessing, onProgress ProgressCallback, logger *slog.Logger) *streamAccumulator {
+	return &streamAccumulator{
+		modelID:    modelID,
+		mode:       mode,
+		onProgress: onProgress,
+		logger:     logger,
+		start:      time.Now(),
+	}
+}
+
+func (a *streamAccumulator) toolHops() int {
+	if a.mode == genai.MediaProcessingStatic {
+		return 0
+	}
+	return (a.sigOnlyParts + 1) / 2
+}
+
+func (a *streamAccumulator) emitProgress(phase string) {
+	if a.onProgress == nil {
+		return
+	}
+	a.onProgress(StreamProgress{
+		ModelID:       a.modelID,
+		Mode:          a.mode,
+		Phase:         phase,
+		ToolHops:      a.toolHops(),
+		ThoughtChars:  a.thoughtChars,
+		TextChars:     a.textChars,
+		LatestThought: a.lastHeadline,
+	})
+}
+
+func (a *streamAccumulator) flushThought() {
+	if trimmed := strings.TrimSpace(a.thoughtBuilder.String()); trimmed != "" {
+		a.thoughts = append(a.thoughts, trimmed)
+		a.thoughtBuilder.Reset()
+	}
+}
+
+func (a *streamAccumulator) consume(chunk *genai.GenerateContentResponse, onChunk StreamCallback) {
+	if chunk == nil {
+		return
+	}
+	if !a.firstChunkSeen {
+		a.firstChunkSeen = true
+		a.ttfb = time.Since(a.start)
+		if a.logger != nil {
+			a.logger.Debug("stream first chunk",
+				"model", a.modelID,
+				"mode", string(a.mode),
+				"ttfb", a.ttfb.Round(time.Millisecond).String(),
+			)
+		}
+	}
+	if chunk.UsageMetadata != nil {
+		a.lastUsage = chunk.UsageMetadata
+	}
+	for _, cand := range chunk.Candidates {
+		if cand == nil || cand.Content == nil {
 			continue
 		}
-		if chunk.UsageMetadata != nil {
-			lastUsage = chunk.UsageMetadata
-		}
-		for _, cand := range chunk.Candidates {
-			if cand == nil || cand.Content == nil {
+		for _, part := range cand.Content.Parts {
+			if part == nil {
 				continue
 			}
-			for _, part := range cand.Content.Parts {
-				if part == nil {
-					continue
-				}
-				if part.Thought {
-					if part.Text != "" {
-						thoughts = append(thoughts, strings.TrimSpace(part.Text))
-						if onChunk != nil {
-							onChunk(part.Text, true)
+			if part.Thought {
+				if part.Text != "" {
+					a.thoughtBuilder.WriteString(part.Text)
+					a.thoughtChars += len(part.Text)
+					if headline := extractThoughtHeadline(a.thoughtBuilder.String()); headline != "" && headline != a.lastHeadline {
+						a.lastHeadline = headline
+						if a.logger != nil {
+							a.logger.Debug("stream thought",
+								"model", a.modelID,
+								"mode", string(a.mode),
+								"elapsed", time.Since(a.start).Round(time.Millisecond).String(),
+								"headline", headline,
+							)
 						}
 					}
-					continue
-				}
-				if part.Text != "" {
-					textBuilder.WriteString(part.Text)
+					a.emitProgress("thinking")
 					if onChunk != nil {
-						onChunk(part.Text, false)
+						onChunk(part.Text, true)
 					}
-				} else if len(part.ThoughtSignature) > 0 {
-					sigOnlyParts++
 				}
+				continue
+			}
+			if part.Text != "" {
+				a.flushThought()
+				a.textBuilder.WriteString(part.Text)
+				a.textChars += len(part.Text)
+				if !a.answerStarted {
+					a.answerStarted = true
+					if a.logger != nil {
+						a.logger.Debug("stream answer start",
+							"model", a.modelID,
+							"mode", string(a.mode),
+							"elapsed", time.Since(a.start).Round(time.Millisecond).String(),
+							"tool_hops", a.toolHops(),
+						)
+					}
+				}
+				a.emitProgress("streaming")
+				if onChunk != nil {
+					onChunk(part.Text, false)
+				}
+			} else if len(part.ThoughtSignature) > 0 && a.mode != genai.MediaProcessingStatic && !a.answerStarted {
+				// Empty-text ThoughtSignature parts emitted before the answer correspond to internal
+				// load_video call/result turns. Trailing turn-closing signatures emitted after the
+				// answer (or in Static mode) are not tool hops.
+				a.flushThought()
+				a.sigOnlyParts++
+				hops := a.toolHops()
+				if a.logger != nil && hops > a.lastLoggedHops {
+					a.lastLoggedHops = hops
+					a.logger.Debug("stream tool hop",
+						"model", a.modelID,
+						"mode", string(a.mode),
+						"elapsed", time.Since(a.start).Round(time.Millisecond).String(),
+						"tool_hops", hops,
+					)
+				}
+				a.emitProgress("loading_video")
 			}
 		}
 	}
-	duration := time.Since(start)
+}
+
+func (a *streamAccumulator) finish() *Result {
+	a.flushThought()
+	duration := time.Since(a.start)
+	hops := a.toolHops()
+
+	if a.logger != nil {
+		var totalTokens int32
+		if a.lastUsage != nil {
+			totalTokens = a.lastUsage.TotalTokenCount
+		}
+		a.logger.Debug("stream complete",
+			"model", a.modelID,
+			"mode", string(a.mode),
+			"duration", duration.Round(time.Millisecond).String(),
+			"ttfb", a.ttfb.Round(time.Millisecond).String(),
+			"tool_hops", hops,
+			"thought_chars", a.thoughtChars,
+			"text_chars", a.textChars,
+			"total_tokens", totalTokens,
+		)
+	}
 
 	return &Result{
-		Mode:     req.Mode,
-		Text:     textBuilder.String(),
-		Thoughts: thoughts,
-		ToolHops: (sigOnlyParts + 1) / 2,
+		Mode:     a.mode,
+		Text:     a.textBuilder.String(),
+		Thoughts: a.thoughts,
+		ToolHops: hops,
 		Duration: duration,
-		Usage:    lastUsage,
-	}, nil
+		TTFB:     a.ttfb,
+		Usage:    a.lastUsage,
+	}
 }
 
 // ExecuteMultiVideo performs comparative synthesis across multiple videos in a single prompt.
@@ -282,10 +552,26 @@ func ExecuteMultiVideo(ctx context.Context, client *genai.Client, req MultiVideo
 		},
 	}
 
+	if req.Logger != nil {
+		req.Logger.Debug("multivideo start",
+			"model", req.ModelID,
+			"video_count", len(req.Videos),
+			"thinking", string(req.ThinkingLevel),
+			"include_thoughts", req.IncludeThoughts,
+		)
+	}
+
 	start := time.Now()
 	response, err := client.Models.GenerateContent(ctx, req.ModelID, contents, genConfig)
 	duration := time.Since(start)
 	if err != nil {
+		if req.Logger != nil {
+			req.Logger.Error("multivideo error",
+				"model", req.ModelID,
+				"duration", duration.Round(time.Millisecond).String(),
+				"err", err,
+			)
+		}
 		return nil, fmt.Errorf("generating multi-video content: %w", err)
 	}
 
@@ -293,7 +579,20 @@ func ExecuteMultiVideo(ctx context.Context, client *genai.Client, req MultiVideo
 	if allStatic {
 		resMode = genai.MediaProcessingStatic
 	}
-	thoughts, hops := extractResponseDetails(response)
+	thoughts, hops := extractResponseDetails(response, resMode)
+	if req.Logger != nil {
+		var totalTokens int32
+		if response.UsageMetadata != nil {
+			totalTokens = response.UsageMetadata.TotalTokenCount
+		}
+		req.Logger.Debug("multivideo complete",
+			"model", req.ModelID,
+			"mode", string(resMode),
+			"duration", duration.Round(time.Millisecond).String(),
+			"tool_hops", hops,
+			"total_tokens", totalTokens,
+		)
+	}
 
 	return &Result{
 		Mode:     resMode,
@@ -320,24 +619,49 @@ func ExecuteMultiTurnWithCallback(
 	thinking genai.ThinkingLevel,
 	callback MultiTurnCallback,
 ) ([]*Result, error) {
-	if len(turns) == 0 {
+	return ExecuteMultiTurnRequest(ctx, client, MultiTurnRequest{
+		ModelID:       modelID,
+		VideoURI:      videoURI,
+		Turns:         turns,
+		ThinkingLevel: thinking,
+	}, callback)
+}
+
+// ExecuteMultiTurnRequest performs a multi-turn conversation configured via MultiTurnRequest,
+// preserving navigated ThoughtSignatures across turns and emitting optional debug logs.
+func ExecuteMultiTurnRequest(
+	ctx context.Context,
+	client *genai.Client,
+	req MultiTurnRequest,
+	callback MultiTurnCallback,
+) ([]*Result, error) {
+	if len(req.Turns) == 0 {
 		return nil, fmt.Errorf("at least one turn is required")
 	}
-	if err := ValidateThinkingLevel(modelID, thinking); err != nil {
+	if err := ValidateThinkingLevel(req.ModelID, req.ThinkingLevel); err != nil {
 		return nil, err
 	}
 
 	genConfig := &genai.GenerateContentConfig{
 		ThinkingConfig: &genai.ThinkingConfig{
-			ThinkingLevel: thinking,
+			ThinkingLevel: req.ThinkingLevel,
 		},
 	}
 
-	normalizedURI := NormalizeVideoURI(videoURI)
+	normalizedURI := NormalizeVideoURI(req.VideoURI)
+	if req.Logger != nil {
+		req.Logger.Debug("multiturn start",
+			"model", req.ModelID,
+			"turns", len(req.Turns),
+			"thinking", string(req.ThinkingLevel),
+			"video_uri", normalizedURI,
+		)
+	}
+
 	var results []*Result
 	var conversationHistory []*genai.Content
 
-	for i, prompt := range turns {
+	for i, prompt := range req.Turns {
 		turnNum := i + 1
 
 		var userContent *genai.Content
@@ -355,14 +679,46 @@ func ExecuteMultiTurnWithCallback(
 		}
 		conversationHistory = append(conversationHistory, userContent)
 
+		if req.Logger != nil {
+			req.Logger.Debug("multiturn turn start",
+				"model", req.ModelID,
+				"turn", turnNum,
+				"total_turns", len(req.Turns),
+			)
+		}
+
 		start := time.Now()
-		response, err := client.Models.GenerateContent(ctx, modelID, conversationHistory, genConfig)
+		response, err := client.Models.GenerateContent(ctx, req.ModelID, conversationHistory, genConfig)
 		duration := time.Since(start)
 		if err != nil {
+			if req.Logger != nil {
+				req.Logger.Error("multiturn turn error",
+					"model", req.ModelID,
+					"turn", turnNum,
+					"duration", duration.Round(time.Millisecond).String(),
+					"err", err,
+				)
+			}
 			return results, fmt.Errorf("turn %d failed: %w", turnNum, err)
 		}
 
-		thoughts, hops := extractResponseDetails(response)
+		thoughts, hops := extractResponseDetails(response, genai.MediaProcessingAgentic)
+		if req.Logger != nil {
+			var totalTokens, toolUseTokens int32
+			if response.UsageMetadata != nil {
+				totalTokens = response.UsageMetadata.TotalTokenCount
+				toolUseTokens = response.UsageMetadata.ToolUsePromptTokenCount
+			}
+			req.Logger.Debug("multiturn turn complete",
+				"model", req.ModelID,
+				"turn", turnNum,
+				"duration", duration.Round(time.Millisecond).String(),
+				"tool_hops", hops,
+				"tool_use_tokens", toolUseTokens,
+				"total_tokens", totalTokens,
+			)
+		}
+
 		result := &Result{
 			Title:    fmt.Sprintf("Turn %d", turnNum),
 			Mode:     genai.MediaProcessingAgentic,
@@ -379,7 +735,7 @@ func ExecuteMultiTurnWithCallback(
 		conversationHistory = append(conversationHistory, ExtractModelTurnContent(response))
 
 		if callback != nil {
-			callback(turnNum, len(turns), prompt, result)
+			callback(turnNum, len(req.Turns), prompt, result)
 		}
 	}
 
@@ -408,7 +764,7 @@ func ExtractModelTurnContent(resp *genai.GenerateContentResponse) *genai.Content
 	return genai.NewContentFromText(fallbackText, genai.RoleModel)
 }
 
-func extractResponseDetails(resp *genai.GenerateContentResponse) (thoughts []string, toolHops int) {
+func extractResponseDetails(resp *genai.GenerateContentResponse, mode genai.MediaProcessing) (thoughts []string, toolHops int) {
 	if resp == nil || len(resp.Candidates) == 0 || resp.Candidates[0] == nil || resp.Candidates[0].Content == nil {
 		return nil, 0
 	}
@@ -419,7 +775,7 @@ func extractResponseDetails(resp *genai.GenerateContentResponse) (thoughts []str
 		}
 		if p.Thought && p.Text != "" {
 			thoughts = append(thoughts, strings.TrimSpace(p.Text))
-		} else if !p.Thought && p.Text == "" && len(p.ThoughtSignature) > 0 {
+		} else if mode != genai.MediaProcessingStatic && !p.Thought && p.Text == "" && len(p.ThoughtSignature) > 0 {
 			sigOnlyParts++
 		}
 	}
@@ -451,7 +807,7 @@ func ExecuteConcurrentBenchmark(
 	// Goroutine 1: Agentic Processing
 	go func() {
 		defer wg.Done()
-		agenticResult, agenticErr := Execute(ctx, client, agenticReq)
+		agenticResult, agenticErr := executeBenchmarkRequest(ctx, client, agenticReq)
 		mu.Lock()
 		res.AgenticResult = agenticResult
 		res.AgenticError = agenticErr
@@ -464,7 +820,7 @@ func ExecuteConcurrentBenchmark(
 	// Goroutine 2: Static 1-FPS Processing
 	go func() {
 		defer wg.Done()
-		staticResult, staticErr := Execute(ctx, client, staticReq)
+		staticResult, staticErr := executeBenchmarkRequest(ctx, client, staticReq)
 		mu.Lock()
 		res.StaticResult = staticResult
 		res.StaticError = staticErr
@@ -498,7 +854,7 @@ func ExecuteMultiModelBenchmark(
 			modelReq := req
 			modelReq.ModelID = modelID
 			mStart := time.Now()
-			result, err := Execute(ctx, client, modelReq)
+			result, err := executeBenchmarkRequest(ctx, client, modelReq)
 			mDur := time.Since(mStart)
 
 			mu.Lock()
@@ -517,6 +873,63 @@ func ExecuteMultiModelBenchmark(
 
 	wg.Wait()
 	return results
+}
+
+func executeBenchmarkRequest(ctx context.Context, client *genai.Client, req Request) (*Result, error) {
+	if req.Stream || req.OnProgress != nil {
+		return ExecuteStream(ctx, client, req, nil)
+	}
+	return Execute(ctx, client, req)
+}
+
+// extractThoughtHeadline extracts the latest markdown bold heading (e.g. "**Scanning transcript**")
+// or falls back to the first concise non-empty line of a reasoning block.
+func extractThoughtHeadline(text string) string {
+	const maxLen = 56
+	trimmed := strings.TrimSpace(text)
+	if trimmed == "" {
+		return ""
+	}
+
+	// Prefer the latest **Heading** marker emitted by Gemini thought summaries.
+	var latestHeading string
+	search := trimmed
+	for {
+		_, after, ok := strings.Cut(search, "**")
+		if !ok {
+			break
+		}
+		heading, rest, ok := strings.Cut(after, "**")
+		if !ok {
+			break
+		}
+		if h := strings.TrimSpace(heading); h != "" && !strings.Contains(h, "\n") {
+			latestHeading = h
+		}
+		search = rest
+	}
+	if latestHeading != "" {
+		return truncateRunes(latestHeading, maxLen)
+	}
+
+	// Fall back to the first non-empty line.
+	for _, line := range strings.Split(trimmed, "\n") {
+		if l := strings.TrimSpace(line); l != "" {
+			return truncateRunes(l, maxLen)
+		}
+	}
+	return ""
+}
+
+func truncateRunes(s string, maxLen int) string {
+	runes := []rune(s)
+	if len(runes) <= maxLen {
+		return s
+	}
+	if maxLen <= 1 {
+		return string(runes[:maxLen])
+	}
+	return string(runes[:maxLen-1]) + "…"
 }
 
 // ParseThinkingLevel maps string representation to genai.ThinkingLevel.
@@ -546,8 +959,7 @@ func ValidateThinkingLevel(modelID string, level genai.ThinkingLevel) error {
 	if level != genai.ThinkingLevelMinimal {
 		return nil
 	}
-	m := strings.ToLower(strings.TrimSpace(modelID))
-	if strings.Contains(m, "3.7") || strings.Contains(m, "3.8") || strings.Contains(m, "4-argon") || strings.Contains(m, "argon") {
+	if !models.SupportsMinimalThinking(modelID) {
 		return fmt.Errorf("thinking level %q is not supported by model %q\nHint: use --thinking=low, --thinking=medium, or --thinking=high", level, modelID)
 	}
 	return nil
