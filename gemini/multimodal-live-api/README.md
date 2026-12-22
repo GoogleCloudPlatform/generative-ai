@@ -20,7 +20,6 @@ The following video demonstrating the Multimodal Live API shows an example use c
 
 1. [Interactive Loan Application Assistant](real_time_rag_bank_loans_gemini_2_0.ipynb): This notebook provides a comprehensive demonstration of how Gemini 2.0 can act as your personal file assistant across various storage platforms. It empowers users to seamlessly understand and interact with their loan documents.
 
-2. [Real-time RAG for Retail](real_time_rag_retail_gemini_2_0.ipynb): Users will learn to develop a real-time Retrieval Augmented Generation (RAG) system leveraging the Multimodal Live API for a retail use-case. This system will generate audio and text responses grounded in provided documents.
 
 ### Demo Applications
 

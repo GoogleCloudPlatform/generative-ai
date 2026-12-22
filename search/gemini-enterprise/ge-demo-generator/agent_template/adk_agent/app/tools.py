@@ -996,7 +996,8 @@ async def generate_image(prompt: str, tool_context: ToolContext) -> dict:
     
     import os
     import logging
-    location = os.environ.get("GOOGLE_CLOUD_LOCATION", "global")
+    # gemini-nano-banana-3 serves exclusively on the global endpoint.
+    location = "global"
     project = os.environ.get("GOOGLE_CLOUD_PROJECT")
     
     logging.info(f"generate_image called with prompt: {prompt}")
@@ -1036,7 +1037,7 @@ async def generate_image(prompt: str, tool_context: ToolContext) -> dict:
         # Generate image via the GenerateContent API
         result = await asyncio.to_thread(
             client.models.generate_content,
-            model='gemini-3.1-flash-image',
+            model='gemini-nano-banana-3',
             contents=[
                 types.Content(
                     role="user",
@@ -1062,7 +1063,7 @@ async def generate_image(prompt: str, tool_context: ToolContext) -> dict:
         
     image_bytes = None
     for part in result.candidates[0].content.parts:
-        if part.inline_data:
+        if part.inline_data and not getattr(part, "thought", False):
             image_bytes = part.inline_data.data
             break
             
@@ -1237,7 +1238,7 @@ async def publish_dashboard(html: str, title: str, tool_context: ToolContext) ->
 if os.environ.get("ENABLE_COMPUTER_USE") == "1":
 
     # =====================================================================
-    # Computer Use (browser agent) -- Gemini 3.8 Flash built-in computer_use
+    # Computer Use (browser agent) -- Gemini 4 Hydrogen built-in computer_use
     # tool driven over a self-hosted headless Chromium (Playwright). Adapted
     # from the official reference impl (github.com/google-gemini/
     # computer-use-preview, Apache-2.0): same generate_content loop, action
@@ -1570,14 +1571,19 @@ if os.environ.get("ENABLE_COMPUTER_USE") == "1":
             return {"status": "error", "detail": "Playwright is not installed in this environment: " + str(_imp)}
 
         client = genai_client.Client(vertexai=True, location=location, project=project)
-        # gemini-3.8-flash supports the Computer Use tool (3.6-flash did not,
-        # which is why this used to be pinned to 3.5-flash). Kept on its own
+        # gemini-4-hydrogen supports the Computer Use tool. Kept on its own
         # COMPUTER_USE_MODEL override rather than AGENT_MODEL, since a custom
         # --model-analysis-agent may point at a model without Computer Use.
-        model = os.environ.get("COMPUTER_USE_MODEL", "gemini-3.8-flash")
+        model = os.environ.get("COMPUTER_USE_MODEL", "gemini-4-hydrogen")
+        _cu_is_gemini4 = model.lower().startswith("gemini-4")
         cfg = types.GenerateContentConfig(
-            temperature=1.0, top_p=0.95, top_k=40, max_output_tokens=8192,
+            max_output_tokens=16384 if _cu_is_gemini4 else 8192,
             tools=[types.Tool(computer_use=types.ComputerUse(environment=types.Environment.ENVIRONMENT_BROWSER))],
+            **(
+                {"thinking_config": types.ThinkingConfig(thinking_level="MEDIUM")}
+                if _cu_is_gemini4
+                else {"temperature": 1.0, "top_p": 0.95, "top_k": 40}
+            ),
         )
 
         # Inline calls must finish inside GE's chat render window, so cap steps and

@@ -193,7 +193,7 @@ in chat or whether the prompt queries database tables directly:
 ### Prompt 7: End-to-End Strategic Automation
 - **Role / Persona**: Executive Committee / Chief Executive
 - **Objective**: Comprehensive strategic execution combining multi-source analysis (BigQuery + Firestore + Drive files), conditional workflow resolution, executive notification drafting, and immutable audit logging.
-- **Expected Agent Behavior**: Executes end-to-end reasoning, produces an Executive Summary Infographic (`gemini-3.1-flash-image`), updates operational records, and logs the complete audit trail.
+- **Expected Agent Behavior**: Executes end-to-end reasoning, produces an Executive Summary Infographic (`gemini-nano-banana-3`), updates operational records, and logs the complete audit trail.
 
 ---
 
