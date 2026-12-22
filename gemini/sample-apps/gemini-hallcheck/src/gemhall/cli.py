@@ -21,7 +21,7 @@ def add_common_args(ap: argparse.ArgumentParser) -> None:
     ap.add_argument(
         "--model",
         default="gemini-3.8-flash",
-        choices=["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"],
+        choices=["gemini-helium", "gemini-3.8-flash", "gemini-3.5-flash-lite"],
         help="Gemini model id",
     )
     ap.add_argument(
