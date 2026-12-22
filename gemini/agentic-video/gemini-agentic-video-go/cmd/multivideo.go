@@ -94,6 +94,7 @@ while staying comfortably within token limits.`,
 			Prompt:          mvPrompt,
 			ThinkingLevel:   thinking,
 			IncludeThoughts: mvShowThoughts,
+			Logger:          debugLogger,
 		})
 		if err != nil {
 			return err
@@ -104,7 +105,7 @@ while staying comfortably within token limits.`,
 		}
 
 		if mvShowThoughts {
-			if card := ui.RenderThoughtsCard(result.Thoughts, result.ToolHops); card != "" {
+			if card := ui.RenderThoughtsCardWithUsage(result.Thoughts, result.ToolHops, thoughtTokens(result)); card != "" {
 				fmt.Println(card)
 			}
 		}
