@@ -26,7 +26,7 @@ import (
 )
 
 func TestRenderBanner(t *testing.T) {
-	model, backend, project, location := "gemini-4-hydrogen", "enterprise", "test-project", "global"
+	model, backend, project, location := "gemini-helium", "enterprise", "test-project", "global"
 	out := RenderBanner(model, backend, project, location)
 	if !strings.Contains(out, model) {
 		t.Errorf("RenderBanner(%q, %q, %q, %q) output missing model ID %q; output:\n%s", model, backend, project, location, model, out)
@@ -170,7 +170,7 @@ func TestRenderMultiModelTable(t *testing.T) {
 			},
 		},
 		{
-			ModelID:  "gemini-4-hydrogen",
+			ModelID:  "gemini-helium",
 			Duration: 22 * time.Second,
 			Result: &runner.Result{
 				Usage: &genai.GenerateContentResponseUsageMetadata{
@@ -211,7 +211,7 @@ func TestRenderMultiModelTable(t *testing.T) {
 
 func TestRenderModelsTable(t *testing.T) {
 	out := RenderModelsTable(models.All())
-	for _, want := range []string{"gemini-4-hydrogen (default)", "gemini-4-argon", "gemini-3.8-flash"} {
+	for _, want := range []string{"gemini-helium (default)", "gemini-4-argon", "gemini-3.8-flash"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("RenderModelsTable(models.All()) output missing %q; output:\n%s", want, out)
 		}
@@ -224,7 +224,7 @@ func TestRenderModelsTable(t *testing.T) {
 
 func TestRenderProbeReport(t *testing.T) {
 	report := runner.ProbeReport{
-		ModelID:        "gemini-4-hydrogen",
+		ModelID:        "gemini-helium",
 		VideoURI:       "https://www.youtube.com/shorts/y-mrGw1wW8E",
 		TotalWallClock: 18 * time.Second,
 		Capabilities: runner.ProbeCapabilities{
@@ -246,7 +246,7 @@ func TestRenderProbeReport(t *testing.T) {
 	}
 
 	out := RenderProbeReport(report)
-	for _, want := range []string{"gemini-4-hydrogen", "agentic_stream", "4,200", "2 tool hop(s)", "skipped"} {
+	for _, want := range []string{"gemini-helium", "agentic_stream", "4,200", "2 tool hop(s)", "skipped"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("RenderProbeReport(...) output missing %q; output:\n%s", want, out)
 		}
@@ -255,7 +255,7 @@ func TestRenderProbeReport(t *testing.T) {
 
 func TestRenderMatrixMarkdown(t *testing.T) {
 	report := runner.MatrixReport{
-		Models:          []string{"gemini-4-hydrogen"},
+		Models:          []string{"gemini-helium"},
 		RunsPerScenario: 1,
 		Scenarios: []runner.MatrixScenarioRun{
 			{
@@ -267,7 +267,7 @@ func TestRenderMatrixMarkdown(t *testing.T) {
 				RunIndex: 1,
 				Results: []runner.ModelBenchmarkResult{
 					{
-						ModelID:  "gemini-4-hydrogen",
+						ModelID:  "gemini-helium",
 						Duration: 15400 * time.Millisecond,
 						Result: &runner.Result{
 							ToolHops: 2,
@@ -291,7 +291,7 @@ func TestRenderMatrixMarkdown(t *testing.T) {
 	}
 
 	md := RenderMatrixMarkdown(report)
-	for _, want := range []string{"Scenario 4: shorts", "`gemini-4-hydrogen`", "`15.4s`", "`6,073`", "VIDEO: 2.4K, TEXT: 1.3K", "2 hops", "`735` cached"} {
+	for _, want := range []string{"Scenario 4: shorts", "`gemini-helium`", "`15.4s`", "`6,073`", "VIDEO: 2.4K, TEXT: 1.3K", "2 hops", "`735` cached"} {
 		if !strings.Contains(md, want) {
 			t.Errorf("RenderMatrixMarkdown(...) missing %q; got:\n%s", want, md)
 		}

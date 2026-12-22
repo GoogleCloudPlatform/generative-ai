@@ -149,6 +149,13 @@ type Bridge struct {
 	mediaConfigOnce sync.Once
 	warnAudioMIME   sync.Once
 	warnVideoMIME   sync.Once
+
+	// Single-goroutine (receiveLoop) audio telemetry and mid-session MIME drift tracking.
+	lastAudioMIME   string
+	turnAudioChunks int
+	turnAudioBytes  int
+	turnAudioMIME   string
+	turnInterrupted bool
 }
 
 // NewBridge constructs a Bridge bound to parentCtx.
@@ -396,6 +403,9 @@ func (b *Bridge) receiveLoop() {
 func (b *Bridge) handleServerContent(content *genai.LiveServerContent) bool {
 	if content.ModelTurn != nil {
 		for _, part := range content.ModelTurn.Parts {
+			if part == nil || part.Thought {
+				continue
+			}
 			if part.InlineData != nil {
 				if !b.relayInlineMedia(part.InlineData) {
 					return false
@@ -409,11 +419,13 @@ func (b *Bridge) handleServerContent(content *genai.LiveServerContent) bool {
 	b.relayTranscription("output_transcript", content.OutputTranscription)
 
 	if content.Interrupted {
-		b.logger.Debug("model turn interrupted")
+		b.turnInterrupted = true
+		b.logger.Debug("model turn interrupted", "audioChunks", b.turnAudioChunks, "audioBytes", b.turnAudioBytes)
 		b.WriteJSON(map[string]string{"type": "interrupted"})
 		b.gate.OnInterrupted()
 	}
 	if content.TurnComplete {
+		b.flushAudioTurnTelemetry()
 		if b.cfg.EmitTurnComplete {
 			b.WriteJSON(map[string]string{"type": "turn_complete"})
 		}
@@ -426,29 +438,60 @@ func (b *Bridge) handleServerContent(content *genai.LiveServerContent) bool {
 	return true
 }
 
+func (b *Bridge) flushAudioTurnTelemetry() {
+	if b.cfg.Mode != ModeAudio || b.turnAudioChunks == 0 {
+		b.turnInterrupted = false
+		return
+	}
+	mime := b.turnAudioMIME
+	if mime == "" {
+		mime = b.lastAudioMIME
+	}
+	sampleRate := ParsePCMSampleRate(mime)
+	if sampleRate == 0 {
+		sampleRate = DefaultPCMRateHz
+	}
+	approxMs := int64(b.turnAudioBytes) * 1000 / (int64(sampleRate) * 2)
+	b.logger.Debug("model audio turn complete",
+		"chunks", b.turnAudioChunks,
+		"bytes", b.turnAudioBytes,
+		"mimeType", mime,
+		"sampleRate", sampleRate,
+		"approxMs", approxMs,
+		"interrupted", b.turnInterrupted,
+	)
+	b.turnAudioChunks = 0
+	b.turnAudioBytes = 0
+	b.turnAudioMIME = ""
+	b.turnInterrupted = false
+}
+
 func (b *Bridge) relayInlineMedia(media *genai.Blob) bool {
 	if len(media.Data) == 0 {
 		return true
 	}
-	if b.cfg.Mode == ModeAudio && b.cfg.AudioDelivery == AudioDeliveryBase64JSON {
-		if b.cfg.AudioConfigEventType != "" {
-			b.sendMediaConfigOnce(media)
+	if b.cfg.Mode == ModeAudio {
+		b.trackAudioChunk(media)
+		if b.cfg.AudioDelivery == AudioDeliveryBase64JSON {
+			b.ensureAudioConfig(media, b.cfg.AudioConfigEventType != "")
+			mime := media.MIMEType
+			if mime == "" {
+				mime = "audio/pcm;rate=24000"
+			}
+			if err := b.ws.WriteJSON(map[string]any{
+				"type":     "audio",
+				"data":     base64.StdEncoding.EncodeToString(media.Data),
+				"mimeType": mime,
+			}); err != nil {
+				b.Shutdown(0, "")
+				return false
+			}
+			return true
 		}
-		mime := media.MIMEType
-		if mime == "" {
-			mime = "audio/pcm;rate=24000"
-		}
-		if err := b.ws.WriteJSON(map[string]any{
-			"type":     "audio",
-			"data":     base64.StdEncoding.EncodeToString(media.Data),
-			"mimeType": mime,
-		}); err != nil {
-			b.Shutdown(0, "")
-			return false
-		}
-		return true
+		b.ensureAudioConfig(media, true)
+	} else {
+		b.sendMediaConfigOnce(media)
 	}
-	b.sendMediaConfigOnce(media)
 	if err := b.ws.WriteMessage(websocket.BinaryMessage, media.Data); err != nil {
 		if b.ctx.Err() == nil {
 			b.logger.Warn("writing media to browser", "err", err)
@@ -457,6 +500,58 @@ func (b *Bridge) relayInlineMedia(media *genai.Blob) bool {
 		return false
 	}
 	return true
+}
+
+func (b *Bridge) trackAudioChunk(media *genai.Blob) {
+	b.turnAudioChunks++
+	b.turnAudioBytes += len(media.Data)
+	if mime := strings.TrimSpace(media.MIMEType); mime != "" {
+		b.turnAudioMIME = mime
+	}
+}
+
+func (b *Bridge) ensureAudioConfig(media *genai.Blob, emitEvent bool) {
+	mime := strings.TrimSpace(media.MIMEType)
+	effectiveMIME := mime
+	if effectiveMIME == "" {
+		effectiveMIME = "audio/pcm;rate=24000"
+	}
+	sampleRate := ParsePCMSampleRate(effectiveMIME)
+	if sampleRate == 0 {
+		sampleRate = DefaultPCMRateHz
+	}
+
+	if b.lastAudioMIME == "" {
+		b.lastAudioMIME = effectiveMIME
+		b.logger.Debug("initial upstream audio format", "mimeType", effectiveMIME, "sampleRate", sampleRate)
+		if emitEvent {
+			b.emitAudioConfig(mime, sampleRate)
+		}
+		return
+	}
+	if mime != "" && mime != b.lastAudioMIME {
+		b.logger.Warn("upstream audio MIME type changed mid-session",
+			"prev", b.lastAudioMIME,
+			"next", mime,
+			"sampleRate", sampleRate,
+		)
+		b.lastAudioMIME = mime
+		if emitEvent {
+			b.emitAudioConfig(mime, sampleRate)
+		}
+	}
+}
+
+func (b *Bridge) emitAudioConfig(rawMIME string, sampleRate int) {
+	evtType := b.cfg.AudioConfigEventType
+	if evtType == "" {
+		evtType = "media_config"
+	}
+	mime := "audio/pcm"
+	if b.cfg.AudioConfigEventType != "" && rawMIME != "" {
+		mime = rawMIME
+	}
+	b.WriteJSON(map[string]any{"type": evtType, "mimeType": mime, "sampleRate": sampleRate})
 }
 
 func (b *Bridge) relayTranscription(messageType string, transcription *genai.Transcription) {

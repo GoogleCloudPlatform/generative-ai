@@ -88,15 +88,15 @@ func TestResolveModelsList(t *testing.T) {
 		want  []string
 	}{
 		{name: "empty", input: "", want: nil},
-		{name: "alias_flash", input: "flash", want: []string{"gemini-3.8-flash", "gemini-4-hydrogen", "gemini-helium"}},
-		{name: "alias_4", input: "4", want: []string{"gemini-4-hydrogen", "gemini-4-argon", "gemini-4-carbon", "gemini-4-neon"}},
-		{name: "alias_gemini_4", input: "gemini-4", want: []string{"gemini-4-hydrogen", "gemini-4-argon", "gemini-4-carbon", "gemini-4-neon"}},
-		{name: "alias_all", input: "all", want: []string{"gemini-3.8-flash", "gemini-4-hydrogen", "gemini-4-argon", "gemini-4-carbon", "gemini-4-neon", "gemini-helium"}},
+		{name: "alias_flash", input: "flash", want: []string{"gemini-3.8-flash", "gemini-helium"}},
+		{name: "alias_4", input: "4", want: []string{"gemini-4-argon", "gemini-4-carbon", "gemini-4-neon"}},
+		{name: "alias_gemini_4", input: "gemini-4", want: []string{"gemini-4-argon", "gemini-4-carbon", "gemini-4-neon"}},
+		{name: "alias_all", input: "all", want: []string{"gemini-3.8-flash", "gemini-4-argon", "gemini-4-carbon", "gemini-4-neon", "gemini-helium"}},
 		{name: "alias_helium", input: "helium", want: []string{"gemini-helium"}},
-		{name: "shorthands_4_series", input: "hydrogen,argon,carbon,neon", want: []string{"gemini-4-hydrogen", "gemini-4-argon", "gemini-4-carbon", "gemini-4-neon"}},
+		{name: "shorthands_4_series", input: "argon,carbon,neon", want: []string{"gemini-4-argon", "gemini-4-carbon", "gemini-4-neon"}},
 		{name: "lite_and_3.8", input: "lite,3.8", want: []string{"gemini-3.5-flash-lite", "gemini-3.8-flash"}},
-		{name: "deduplicates_overlapping_aliases", input: "4,argon,neon", want: []string{"gemini-4-hydrogen", "gemini-4-argon", "gemini-4-carbon", "gemini-4-neon"}},
-		{name: "full_model_ids", input: "gemini-4-hydrogen,gemini-3.8-flash,gemini-4-carbon,gemini-4-neon", want: []string{"gemini-4-hydrogen", "gemini-3.8-flash", "gemini-4-carbon", "gemini-4-neon"}},
+		{name: "deduplicates_overlapping_aliases", input: "4,argon,neon", want: []string{"gemini-4-argon", "gemini-4-carbon", "gemini-4-neon"}},
+		{name: "full_model_ids", input: "gemini-helium,gemini-3.8-flash,gemini-4-carbon,gemini-4-neon", want: []string{"gemini-helium", "gemini-3.8-flash", "gemini-4-carbon", "gemini-4-neon"}},
 	}
 
 	for _, tt := range tests {

@@ -142,7 +142,7 @@ videoPart := genai.NewPartFromURI("https://www.youtube.com/watch?v=LzExSq9DU9w",
 ```
 
 ### Step 2: Configure Media Processing Mode
-Toggle between agentic dynamic exploration and legacy static ingestion:
+Toggle between agentic dynamic exploration and legacy static ingestion (`gemini-helium` defaults to `auto` routing — `static` for short clips and `agentic` for long videos — whereas earlier Gemini models default to `static`; setting `MediaProcessing` explicitly overrides the mode per video part):
 
 ```go
 // Option A: Dynamic timeline navigation (recommended for long-form & timestamp queries)
@@ -188,7 +188,7 @@ genConfig := &genai.GenerateContentConfig{
 | **Low** | `genai.ThinkingLevelLow` | Simple factual retrieval with low reasoning complexity. |
 
 > [!NOTE]
-> `ThinkingLevelMinimal` is not supported on `gemini-4-neon`, `gemini-4-carbon`, `gemini-4-argon`, or `gemini-3.8-flash` and is rejected upfront with an actionable hint. `ThinkingLevelMinimal` is supported on `gemini-4-hydrogen`, `gemini-helium`, and `gemini-3.5-flash-lite`.
+> `ThinkingLevelMinimal` is not supported on `gemini-4-neon`, `gemini-4-carbon`, `gemini-4-argon`, or `gemini-3.8-flash` and is rejected upfront with an actionable hint. `ThinkingLevelMinimal` is supported on `gemini-helium` and `gemini-3.5-flash-lite`.
 
 ### Model Architecture & Generation Selection
 | Model Generation | Recommended Use Case | Agentic Video Characteristics |
@@ -196,8 +196,7 @@ genConfig := &genai.GenerateContentConfig{
 | **`gemini-4-neon`** | Frontier multimodal reasoning, complex visual & narrative analysis | **High-precision Gemini 4 reasoning**. Tight multi-hop timeline navigation with compact token budgets (`4.0K` on short-form) and crisp timestamp synthesis. |
 | **`gemini-4-carbon`** | Deep visual inspection, fine-grained scene segmentation, multi-hop verification | **Granular visual fidelity**. Excels at precise scene-cut timestamps, speaker identification, and detailed visual grounding. |
 | **`gemini-4-argon`** | Complex visual inspection, pure-visual GCS footage, multi-hop verification | **Lean long-form & visual efficiency**. Lowest total tokens on the 54m earnings call (`33.5K`, 1 hop) and 53% fewer tokens than `3.8-flash` on pure-visual GCS videos with implicit context caching. |
-| **`gemini-4-hydrogen`** | General-purpose agentic video Q&A, fast timeline navigation *(Default)* | **Fast Gemini 4 default engine**. Balances low latency (`1m 13.6s` on pure-visual GCS footage), strong multi-hop navigation, and supports `ThinkingLevelMinimal` for ultra-low-latency transcript triage. |
-| **`gemini-helium`** | Ultra-fast flash-tier visual QA, short-form clips, low-cost pure-visual footage | **Fastest & leanest flash-tier visual navigator**. Fastest on short-form (`12.1s`) and pure-visual GCS footage (`48.4s`, 3.2x faster and 81% fewer tokens than `3.8-flash`); supports `ThinkingLevelMinimal` and exposes frame sampling rates in thought summaries. |
+| **`gemini-helium`** | General-purpose agentic video Q&A, ultra-fast flash-tier visual QA, short-form & pure-visual footage *(Default)* | **Fastest & leanest flash-tier default engine**. Fastest on short-form (`12.1s`) and pure-visual GCS footage (`48.4s`, 3.2x faster and 81% fewer tokens than `3.8-flash`); defaults to `auto` video routing, supports `ThinkingLevelMinimal`, and exposes frame sampling rates in thought summaries. |
 | **`gemini-3.8-flash`** | Interactive chat, latency-sensitive triage, short-form clips | **Fast single-hop transcript triage**. Bypasses video frame decoding (`0` video tokens, `18.0s`) on verbal queries with lean reasoning token budgets. |
 | **`gemini-3.5-flash-lite`** | High-throughput, cost-constrained transcript triage & metadata extraction | **Cost-effective lite tier**. Supports `ThinkingLevelMinimal` for lightweight batch extraction pipelines. |
 
@@ -232,7 +231,7 @@ func CompareVideos(ctx context.Context, client *genai.Client, video1URI, video2U
 		},
 	}
 
-	return client.Models.GenerateContent(ctx, "gemini-4-hydrogen", contents, config)
+	return client.Models.GenerateContent(ctx, "gemini-helium", contents, config)
 }
 ```
 
@@ -270,7 +269,7 @@ func RunVideoChat(ctx context.Context, client *genai.Client, videoURI string, qu
 		}
 		history = append(history, userTurn)
 
-		resp, err := client.Models.GenerateContent(ctx, "gemini-4-hydrogen", history, config)
+		resp, err := client.Models.GenerateContent(ctx, "gemini-helium", history, config)
 		if err != nil {
 			return fmt.Errorf("turn %d: %w", i+1, err)
 		}
@@ -309,7 +308,7 @@ func StreamVideoResponse(ctx context.Context, client *genai.Client, videoURI, pr
 		},
 	}
 
-	for chunk, err := range client.Models.GenerateContentStream(ctx, "gemini-4-hydrogen", contents, config) {
+	for chunk, err := range client.Models.GenerateContentStream(ctx, "gemini-helium", contents, config) {
 		if err != nil {
 			return fmt.Errorf("stream chunk: %w", err)
 		}
