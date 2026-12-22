@@ -11,7 +11,7 @@ The **Gemini Enterprise Demo Generator** is a low-code web application built on 
 - **Reality-Grounded Demos**: The tool provisions actual BigQuery analytics, Google Maps grounding, and Firestore persistence databases for a raw, living demo experience.
 
 ### ⚙️ Technical Features
-- **Triple-Agent Autonomous Architecture**: Features a multi-agent execution framework powered by **Gemini 3.8 Flash** by default. Consists of a coordinator (`root_agent`) for chat, simple retrieval, and A2UI card rendering; an analytical sub-agent (`deep_analysis_agent`) for complex inline calculations; and a standalone background worker (`background_agent`) run asynchronously for long-running background tasks and recurring cron scheduled tasks. Models are configurable via `--model-analysis-agent` and `--model-root-agent` CLI flags.
+- **Triple-Agent Autonomous Architecture**: Features a multi-agent execution framework with **Gemini 4 Hydrogen** by default. Consists of a coordinator (`root_agent`) for chat, simple retrieval, and A2UI card rendering; an analytical sub-agent (`deep_analysis_agent`) for complex inline calculations; and a standalone background worker (`background_agent`) run asynchronously for long-running background tasks and recurring cron scheduled tasks. Models are configurable via `--model-analysis-agent` and `--model-root-agent` CLI flags.
 - **Autonomous Workflow Pipelines & Guardrails**: Incorporates advanced background pipelines for both workflow-based operations (`SCAN -> ANALYZE -> PLAN -> EXECUTE -> VERIFY -> REPORT` with human-in-the-loop escalations) and deep analytical tasks. All background tasks are protected by an **Anti-Shallow Guard** self-check to ensure rigorous statistical results and extensive data tool coverage.
 - **MCP Server Catalog**: A curated catalog of pre-configured MCP servers (Government & Legal, Finance, Social, Japan-Specific, Environment & Weather, Google Official) with one-click add, recipe bundles, and custom URL import.
 - **A2UI v0.9 + Material Catalog**: Streams interactive dashboards, data tables, Vega-Lite charts, side-panel canvases, and confirmation cards using the A2UI SDK (`a2ui-agent-sdk`) on **A2UI v0.9** with the Gemini Enterprise **composite catalog** (`Material*` components plus `Canvas`, `VegaChart`, `GcbpTable`), delivered via `<a2ui-json>` tags in model responses. Integrates rich Welcome Card onboarding and step-by-step Workflow Execution Plan patterns.
@@ -19,11 +19,11 @@ The **Gemini Enterprise Demo Generator** is a low-code web application built on 
 - **Real-Time Persistence Layer**: The agent modifies Firestore via MCP, and a synthesized **Data Viewer** dashboard (Flask on Cloud Run Functions Gen2) watches Firestore collections and updates in real-time.
 - **Automated Cloud Run Deployment**: Containerized deployment to Cloud Run (with `--min-instances 0` to control standby costs) and automated Discovery Engine registration for Gemini Enterprise compatibility.
 - **Custom & Managed MCP Import**: Import third-party MCP servers from GitHub (bridged via `supergateway` stdio→StreamableHTTP), pick a managed remote server from the catalog (Slack, Notion), or paste **any** remote MCP URL (`https://mcp.yourservice.com/mcp`). The generator probes the endpoint, detects its auth mode from RFC 9728 / RFC 8414 metadata, and — where the server supports dynamic client registration (RFC 7591) — registers an OAuth client and runs the PKCE authorization for you, with no app to create by hand.
-- **Image Generation**: Built-in `generate_image` tool produces professional infographics and business summary visuals via `gemini-3.1-flash-image-preview`.
+- **Image Generation**: Built-in `generate_image` tool produces professional infographics and business summary visuals via `gemini-nano-banana-3`.
 - **Interactive Dashboards**: The agent can dynamically author and publish complete, interactive HTML dashboards (featuring responsive sorting tables, search filtering, Chart.js graphs, light/dark themes, and pure-JS tabs) via the `publish_dashboard` tool, hosted securely on Cloud Storage via signed URLs.
-- **Context Caching**: `ContextCacheConfig` aggressively caches system instructions and A2UI schemas to reduce time-to-first-token.
+- **Context Caching**: Gemini 4 models use automatic durable implicit caching (prefixes of 4,096+ tokens); `ContextCacheConfig` explicit caching is automatically enabled only for earlier models such as `gemini-3.8-flash`.
 - **Google Workspace MCP**: Optional integration with Gmail, Drive, Calendar, and People MCP servers via OAuth token passthrough.
-- **Managed Autonomous Agent (Antigravity)**: Optionally provisions a Pre-GA **Managed Agents API** agent (Antigravity harness) the demo agent can delegate long-horizon autonomous tasks to — live web research, code execution in a cloud sandbox, and professional deliverables (presentation decks, documents, PDFs, and web reports) crafted with mounted **SKILL.md** packs, with live progress streamed into the chat. Enabled by default; provisioning adds ~10 minutes (hidden behind the rest of the setup) and requires only the Vertex AI Agent Platform API — no allowlist.
+- **Managed Autonomous Agent (Antigravity)**: Optionally provisions a Pre-GA **Managed Agents API** agent (Antigravity harness) the demo agent can delegate long-horizon autonomous tasks to — live web research, code execution in a cloud sandbox, and professional deliverables (presentation decks, documents, PDFs, and web reports) crafted with mounted **SKILL.md** packs, with live progress streamed into the chat. Enabled by default; provisioning adds ~10 minutes (hidden behind the rest of the setup) and requires only the Gemini platform API — no allowlist.
 - **Workspace Authorization (No MCP)**: A lightweight alternative to Workspace MCP that adds Google sign-in for the demo user without any Developer-Preview allowlist. Combined with the Managed Agent, deliverables are saved to the user's Drive as native Google Slides / Docs / Sheets, and the autonomous agent acts on Gmail / Chat / Calendar via the open-source [Workspace CLI (gws)](https://github.com/googleworkspace/cli) inside its sandbox.
 - **Customer Domain Research**: Gemini-powered company research via Google Search grounding — automatically identifies business challenges and agent-automatable workflows from a customer's domain. The output language is detected from the company itself, or you can pick one from the selector next to the domain box; **Other language...** takes any language you type.
 - **Target Persona Selector**: Pick the demo's primary user (or describe a custom role) in the wizard — the selected persona becomes the protagonist of the generated scenario, demo guide, and agent instruction, keeping every step framed around that role's real workflow.
@@ -60,7 +60,7 @@ The **Gemini Enterprise Demo Generator** is a low-code web application built on 
 - [Clasp](https://github.com/google/clasp) installed globally (`npm install -g @google/clasp`)
 - A Google Cloud Project with **Billing enabled**
 - The following **Google Cloud APIs** enabled on your project:
-  - Vertex AI Agent Platform API (`aiplatform.googleapis.com`)
+  - Gemini platform API (`aiplatform.googleapis.com`)
   - BigQuery API (`bigquery.googleapis.com`)
   - Google Drive API (`drive.googleapis.com`)
   - Sheets API (`sheets.googleapis.com`)
@@ -154,7 +154,7 @@ This script will:
 ### 5.1 Link Apps Script to Your Google Cloud Project
 
 1. In the Apps Script editor, go to **Project Settings** (Gear Icon).
-2. Under **Google Cloud Platform Project**, click **Change project**.
+2. Under **Google Cloud Project**, click **Change project**.
 3. Enter your Google Cloud **Project Number** (not Project ID) and click **Set project**.
 
 ### 5.2 Enable Advanced Services
@@ -207,8 +207,8 @@ A complete setup is **two properties**: `PROJECT_ID` and `LOG_SHEET_URL`. Everyt
 
 | Property | Default | Description |
 |---|---|---|
-| `LOCATION` | `global` | Vertex AI Agent Platform API location (e.g., `us-central1`, `global`) |
-| `MODEL` | `gemini-3.8-flash` | Gemini model name for data generation |
+| `LOCATION` | `global` | Gemini platform API location (e.g., `us-central1`, `global`) |
+| `MODEL` | `gemini-4-hydrogen` | Gemini model name for data generation |
 | `GITHUB_TOKEN` | (unset) | GitHub personal access token used for GitHub API calls when importing custom MCP servers from a repository URL. Only needed for private repos or to avoid unauthenticated rate limits |
 
 **Development and administration** — for working on this sample, not for running it. If you are deploying the app to give demos, skip these entirely:
@@ -295,7 +295,7 @@ When a user generates a demo through the web UI, the tool:
    - Provisions Firestore with operational documents
    - Deploys a **Data Viewer** web app (Flask on Cloud Run Functions Gen2)
    - Scaffolds an ADK agent project with MCP toolsets, A2UI support, and an A2A FastAPI server exposing a chat agent (`root_agent` and `deep_analysis_agent` sub-agent) and a background worker (`background_agent` via `/execute_task` runner)
-   - Defaults to **Gemini 3.8 Flash** for all three agents, with support for model override via `--model-analysis-agent` and `--model-root-agent` CLI flags
+   - Defaults to **Gemini 4 Hydrogen** for all three agents, with support for model override via `--model-analysis-agent` and `--model-root-agent` CLI flags
    - Automatically builds a container image and deploys the Agent FastAPI server to **Cloud Run** (with `--min-instances 0` to control standby costs).
    - Provisions IAM bindings and environment configurations automatically.
    - Discovers any existing Gemini Enterprise Apps in your project and registers the newly deployed Cloud Run agent automatically.
@@ -439,7 +439,7 @@ Use the **Step 4: Run Live Demo** section in your Demo Generator Web UI for tail
 If the setup script could not find an existing Gemini Enterprise App in your project, it will skip automatic registration. You can register the agent manually in the Google Cloud Console:
  
 1. Go to the [Gemini Enterprise Console](https://console.cloud.google.com/gemini-enterprise/overview?project={{project-id}}).
-2. Create or select an **App** (e.g., an Agent Engine/Discovery Engine app).
+2. Create or select an **App** (e.g., an agent runtime/Discovery Engine app).
 3. In the left-hand navigation pane, select **Agents**.
 4. Click **Create Agent** / **Register Agent**.
 5. Set the **Target URL** to your Cloud Run FastAPI app endpoint:
@@ -465,7 +465,7 @@ Retrieving fresh auth tokens for BigQuery can sometimes add latency.
  
 #### 3. Execution Timeouts
 The default timeout for Cloud Run is 60 seconds. If your agent performs many sequential tool calls, it might hit this limit.
-- **Optimization**: Use `gemini-3.1-pro-preview` for high-speed reasoning, and try to keep tool queries efficient.
+- **Optimization**: Use `gemini-4-hydrogen` (or `gemini-4-neon` for deeper reasoning) and keep tool queries efficient.
  
 #### 4. Cloud Run Deployment Failures (Org Policies)
 If the setup fails to provision the Data Viewer application or the main Agent service:
@@ -516,7 +516,7 @@ The sections above cover the documentation, the system architecture, and the dev
 | --- | --- |
 | A bug or a question about **this sample** | [Open an issue](https://github.com/GoogleCloudPlatform/generative-ai/issues/new?template=bug-report.yml) in this repository. Enter `AGENTS.md` in the **File Name** field so the issue is routed to the owner of this sample automatically, and prefix the title with `[ge-demo-generator]`. |
 | A **Google Cloud product** problem (Gemini Enterprise, Cloud Run, BigQuery) | [Google Cloud Support](https://cloud.google.com/support). If you have a support contract, this is faster than GitHub. |
-| An **Agent Platform API** defect | [Google Issue Tracker](https://issuetracker.google.com/issues/new?component=1130925) |
+| A **Gemini platform API** defect | [Google Issue Tracker](https://issuetracker.google.com/issues/new?component=1130925) |
 
 When you open an issue, please include:
 
@@ -575,7 +575,7 @@ A monolithic Google Apps Script file (~17.7k lines, ~952 KB) that contains:
 | **History & Persistence** | `logUsageToSheet`, `saveToDrive`, `restoreDemo`, `getPersonalHistory`, `getGlobalHistory` | Usage logging (Sheets), backup (Drive), and restore |
 | **Usage Statistics** | `getUsageStats` | Aggregated usage data (total/weekly demos, unique users, locations, recent activity feed) from the `Usage_Logs` sheet |
 | **Favorites & Deletion** | `toggleFavorite`, `deleteHistoryItem` | Per-user favorites and owner-only history deletion |
-| **Vertex AI Agent Platform Utilities** | `callVertexAI`, `callVertexAIWithSearch`, `executeWithRetry` | API calls with retry logic and Google Search grounding |
+| **Gemini platform Utilities** | `callVertexAI`, `callVertexAIWithSearch`, `executeWithRetry` | API calls with retry logic and Google Search grounding |
 | **Customer Domain Research** | `researchCompanyByDomain`, `mergeTemplateWithCompanyInfo` | Google Search-grounded company research, challenge identification, and workflow discovery |
 | **MCP Import & Analysis** | `analyzeMcpRepository` | Analyzes GitHub repos via `gemini-3.5-flash-lite` and integrates custom MCP servers as co-located sidecars in the agent container |
 
@@ -611,12 +611,12 @@ When the user runs the generated setup script in Cloud Shell, the following arch
 
 #### Agent Architecture
 
-The synthesized agent uses a **triple-agent/multi-agent autonomous execution** architecture to achieve high-depth operational execution alongside optimal latency and cost. The architecture features three specialized agent instances, all utilizing **Gemini 3.8 Flash** by default for rapid response and high token efficiency:
+The synthesized agent uses a **triple-agent/multi-agent autonomous execution** architecture to achieve high-depth operational execution alongside optimal latency and cost. The architecture features three specialized agent instances, all using **Gemini 4 Hydrogen** by default for fast response and high token efficiency:
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
 │  root_agent (LlmAgent — Coordinator)                         │
-│  Model: gemini-3.8-flash (AGENT_MODEL_LITE)                  │
+│  Model: gemini-4-hydrogen (AGENT_MODEL_LITE)                 │
 │  Role: Chat coordinator, simple queries, A2UI card builder    │
 │  Instruction: Generated system prompt + A2UI schema          │
 │               + Background-First Routing Rules               │
@@ -632,7 +632,7 @@ The synthesized agent uses a **triple-agent/multi-agent autonomous execution** a
 │                                                              │
 │  ┌──────────────────────────────────────────────────────┐    │
 │  │  deep_analysis_agent (LlmAgent — Analytical Sub)     │    │
-│  │  Model: gemini-3.8-flash (AGENT_MODEL)                │    │
+│  │  Model: gemini-4-hydrogen (AGENT_MODEL)               │    │
 │  │  Role: Complex inline multi-step reasoning            │    │
 │  │  Tools: Same shared toolset                           │    │
 │  │  Transfer: Returns to root_agent on completion        │    │
@@ -641,12 +641,12 @@ The synthesized agent uses a **triple-agent/multi-agent autonomous execution** a
 │  Callbacks & Plugins:                                        │
 │  ├── inject_image_callback & a2ui_metadata_callback          │
 │  ├── ReflectAndRetryToolPlugin & LoggingPlugin               │
-│  └── ContextCacheConfig (min_tokens=2048, ttl=3600s)         │
+│  └── ContextCacheConfig (Gemini 3 only; implicit on Gemini 4)│
 └──────────────────────────────────────────────────────────────┘
 
 ┌──────────────────────────────────────────────────────────────┐
 │  background_agent (LlmAgent — Standalone Worker)              │
-│  Model: gemini-3.8-flash (AGENT_MODEL)                       │
+│  Model: gemini-4-hydrogen (AGENT_MODEL)                      │
 │  Role: Autonomous background operations & deep analysis       │
 │  Instruction: Main instruction + Pipeline guardrails         │
 │               + Anti-Shallow Guard (no UI / no transfers)    │
@@ -670,13 +670,13 @@ The `background_agent` operates in one of two highly structured pipelines based 
 
 **Model configurability**: The setup script accepts `--model-analysis-agent <name>` and `--model-root-agent <name>` CLI flags to override the default model assignments. The selected models are persisted to the `.env` file and read via `AGENT_MODEL` / `AGENT_MODEL_LITE` environment variables at runtime.
 
-**Context caching**: The `App` object is configured with `ContextCacheConfig` to cache system instructions and schemas when exceeding 2048 tokens, keeping the cache warm for 1 hour to maximize performance.
+**Context caching**: On Gemini 4 models, automatic durable implicit caching applies to shared prompt prefixes of 4,096+ tokens (explicit caching is disabled). When an earlier model such as `gemini-3.8-flash` is configured, the `App` object enables `ContextCacheConfig` (`min_tokens=2048`, 1-hour TTL).
 
 **Model transparency**: The FastAPI A2A server injects a `🧠 Model: <name>` status event into the streaming response the first time each agent processes a request, providing real-time visibility into which model is handling the interaction.
 
 #### Image Generation
 
-The `generate_image` tool uses `gemini-3.1-flash-image-preview` to generate professional infographics and business summary visuals. Generated images are stored in the session state and automatically injected into the LLM response via the `inject_image_callback`. In Cloud Run deployments, images are uploaded to a GCS artifact bucket for rendering in Gemini Enterprise.
+The `generate_image` tool uses `gemini-nano-banana-3` (on the `global` endpoint) to generate professional infographics and business summary visuals. Generated images are stored in the session state and automatically injected into the LLM response via the `inject_image_callback`. In Cloud Run deployments, images are uploaded to a GCS artifact bucket for rendering in Gemini Enterprise.
 
 #### Interactive Dashboard (publish_dashboard)
 
@@ -862,11 +862,11 @@ graph TD
 The setup script deploys the agent directly to Google Cloud Run and supports model overrides and automated cleanup via CLI flags:
 
 ```bash
-# Default models (gemini-3.8-flash)
+# Default models (gemini-4-hydrogen)
 bash setup-demo-xxx.sh
 
 # Override models
-bash setup-demo-xxx.sh --model-analysis-agent gemini-3.1-pro-preview --model-root-agent gemini-3.5-flash-lite
+bash setup-demo-xxx.sh --model-analysis-agent gemini-4-neon --model-root-agent gemini-3.5-flash-lite
 
 # Cleanup
 bash setup-demo-xxx.sh --cleanup
@@ -937,7 +937,7 @@ After running the setup script, the following directory structure is created:
 
 1. **Prompt**: The user says in Gemini Enterprise: *"Approve safety issue #104 and log update notes."*
 2. **A2A Routing**: Gemini Enterprise sends the message via A2A JSON-RPC to the Cloud Run FastAPI server.
-3. **Model Announcement**: The server emits a `🧠 Model: gemini-3.8-flash` status event in the thinking accordion.
+3. **Model Announcement**: The server emits a `🧠 Model: gemini-4-hydrogen` status event in the thinking accordion.
 4. **Reasoning**: The `root_agent` identifies a write request and plans to use the Firestore MCP toolset.
 5. **Confirmation**: The agent renders an A2UI confirmation card (via `<a2ui-json>` tags) showing before/after data with Approve/Reject buttons and an `updateDataModel` for pre-populated fields.
 6. **User Approval**: The user clicks "Approve" in the interactive card, which sends an action DataPart (`action.event.name` plus a `context.prompt` string) back to the agent.
@@ -1029,7 +1029,7 @@ Then ask for a demo in your own words — "build me a Gemini Enterprise demo for
    documents still reach Cloud Storage but there is no Drive copy.
 4. **Scaffolds the ADK multi-agent project** from `templates/`, filling in only the
    business-context placeholders.
-5. **Provisions in dependency order** — BigQuery and Firestore, the Agent Engine Sandbox, the
+5. **Provisions in dependency order** — BigQuery and Firestore, the agent runtime Sandbox, the
    Data Viewer, the agent on Cloud Run, the background task subscription.
 6. **Registers the agent with Gemini Enterprise**, with Workspace authorization when asked for.
 7. **Verifies the deployment across eight layers and repairs what it can** before reporting.
