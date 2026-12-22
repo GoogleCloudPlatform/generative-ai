@@ -16,24 +16,10 @@
 set -e
 
 # Check if uv is installed
-if ! command -v uv &> /dev/null; then
-    echo "uv could not be found. Please install it to run the formatting script."
-    echo "See https://github.com/astral-sh/uv for installation instructions."
-    exit 1
-fi
-
-# Spelling allow file maintenance
-SPELLING_ALLOW_FILE=".github/actions/spelling/allow.txt"
-SPELLING_EXPECT_FILE=".github/actions/spelling/expect.txt"
-if [ -f "$SPELLING_EXPECT_FILE" ]; then
-    echo "Combining $SPELLING_EXPECT_FILE into $SPELLING_ALLOW_FILE"
-    cat "$SPELLING_EXPECT_FILE" >> "$SPELLING_ALLOW_FILE"
-    rm "$SPELLING_EXPECT_FILE"
-fi
-
-if [ -f "$SPELLING_ALLOW_FILE" ]; then
-    echo "Sorting and de-duplicating $SPELLING_ALLOW_FILE"
-    LC_ALL=C sort -u "$SPELLING_ALLOW_FILE" -o "$SPELLING_ALLOW_FILE"
+if ! command -v uv &>/dev/null; then
+  echo "uv could not be found. Please install it to run the formatting script."
+  echo "See https://github.com/astral-sh/uv for installation instructions."
+  exit 1
 fi
 
 # Determine files to lint
@@ -74,9 +60,10 @@ if [ "${#LINT_PATHS_NB[@]}" -eq 0 ] && [ "${#LINT_PATHS_PY[@]}" -eq 0 ] && [ "${
     )
   else
     TARGET_BRANCH="main"
+    BASE_COMMIT=$(git merge-base "$TARGET_BRANCH" HEAD)
     while IFS= read -r f; do
       [ -f "$f" ] && add_file "$f"
-    done < <(git diff --name-only --diff-filter=ACMRTUXB "$TARGET_BRANCH" -- '*.ipynb' '*.py' '.github/workflows/*.yml' '.github/workflows/*.yaml' '.github/actions/*/action.yml' '.github/actions/*/action.yaml')
+    done < <(git diff --name-only --diff-filter=ACMRTUXB "$BASE_COMMIT" -- '*.ipynb' '*.py' '.github/workflows/*.yml' '.github/workflows/*.yaml' '.github/actions/*/action.yml' '.github/actions/*/action.yaml')
   fi
 fi
 
@@ -98,7 +85,7 @@ if [ "${#LINT_PATHS_GHA[@]}" -gt 0 ]; then
 fi
 
 # Run all formatting steps inside a single uv environment
-uv run "${UV_WITH[@]}" bash -s -- "${#LINT_PATHS_NB[@]}" "${#LINT_PATHS_PY[@]}" "$UNSAFE_FLAG" "${LINT_PATHS_NB[@]}" "${LINT_PATHS_PY[@]}" "${LINT_PATHS_GHA[@]}" << 'EOF'
+uv run "${UV_WITH[@]}" bash -s -- "${#LINT_PATHS_NB[@]}" "${#LINT_PATHS_PY[@]}" "$UNSAFE_FLAG" "${LINT_PATHS_NB[@]}" "${LINT_PATHS_PY[@]}" "${LINT_PATHS_GHA[@]}" <<'EOF'
   set -e
   nb_count=$1
   py_count=$2
