@@ -163,12 +163,12 @@ DEFAULT_DOC_STYLE = {
 
 
 def generate_document_image(output_path: str, title: str, company_name: str, doc_no: str, date_str: str, headers: list, rows: list, is_discrepancy: bool = False, project_id: str = None, style: dict = None):
-    """Generates a photorealistic top-down scanned handwritten document image using Gemini 3.1 Flash Image, with fallback to Pillow."""
+    """Generates a photorealistic top-down scanned handwritten document image using Gemini Nano Banana 3, with fallback to Pillow."""
     st = dict(DEFAULT_DOC_STYLE)
     st.update(style or {})
     location = st["location"] or company_name
 
-    # Attempt 1: Vertex AI Agent Platform image generation (gemini-3.1-flash-image)
+    # Attempt 1: Gemini platform image generation (gemini-nano-banana-3)
     try:
         from google import genai
         from google.genai import types
@@ -203,7 +203,7 @@ Inside the table cells, messy hurried human handwriting in blue and black ballpo
 In the margin: a highlighted red pen handwritten urgent inspection note "{st['urgent_note']}".
 Red ink stamp "{st['review_stamp']}" stamped on the sheet. Authentic paper grain, folds and natural flat daylight."""
 
-        for model_name in ["gemini-3.1-flash-image", "gemini-3-pro-image"]:
+        for model_name in ["gemini-nano-banana-3", "gemini-3.1-flash-lite-image"]:
             try:
                 res = client.models.generate_content(
                     model=model_name,
@@ -212,7 +212,7 @@ Red ink stamp "{st['review_stamp']}" stamped on the sheet. Authentic paper grain
                 )
                 if res.candidates and res.candidates[0].content and res.candidates[0].content.parts:
                     for part in res.candidates[0].content.parts:
-                        if part.inline_data and part.inline_data.data:
+                        if part.inline_data and part.inline_data.data and not getattr(part, "thought", False):
                             with open(output_path, "wb") as f:
                                 f.write(part.inline_data.data)
                             print(f"  ✅ Generated Photorealistic Handwritten Document Image ({model_name}): {output_path}")
