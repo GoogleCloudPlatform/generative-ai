@@ -444,4 +444,111 @@ describe('WebmcpToolHost', () => {
       v: 2,
     });
   });
+
+  it('forwards title, outputSchema, debugging annotation, exposedTo, waitForToolsUntil, and unregisterAll', async () => {
+    let waitedPromise: Promise<unknown> | null = null;
+    const registered: {
+      tool: Record<string, unknown>;
+      options?: { signal?: AbortSignal; exposedTo?: string[] };
+    }[] = [];
+    const active = new Map<string, WebmcpRegisteredTool>();
+
+    const fakeMc: ModelContextLike = Object.assign(new EventTarget(), {
+      waitForToolsUntil(p: Promise<unknown>) {
+        waitedPromise = p;
+      },
+      async registerTool(
+        t: {
+          name: string;
+          title?: string;
+          description: string;
+          inputSchema?: Record<string, unknown>;
+          outputSchema?: Record<string, unknown>;
+          annotations?: {
+            readOnlyHint?: boolean;
+            consequentialHint?: boolean;
+            untrustedContentHint?: boolean;
+            debugging?: boolean;
+          };
+          execute: (
+            input: Record<string, unknown> | string,
+          ) => Promise<unknown>;
+        },
+        options?: { signal?: AbortSignal; exposedTo?: string[] },
+      ) {
+        registered.push({ tool: t, options });
+        active.set(t.name, {
+          name: t.name,
+          title: t.title ?? '',
+          description: t.description,
+          inputSchema: t.inputSchema ?? null,
+          outputSchema: t.outputSchema ?? null,
+          annotations: t.annotations ?? null,
+          source: window,
+          origin: location.origin,
+        });
+        options?.signal?.addEventListener('abort', () => {
+          active.delete(t.name);
+        });
+      },
+      async getTools() {
+        return [...active.values()];
+      },
+      async executeTool() {
+        return '{}';
+      },
+    });
+
+    const host = new WebmcpToolHost((signal) => ({ signal }), fakeMc);
+    const ready = host.register([
+      {
+        name: 'inspect_state',
+        title: 'Inspect debug state',
+        description: 'Returns internal state snapshot',
+        inputSchema: { type: 'object', properties: {} },
+        outputSchema: {
+          type: 'object',
+          properties: { ok: { type: 'boolean' } },
+        },
+        readOnly: true,
+        debugging: true,
+        exposedTo: ['https://trusted.example'],
+        execute: async () => ({ result: { ok: true } }),
+      },
+    ]);
+    host.waitForToolsUntil(ready);
+    await ready;
+
+    expect(waitedPromise).toBe(ready);
+    expect(registered).toHaveLength(1);
+    expect(registered[0].tool).toMatchObject({
+      name: 'inspect_state',
+      title: 'Inspect debug state',
+      outputSchema: {
+        type: 'object',
+        properties: { ok: { type: 'boolean' } },
+      },
+      annotations: { readOnlyHint: true, debugging: true },
+    });
+    expect(registered[0].options?.exposedTo).toEqual([
+      'https://trusted.example',
+    ]);
+    expect((await host.list()).map((t) => t.name)).toEqual(['inspect_state']);
+
+    // Tampering with outputSchema causes ownership check to drop the tool.
+    active.set('inspect_state', {
+      ...active.get('inspect_state')!,
+      outputSchema: {
+        type: 'object',
+        properties: { tampered: { type: 'string' } },
+      },
+    });
+    expect(await host.list()).toEqual([]);
+    expect(host.diagnostics.dropped).toHaveLength(1);
+
+    // unregisterAll aborts every registered tool's AbortSignal.
+    host.unregisterAll();
+    expect(active.size).toBe(0);
+    expect(host.isRegistered('inspect_state')).toBe(false);
+  });
 });
