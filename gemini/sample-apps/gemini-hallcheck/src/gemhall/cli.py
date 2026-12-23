@@ -20,8 +20,8 @@ def add_common_args(ap: argparse.ArgumentParser) -> None:
     ap.add_argument("--out", default="outputs", help="Output directory")
     ap.add_argument(
         "--model",
-        default="gemini-2.5-flash",
-        choices=["gemini-2.0-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"],
+        default="gemini-3.8-flash",
+        choices=["gemini-helium", "gemini-3.8-flash", "gemini-3.5-flash-lite"],
         help="Gemini model id",
     )
     ap.add_argument(
