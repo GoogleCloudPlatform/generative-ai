@@ -1,5 +1,5 @@
 import { Database } from "./database";
-import { VertexAI } from "@google-cloud/vertexai";
+import { GoogleGenAI } from "@google/genai";
 
 /** Use retrieval augmented search of Prospectus using AlloyDB embeddings & Gemini.
  */
@@ -15,7 +15,7 @@ export class ProspectusRag {
 
     private async getContext(prompt: string, ticker: string): Promise<string[]> {
         const query = `SELECT content,
-                embedding <=> google_ml.embedding('text-embedding-005', '${prompt}')::vector AS distance
+                embedding <=> google_ml.embedding('gemini-embedding-001', '${prompt}')::vector AS distance
             FROM langchain_vector_store
             WHERE ticker='${ticker}'
             ORDER BY distance
@@ -41,31 +41,22 @@ export class ProspectusRag {
         const prompt = `${aiRole}\n\nAnswer truthfully and only if you can find the answer for the following question in the context provided. \n\n<CONTEXT>${context}\n</CONTEXT>\n\n<PROMPT>${userPrompt}</PROMPT>`;
 
         const projectId = this.getProjectId();
-        const region = process.env['REGION'];
-        
-        if (!region) throw new Error('Missing REGION env variable.');
 
-        // Initialize Vertex AI with your Cloud project and location       
-        const vertex_ai = new VertexAI({project: projectId, location: region});
-        const model = process.env['RAG_MODEL'] ?? 'gemini-2.0-flash-001';
-    
-        // Instantiate the models
-        const generativeModel = vertex_ai.preview.getGenerativeModel({
-            model: model,
-            generationConfig: {
-                "maxOutputTokens": 2048,
-                "temperature": 0.5,
-                "topP": 1,
+        // Initialize Vertex AI with global location (required for gemini-helium)
+        const ai = new GoogleGenAI({vertexai: true, project: projectId, location: 'global'});
+        const model = process.env['RAG_MODEL'] ?? 'gemini-helium';
+
+        const result = await ai.models.generateContent({
+            model,
+            contents: prompt,
+            config: {
+                maxOutputTokens: 2048,
+                temperature: 0.5,
+                topP: 1,
             },
         });
-        
-        const request = {
-            contents: [ {role: 'user', parts: [{text: prompt}]} ]
-        };
 
-        const streamingResp = await generativeModel.generateContentStream(request);
-
-        const text = (await streamingResp.response).candidates![0].content.parts[0].text;
+        const text = result.text;
 
         var response = {query: prompt, data: [text]};
 

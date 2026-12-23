@@ -1,15 +1,18 @@
 """Cloud Function code to process a pdf dropped in GCS"""
 
 import os
-from pathlib import Path
 import re
 import uuid
+from pathlib import Path
 
 import functions_framework
 from google.api_core.client_options import ClientOptions
 from google.api_core.exceptions import InternalServerError, RetryError
-from google.cloud import documentai  # type: ignore
-from google.cloud import pubsub_v1, storage
+from google.cloud import (
+    documentai,  # type: ignore
+    pubsub_v1,
+    storage,
+)
 from langchain.docstore.document import Document
 from langchain.text_splitter import RecursiveCharacterTextSplitter
 from langchain_google_alloydb_pg import AlloyDBEngine, AlloyDBVectorStore, Column
@@ -225,7 +228,9 @@ def process_pdf(cloud_event):
     lc_doc_chunks = split_document(lc_doc)
 
     # Setup embeddings
-    embedding = VertexAIEmbeddings(model_name="text-embedding-005", project=project_id)
+    embedding = VertexAIEmbeddings(
+        model_name="gemini-embedding-001", project=project_id, location=region
+    )
 
     # AlloyDB Vars
     cluster = "alloydb-cluster"
@@ -252,7 +257,7 @@ def process_pdf(cloud_event):
     if initialize_vector_store:
         engine.init_vectorstore_table(
             table_name=table_name,
-            vector_size=768,  # Vector size for VertexAI model(text-embedding-005)
+            vector_size=768,  # gemini-embedding-001 defaults to 3072 dims; use output_dimensionality=768 or migrate to 3072
             metadata_columns=[
                 Column("source", "VARCHAR", nullable=True),
                 Column("page", "INTEGER", nullable=True),

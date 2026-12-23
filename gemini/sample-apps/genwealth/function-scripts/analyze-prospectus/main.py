@@ -4,10 +4,11 @@ import base64
 import os
 
 import functions_framework
-from google.cloud.alloydb.connector import Connector
-from langchain_core.prompts import PromptTemplate
-from langchain_google_vertexai import VertexAI
 import sqlalchemy
+from google import genai
+from google.cloud.alloydb.connector import Connector
+from google.genai import types
+from langchain_core.prompts import PromptTemplate
 
 
 # Triggered from a message on a Cloud Pub/Sub topic.
@@ -53,9 +54,11 @@ def analyze_prospectus(cloud_event):
     # Prep SQL statement
     sql = f"SELECT content FROM {table_name} WHERE ticker = '{ticker}' ORDER BY page, page_chunk"
 
-    # Prep model and template
-    model = VertexAI(
-        model_name="gemini-2.0-flash", max_output_tokens=1024, temperature=0.0
+    # Prep model and template (gemini-helium requires global/us location)
+    client = genai.Client(vertexai=True, project=project_id, location="global")
+    model_name = "gemini-helium"
+    generation_config = types.GenerateContentConfig(
+        max_output_tokens=1024, temperature=0.0
     )
     template = """
 <MISSION>
@@ -120,17 +123,32 @@ def analyze_prospectus(cloud_event):
                 ticker=ticker,
             )
 
-            overview = model.invoke(fmt_prompt)
+            overview = (
+                client.models.generate_content(
+                    model=model_name, contents=fmt_prompt, config=generation_config
+                ).text
+                or ""
+            )
 
             # Reset first_chunk and chunk_text values
             first_chunk = current_chunk + 1
             chunk_text = ""
 
-    analysis = model.invoke(
-        f"You are an experienced financial analyst. Write a financial analysis for ticker {ticker} that includes an Investment Rating (buy, sell, or hold), Investment Risk (high, medium, low), Target Investor (conservative, neutral, aggressive) and a two-paragraph analysis. Use the following company overview as context for the analysis: \n\n{overview}"
+    analysis = (
+        client.models.generate_content(
+            model=model_name,
+            contents=f"You are an experienced financial analyst. Write a financial analysis for ticker {ticker} that includes an Investment Rating (buy, sell, or hold), Investment Risk (high, medium, low), Target Investor (conservative, neutral, aggressive) and a two-paragraph analysis. Use the following company overview as context for the analysis: \n\n{overview}",
+            config=generation_config,
+        ).text
+        or ""
     )
-    rating = model.invoke(
-        f"Answering with only 1 word, classify ticker {ticker} as one of [BUY, SELL, HOLD] based on the following analysis: {analysis}"
+    rating = (
+        client.models.generate_content(
+            model=model_name,
+            contents=f"Answering with only 1 word, classify ticker {ticker} as one of [BUY, SELL, HOLD] based on the following analysis: {analysis}",
+            config=generation_config,
+        ).text
+        or ""
     )
     rating = rating.strip()
 
