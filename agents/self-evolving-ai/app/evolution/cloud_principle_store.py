@@ -47,7 +47,7 @@ class PrincipleRecord(BaseModel):
 
 
 class CloudPrincipleStore:
-    """Semantic vector store built on Agent Platform text-embedding-004 and signed by Cloud KMS."""
+    """Semantic vector store built on Agent Platform gemini-embedding-001 and signed by Cloud KMS."""
 
     def __init__(
         self,
@@ -97,7 +97,7 @@ class CloudPrincipleStore:
             self.principles.pop(principle_id, None)
 
     def _generate_embedding(self, text: str) -> list[float]:
-        """Generate 768-dim semantic vector embedding using Agent Platform text-embedding-004."""
+        """Generate 768-dim semantic vector embedding using Agent Platform gemini-embedding-001."""
         if self._genai_client:
             try:
                 resp = self._genai_client.models.embed_content(
