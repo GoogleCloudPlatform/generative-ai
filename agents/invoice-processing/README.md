@@ -310,7 +310,7 @@ uv sync
 cp .env.example .env
 # Edit .env with your Google Cloud project details:
 #   GOOGLE_CLOUD_PROJECT=your-gcp-project-id
-#   GOOGLE_CLOUD_LOCATION=us-central1
+#   GOOGLE_CLOUD_LOCATION=global
 
 # Authenticate with Google Cloud
 gcloud auth application-default login
@@ -323,9 +323,9 @@ See [`.env.example`](.env.example) for the full list. Key variables:
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `GOOGLE_CLOUD_PROJECT` | (required) | Google Cloud project ID |
-| `GOOGLE_CLOUD_LOCATION` | `us-central1` | Google Cloud region |
+| `GOOGLE_CLOUD_LOCATION` | `global` | Google Cloud region (`global` required for Gemini 4 models) |
 | `MODEL_NAME` | `gemini-3.5-flash` | Model for the ADK agent |
-| `GEMINI_PRO_MODEL` | `gemini-3.5-pro` | Model for ALF pipeline continuation and investigation |
+| `GEMINI_PRO_MODEL` | `gemini-4-neon` | Model for ALF pipeline continuation and investigation |
 | `API_CALL_DELAY_SECONDS` | `1.0` | Rate limiting between API calls |
 
 ### Running the Agent

@@ -179,11 +179,11 @@ def _get_llm_project_id():
 
 
 def _get_llm_location():
-    return os.getenv("GOOGLE_CLOUD_LOCATION", "us-central1")
+    return os.getenv("GOOGLE_CLOUD_LOCATION", "global")
 
 
 def _get_llm_model():
-    return os.getenv("GEMINI_PRO_MODEL", "gemini-3.5-pro")
+    return os.getenv("GEMINI_PRO_MODEL", "gemini-4-neon")
 
 
 def _get_llm_call_delay():
@@ -905,40 +905,34 @@ class LLMActionExecutor:
     5. Logs the full prompt/response for auditability
     """
 
-    _model = None  # Lazy-initialized Agent Platform (Vertex AI) model
+    _client = None  # Lazy-initialized Google GenAI client
 
     @classmethod
-    def _get_model(cls):
-        """Lazy-initialize the Agent Platform (Vertex AI) GenerativeModel."""
-        if cls._model is None:
+    def _get_client(cls):
+        """Lazy-initialize the Google GenAI client for Vertex AI."""
+        if cls._client is None:
             try:
-                from google.cloud import aiplatform
-                from vertexai.generative_models import (
-                    GenerationConfig,
-                    GenerativeModel,
-                )
+                from google import genai
 
-                if not _get_llm_project_id():
+                project_id = _get_llm_project_id()
+                if not project_id:
                     raise ValueError(
                         "PROJECT_ID not set. Export it or add to .env file."
                     )
-                aiplatform.init(
-                    project=_get_llm_project_id(), location=_get_llm_location()
-                )
-                cls._model = GenerativeModel(
-                    _get_llm_model(),
-                    generation_config=GenerationConfig(temperature=0),
+                location = _get_llm_location()
+                cls._client = genai.Client(
+                    vertexai=True, project=project_id, location=location
                 )
                 logger.info(
                     f"[LLM] Initialized {_get_llm_model()} "
-                    f"(project={_get_llm_project_id()}, location={_get_llm_location()})"
+                    f"(project={project_id}, location={location})"
                 )
             except ImportError:
                 raise ImportError(
-                    "Agent Platform (Vertex AI) SDK required for LLM actions. Install with: "
-                    "pip install google-cloud-aiplatform"
+                    "Google GenAI SDK required for LLM actions. Install with: "
+                    "pip install google-genai"
                 ) from None
-        return cls._model
+        return cls._client
 
     @staticmethod
     def execute(output: dict, action: dict, context: dict) -> dict:
@@ -991,19 +985,25 @@ class LLMActionExecutor:
         start_time = time.time()
 
         try:
-            model = LLMActionExecutor._get_model()
-            response = model.generate_content(full_prompt)
+            client = LLMActionExecutor._get_client()
+            from google.genai import types
+
+            response = client.models.generate_content(
+                model=_get_llm_model(),
+                contents=full_prompt,
+                config=types.GenerateContentConfig(temperature=0),
+            )
             latency_ms = (time.time() - start_time) * 1000
 
-            response_text = response.text.strip()
+            response_text = (response.text or "").strip()
 
             # Parse JSON from response
             revised = LLMActionExecutor._parse_response(response_text)
 
             # Extract token usage
             usage = response.usage_metadata
-            prompt_tokens = usage.prompt_token_count
-            completion_tokens = usage.candidates_token_count
+            prompt_tokens = (usage.prompt_token_count or 0) if usage else 0
+            completion_tokens = (usage.candidates_token_count or 0) if usage else 0
 
             logger.info(
                 f"[LLM] {rule_id} completed in {latency_ms:.0f}ms "
@@ -1110,19 +1110,25 @@ class LLMActionExecutor:
         start_time = time.time()
 
         try:
-            model = LLMActionExecutor._get_model()
-            response = model.generate_content(full_prompt)
+            client = LLMActionExecutor._get_client()
+            from google.genai import types
+
+            response = client.models.generate_content(
+                model=_get_llm_model(),
+                contents=full_prompt,
+                config=types.GenerateContentConfig(temperature=0),
+            )
             latency_ms = (time.time() - start_time) * 1000
 
-            response_text = response.text.strip()
+            response_text = (response.text or "").strip()
 
             # Parse JSON from response
             patches = LLMActionExecutor._parse_response(response_text)
 
             # Extract token usage
             usage = response.usage_metadata
-            prompt_tokens = usage.prompt_token_count
-            completion_tokens = usage.candidates_token_count
+            prompt_tokens = (usage.prompt_token_count or 0) if usage else 0
+            completion_tokens = (usage.candidates_token_count or 0) if usage else 0
 
             logger.info(
                 f"[LLM-PATCH] {rule_id} completed in {latency_ms:.0f}ms "

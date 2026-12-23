@@ -13,7 +13,7 @@ Processes conversational history to extract recurring intent patterns and genera
 7. For each task pattern, generates:
    - A trigger definition (`triggers.json`) with structured attribute rules
    - A data-only mini-agent file (`agents/{pattern_name}.py`) with its metadata and prompt(s)
-   - Scope embeddings (768-dim, `text-embedding-005`) for semantic matching
+   - Scope embeddings (768-dim, `gemini-embedding-001`) for semantic matching
 8. Critic/revision pass validates each agent against history sessions (up to 3 rounds)
 9. Non-parametric quality ranking keeps all agents scoring >= 25/50 (5-dimension rubric, hard cap 30)
 10. Coverage validation checks for gaps after ranking and widens surviving agents
