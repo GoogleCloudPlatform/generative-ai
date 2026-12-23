@@ -80,11 +80,11 @@ make compare
 # or: ./bin/gemini-agentic-video-go compare
 # sequential fallback: ./bin/gemini-agentic-video-go compare --concurrent=false
 
-# Compare across the Gemini 4 series (4-hydrogen, 4-argon, 4-carbon, 4-neon) in parallel:
+# Compare across the Gemini 4 series (4-argon, 4-carbon, 4-neon) in parallel:
 ./bin/gemini-agentic-video-go compare --models="4"
 # Compare all supported generations (3.8-flash, Gemini 4 series, gemini-helium) in parallel goroutines:
 ./bin/gemini-agentic-video-go compare --models="all"
-# or Flash-tier only (3.8-flash, 4-hydrogen, gemini-helium): ./bin/gemini-agentic-video-go compare --models="flash"
+# or Flash-tier only (3.8-flash, gemini-helium): ./bin/gemini-agentic-video-go compare --models="flash"
 # or custom subset: ./bin/gemini-agentic-video-go compare --models="carbon,neon,helium"
 ```
 
@@ -102,7 +102,7 @@ make multiturn
 # or: ./bin/gemini-agentic-video-go multiturn
 ```
 
-Switch models (e.g. `gemini-4-hydrogen`, `gemini-4-argon`, `gemini-4-carbon`, `gemini-4-neon`, `gemini-helium`, `gemini-3.8-flash`, or `gemini-3.5-flash-lite`) and inspect intermediate Think ➔ Act reasoning hops (`--show-thoughts`):
+Switch models (e.g. `gemini-helium`, `gemini-4-argon`, `gemini-4-carbon`, `gemini-4-neon`, `gemini-3.8-flash`, or `gemini-3.5-flash-lite`) and inspect intermediate Think ➔ Act reasoning hops (`--show-thoughts`):
 
 ```bash
 ./bin/gemini-agentic-video-go example 1 --model=gemini-helium
@@ -149,7 +149,9 @@ func main() {
 		panic(err)
 	}
 
-	// 1. Create a video Part with Agentic media processing
+	// 1. Create a video Part with explicit Agentic media processing
+	// (gemini-helium defaults to auto routing: static for short clips, agentic for long videos;
+	// setting MediaProcessing explicitly overrides the mode per video part.)
 	videoPart := genai.NewPartFromURI("https://www.youtube.com/watch?v=LzExSq9DU9w", "video/mp4")
 	videoPart.MediaProcessing = genai.MediaProcessingAgentic // Options: MediaProcessingAgentic, MediaProcessingStatic
 
@@ -168,7 +170,7 @@ func main() {
 		},
 	}
 
-	resp, err := client.Models.GenerateContent(ctx, "gemini-4-hydrogen", contents, config)
+	resp, err := client.Models.GenerateContent(ctx, "gemini-helium", contents, config)
 	if err != nil {
 		panic(err)
 	}
@@ -222,7 +224,7 @@ make run
 
 | Flag | Default | Description |
 | :--- | :--- | :--- |
-| `-m, --model` | `gemini-4-hydrogen` | Gemini model ID or alias (`models` lists registered IDs/aliases; any ad-hoc model ID is also accepted) |
+| `-m, --model` | `gemini-helium` | Gemini model ID or alias (`models` lists registered IDs/aliases; any ad-hoc model ID is also accepted) |
 | `-p, --project` | `""` | Google Cloud Project ID (falls back to `GOOGLE_CLOUD_PROJECT` or `gcloud config`) |
 | `-l, --location` | `"global"` | Google Cloud Location / Region (defaults to `GOOGLE_CLOUD_LOCATION` or `"global"`) |
 | `-b, --backend` | `"enterprise"` | Client backend: `enterprise`, `vertex`, or `gemini` (API key) |

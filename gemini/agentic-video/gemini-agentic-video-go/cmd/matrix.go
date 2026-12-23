@@ -42,7 +42,7 @@ var matrixCmd = &cobra.Command{
 YouTube Short, Scenario 1 54m Earnings Call, and Scenario 3 GCS Trailcam)
 across a set of models concurrently per scenario, emitting live progress,
 summary tables, Markdown tables (--markdown), or structured JSON (--json).`,
-	Example: `  # Run the full 3-scenario matrix across 3.8-flash and the Gemini 4 series
+	Example: `  # Run the full 3-scenario matrix across 3.8-flash, the Gemini 4 series, and gemini-helium
   gemini-agentic-video-go matrix --models all
 
   # Run a fast smoke matrix on Scenario 4 across the Gemini 4 series

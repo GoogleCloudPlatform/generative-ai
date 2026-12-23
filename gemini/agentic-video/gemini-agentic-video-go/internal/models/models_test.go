@@ -29,18 +29,18 @@ func TestResolve(t *testing.T) {
 	}{
 		{name: "empty", input: "", want: nil},
 		{name: "whitespace_only", input: "  ,  ", want: nil},
-		{name: "alias_flash", input: "flash", want: []string{"gemini-3.8-flash", "gemini-4-hydrogen", "gemini-helium"}},
-		{name: "alias_4", input: "4", want: []string{"gemini-4-hydrogen", "gemini-4-argon", "gemini-4-carbon", "gemini-4-neon"}},
-		{name: "alias_gemini_4", input: "gemini-4", want: []string{"gemini-4-hydrogen", "gemini-4-argon", "gemini-4-carbon", "gemini-4-neon"}},
-		{name: "alias_all", input: "all", want: []string{"gemini-3.8-flash", "gemini-4-hydrogen", "gemini-4-argon", "gemini-4-carbon", "gemini-4-neon", "gemini-helium"}},
-		{name: "shorthands_4_series", input: "hydrogen,argon,carbon,neon", want: []string{"gemini-4-hydrogen", "gemini-4-argon", "gemini-4-carbon", "gemini-4-neon"}},
+		{name: "alias_flash", input: "flash", want: []string{"gemini-3.8-flash", "gemini-helium"}},
+		{name: "alias_4", input: "4", want: []string{"gemini-4-argon", "gemini-4-carbon", "gemini-4-neon"}},
+		{name: "alias_gemini_4", input: "gemini-4", want: []string{"gemini-4-argon", "gemini-4-carbon", "gemini-4-neon"}},
+		{name: "alias_all", input: "all", want: []string{"gemini-3.8-flash", "gemini-4-argon", "gemini-4-carbon", "gemini-4-neon", "gemini-helium"}},
+		{name: "shorthands_4_series", input: "argon,carbon,neon", want: []string{"gemini-4-argon", "gemini-4-carbon", "gemini-4-neon"}},
 		{name: "alias_helium", input: "helium", want: []string{"gemini-helium"}},
 		{name: "lite_and_3.8", input: "lite,3.8", want: []string{"gemini-3.5-flash-lite", "gemini-3.8-flash"}},
-		{name: "deduplicates_overlapping_aliases", input: "4,argon,neon", want: []string{"gemini-4-hydrogen", "gemini-4-argon", "gemini-4-carbon", "gemini-4-neon"}},
-		{name: "full_model_ids", input: "gemini-4-hydrogen,gemini-3.8-flash,gemini-4-carbon,gemini-4-neon", want: []string{"gemini-4-hydrogen", "gemini-3.8-flash", "gemini-4-carbon", "gemini-4-neon"}},
-		{name: "ad_hoc_model_passthrough", input: "4,gemini-preview-custom", want: []string{"gemini-4-hydrogen", "gemini-4-argon", "gemini-4-carbon", "gemini-4-neon", "gemini-preview-custom"}},
+		{name: "deduplicates_overlapping_aliases", input: "4,argon,neon", want: []string{"gemini-4-argon", "gemini-4-carbon", "gemini-4-neon"}},
+		{name: "full_model_ids", input: "gemini-helium,gemini-3.8-flash,gemini-4-carbon,gemini-4-neon", want: []string{"gemini-helium", "gemini-3.8-flash", "gemini-4-carbon", "gemini-4-neon"}},
+		{name: "ad_hoc_model_passthrough", input: "4,gemini-preview-custom", want: []string{"gemini-4-argon", "gemini-4-carbon", "gemini-4-neon", "gemini-preview-custom"}},
 		{name: "empty_experimental_group_skipped", input: "exp", want: nil},
-		{name: "all_plus_exp_returns_all_when_no_exp", input: "all+exp", want: []string{"gemini-3.8-flash", "gemini-4-hydrogen", "gemini-4-argon", "gemini-4-carbon", "gemini-4-neon", "gemini-helium"}},
+		{name: "all_plus_exp_returns_all_when_no_exp", input: "all+exp", want: []string{"gemini-3.8-flash", "gemini-4-argon", "gemini-4-carbon", "gemini-4-neon", "gemini-helium"}},
 	}
 
 	for _, tt := range tests {
@@ -60,7 +60,7 @@ func TestCanonicalID(t *testing.T) {
 		want  string
 	}{
 		{name: "alias", input: "neon", want: "gemini-4-neon"},
-		{name: "uppercase_alias", input: "HYDROGEN", want: "gemini-4-hydrogen"},
+		{name: "uppercase_alias", input: "HELIUM", want: "gemini-helium"},
 		{name: "canonical_id", input: "gemini-4-argon", want: "gemini-4-argon"},
 		{name: "unregistered_passthrough", input: " gemini-custom-preview ", want: "gemini-custom-preview"},
 	}
@@ -80,8 +80,6 @@ func TestSupportsMinimalThinking(t *testing.T) {
 		modelID string
 		want    bool
 	}{
-		{name: "hydrogen_supported", modelID: "gemini-4-hydrogen", want: true},
-		{name: "hydrogen_alias_supported", modelID: "hydrogen", want: true},
 		{name: "helium_supported", modelID: "gemini-helium", want: true},
 		{name: "helium_alias_supported", modelID: "helium", want: true},
 		{name: "lite_supported", modelID: "gemini-3.5-flash-lite", want: true},
@@ -106,15 +104,15 @@ func TestIconAndSummary(t *testing.T) {
 	if got := Icon("gemini-4-neon"); got != "✨" {
 		t.Errorf("Icon(%q) = %q, want %q", "gemini-4-neon", got, "✨")
 	}
-	if got := Icon("gemini-4-hydrogen-preview"); got != "⚡" {
-		t.Errorf("Icon(%q) = %q, want %q", "gemini-4-hydrogen-preview", got, "⚡")
+	if got := Icon("gemini-helium-preview"); got != "🎈" {
+		t.Errorf("Icon(%q) = %q, want %q", "gemini-helium-preview", got, "🎈")
 	}
 	if got := Icon("gemini-unknown"); got != DefaultIcon {
 		t.Errorf("Icon(%q) = %q, want %q", "gemini-unknown", got, DefaultIcon)
 	}
 
 	summary := SupportedIDsSummary()
-	for _, want := range []string{"gemini-4-hydrogen", "gemini-4-argon", "gemini-4-carbon", "gemini-4-neon", "gemini-helium", "gemini-3.8-flash", "gemini-3.5-flash-lite"} {
+	for _, want := range []string{"gemini-4-argon", "gemini-4-carbon", "gemini-4-neon", "gemini-helium", "gemini-3.8-flash", "gemini-3.5-flash-lite"} {
 		if !strings.Contains(summary, want) {
 			t.Errorf("SupportedIDsSummary() = %q, want to contain %q", summary, want)
 		}

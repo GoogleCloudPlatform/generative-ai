@@ -2,7 +2,7 @@
 
 ## **Executive Summary**
 
-This report provides a comprehensive architectural blueprint for a real-time, bidirectional voice-to-AI application. It addresses the three core technical challenges presented by the integration of Twilio, a FastAPI backend, and the Google Gemini Live API. These challenges are: (1) the system-level integration of Twilio's telephony with a custom backend via bidirectional WebSockets, (2) the design of a high-fidelity, low-latency audio transcoding pipeline to bridge the disparate audio formats (8kHz µ-law, 16kHz PCM, and 24kHz PCM), and (3) the deployment of this stateful, low-latency service on the stateless, serverless Google Cloud Run platform.
+This report provides a comprehensive architectural blueprint for a real-time, bidirectional voice-to-AI application. It addresses the three core technical challenges presented by the integration of Twilio, a FastAPI backend, and the Gemini Live API. These challenges are: (1) the system-level integration of Twilio's telephony with a custom backend via bidirectional WebSockets, (2) the design of a high-fidelity, low-latency audio transcoding pipeline to bridge the disparate audio formats (8kHz µ-law, 16kHz PCM, and 24kHz PCM), and (3) the deployment of this stateful, low-latency service on the stateless, serverless Google Cloud Run platform.
 
 The analysis concludes that the most critical, non-obvious design decision is the selection of a *streaming* digital signal processing (DSP) library for audio resampling. Naive, chunk-by-chunk processing with standard libraries will introduce audible artifacts. The report identifies python-samplerate (a wrapper for libsamplerate) as the optimal choice, as its stateful "Full API" is specifically designed for high-quality, real-time chunked audio processing.
 
@@ -14,7 +14,7 @@ Furthermore, this document presents a production-ready Cloud Run architecture th
 
 ## **I. System Architecture: A High-Throughput Pipeline for Conversational AI**
 
-This section details the high-level architecture of the complete system, outlining the components, their responsibilities, and the flow of data and control from the user's mobile phone to the Google Gemini Live API and back.
+This section details the high-level architecture of the complete system, outlining the components, their responsibilities, and the flow of data and control from the user's mobile phone to the Gemini Live API and back.
 
 ### **A. The End-to-End Data and Control Flow**
 
@@ -28,8 +28,8 @@ The entire system is orchestrated as a series of handoffs, transitioning from a 
 3.  **TwiML Response (HTTP):** The FastAPI server, deployed on Cloud Run, receives this HTTP request. It dynamically generates and returns a TwiML (Twilio Markup Language) document.
 4.  **WebSocket Connection (WSS):** The TwiML response contains the `<Connect><Stream>` verb. Upon receiving this, Twilio's media servers initiate a persistent, secure WebSocket (WSS) connection to the application's WebSocket endpoint (`/ws/twilio`).
 5.  **Bidirectional Streaming (WSS):** The WebSocket connection is established. The FastAPI server, using `asyncio`, manages two concurrent audio streams:
-    *   **Inbound Stream (User-to-AI):** Receiving 8kHz µ-law audio from Twilio, transcoding it in real-time to 16kHz PCM, and forwarding it to the Google Gemini Live API.
-    *   **Outbound Stream (AI-to-User):** Receiving 24kHz PCM audio from the Google Gemini Live API, transcoding it in real-time to 8kHz µ-law, and streaming it back to Twilio.
+    *   **Inbound Stream (User-to-AI):** Receiving 8kHz µ-law audio from Twilio, transcoding it in real-time to 16kHz PCM, and forwarding it to the Gemini Live API.
+    *   **Outbound Stream (AI-to-User):** Receiving 24kHz PCM audio from the Gemini Live API, transcoding it in real-time to 8kHz µ-law, and streaming it back to Twilio.
 6.  **Termination:** The call concludes when the user hangs up or the connection is otherwise closed. The application cleans up resources, including the temporary transcription file.
 
 ### **B. Component 1: Twilio Programmable Voice & TwiML**
@@ -51,7 +51,7 @@ The core of the application is a FastAPI server deployed on Google Cloud Run.
 #### **Endpoints**
 
 *   `/twiml` (POST): Receives the initial webhook from Twilio and responds with the TwiML to establish the WebSocket stream.
-*   `/ws/twilio` (WebSocket): The main endpoint for the bidirectional audio stream. It orchestrates the flow of audio between Twilio and the Google Gemini Live API.
+*   `/ws/twilio` (WebSocket): The main endpoint for the bidirectional audio stream. It orchestrates the flow of audio between Twilio and the Gemini Live API.
 
 #### **Asynchronous Audio Handling**
 
@@ -75,9 +75,9 @@ A critical part of the application is the real-time audio transcoding pipeline:
     *   `audioop.lin2ulaw` converts the PCM audio to µ-law.
     *   The µ-law audio is base64-encoded and sent to Twilio.
 
-### **D. Component 3: Google Gemini Live API**
+### **D. Component 3: Gemini Live API**
 
-The application uses the `google-genai` library to interact with the Google Gemini Live API via the Vertex AI platform.
+The application uses the `google-genai` library to interact with the Gemini Live API on the Gemini platform.
 
 #### **Session Management**
 
@@ -108,7 +108,7 @@ For a production system, a more robust solution like **Google Memorystore (Redis
 
 # Implementation Plan:
 
-A step-by-step process to create the Gemini Live Telephony application, a real-time, bidirectional voice-to-AI system integrating Twilio, FastAPI, and Google Gemini Live on Cloud Run.
+A step-by-step process to create the Gemini Live Telephony application, a real-time, bidirectional voice-to-AI system integrating Twilio, FastAPI, and Gemini Live on Cloud Run.
 
 ## 1. Project Setup and Dependencies
 
@@ -117,7 +117,7 @@ A step-by-step process to create the Gemini Live Telephony application, a real-t
   - `fastapi`: For the web server.
   - `uvicorn`: As the ASGI server.
   - `python-dotenv`: To manage environment variables.
-  - `google-generativeai`: The Google Gemini SDK.
+  - `google-genai`: The Google Gen AI SDK.
   - `numpy`: For numerical operations on audio data.
   - `samplerate`: For high-quality audio resampling.
   - `audioop`: For µ-law and linear PCM audio conversions.
@@ -150,7 +150,7 @@ A step-by-step process to create the Gemini Live Telephony application, a real-t
 
 ## 4. Gemini Live Integration (`utils/live_api.py`)
 
-- **Initialize Gemini Client**: Set up the Gemini client with Vertex AI and project/location settings.
+- **Initialize Gemini Client**: Set up the Gemini client with your Google Cloud project and location.
 - **`run_gemini_session` Function**:
   - **`LiveConnectConfig`**: Configure the session via `utils/live_api_config.py`.
   - **Session Management**: Establish a persistent connection that stays active throughout the call.
