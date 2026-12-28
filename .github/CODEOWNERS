@@ -32,7 +32,6 @@
 /gemini/sample-apps/gemini-mesop-cloudrun @GoogleCloudPlatform/generative-ai-devrel @ghchinoy
 /gemini/sample-apps/genwealth/ @GoogleCloudPlatform/generative-ai-devrel @paulramsey
 /gemini/sample-apps/rosetta-agent-porter @GoogleCloudPlatform/generative-ai-devrel @lavinigam-gcp
-/gemini/sample-apps/photo-discovery @GoogleCloudPlatform/generative-ai-devrel @KhanhNwin @kazunori279
 /gemini/use-cases/applying-llms-to-data/analyze-poster-images-in-bigquery/poster_image_analysis.ipynb @GoogleCloudPlatform/generative-ai-devrel @aliciawilliams
 /gemini/use-cases/applying-llms-to-data/semantic-search-in-bigquery/stackoverflow_questions_semantic_search.ipynb @GoogleCloudPlatform/generative-ai-devrel @sethijaideep
 /gemini/use-cases/education @GoogleCloudPlatform/generative-ai-devrel @PicardParis
