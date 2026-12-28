@@ -19,7 +19,7 @@ The following video demonstrating the Multimodal Live API shows an example use c
 ### Use Cases
 
 1. [Interactive Loan Application Assistant](real_time_rag_bank_loans_gemini_2_0.ipynb): This notebook provides a comprehensive demonstration of how Gemini 2.0 can act as your personal file assistant across various storage platforms. It empowers users to seamlessly understand and interact with their loan documents.
-
+2. [Real-time Retail RAG Assistant](real_time_rag_retail_gemini_2_0.ipynb): Build a real-time Retrieval Augmented Generation (RAG) customer support assistant using the Gemini Live API and `gemini-embedding-001` to generate grounded text and audio responses from store policy and service documents.
 
 ### Demo Applications
 
