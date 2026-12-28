@@ -71,3 +71,5 @@
 /agents/agent_engine/tutorial_agent_anomaly_detection.ipynb @GoogleCloudPlatform/generative-ai-devrel @derekluan
 /agents/pooled-multi-tenant-agents @GoogleCloudPlatform/generative-ai-devrel @jigyasujuneja
 /gemini/evaluation/evaluate_agent_skill_with_harbor.ipynb @GoogleCloudPlatform/generative-ai-devrel @jonahtang
+
+/gemini/use-cases/graphrag/graph_rag_spanner_sdk_adk.ipynb @GoogleCloudPlatform/generative-ai-devrel @aniketagrawal2012
