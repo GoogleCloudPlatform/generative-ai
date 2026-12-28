@@ -75,7 +75,7 @@ warnings.filterwarnings(
 
 # Agent Platform Model settings
 MODEL_NAME: str = os.getenv("GEMINI_MODEL", "gemini-4-argon")
-EMBEDDING_MODEL: str = os.getenv("EMBEDDING_MODEL", "text-embedding-004")
+EMBEDDING_MODEL: str = os.getenv("EMBEDDING_MODEL", "gemini-embedding-001")
 
 # Google Cloud Services configuration
 BIGQUERY_DATASET: str = os.getenv("CHRYSALIS_BQ_DATASET", "chimera_telemetry")
