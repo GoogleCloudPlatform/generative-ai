@@ -13,7 +13,7 @@
 | **Agent Type** | Multi-tenant governed agent pool (`Tenant ∩ User ∩ Agent` isolation) |
 | **Vertical** | Site Reliability Engineering / Regulated B2B SaaS (Banking and Retail) |
 | **Architecture** | Stateless Cloud Run orchestrator, ephemeral sandboxes, and out-of-process credential broker |
-| **Model** | Gemini 4 Hydrogen (`gemini-4-hydrogen`) and Gemini 4 Carbon (`gemini-4-carbon`) |
+| **Model** | Gemini Helium (`gemini-helium`) and Gemini 4 Carbon (`gemini-4-carbon`) |
 | **Framework** | FastAPI, `google-genai`, Terraform |
 
 Companion code sample for **Building Multi-Tenant AI Agents on Google Cloud,
@@ -68,7 +68,7 @@ Each module maps directly to a section of the Part 2 Pooled Architecture guide:
 | **1. Identity, Ingress, and The Vault** | `app/identity.py`, `app/config.py` | Issuer-bound OIDC federation, RFC 9449 EC P-256 DPoP with replay protection, ES256 `ctx+jwt` signing and public-key-only verification, role-intersected scopes, and the `2LO`/`3LO` **Auth Manager** credential broker. |
 | **2. Compute: The Brain and The Hands** | `app/orchestrator.py` | Stateless turn orchestrator, two-tier dynamic runtime skills (shared baseline vs. per-tenant), and a local policy simulator for zero-credential **agent sandboxes in Gemini**. |
 | **3. Session and Memory Layer** | `app/memory.py` | Per-tenant AES-256-GCM AEAD session checkpoints with KMS key disablement on offboarding, plus **Memory Bank in Gemini** Controls 1, 2, 3A, and 3B. |
-| **4. Egress, Routing, and Data Layer** | `app/egress.py`, `app/data.py`, `app/schema.sql` | Local egress injection/DLP policy stub, per-tenant RPM/TPM quota bulkheads, governed **Gemini 4 Hydrogen / Carbon** routing with shared immutable prefix keys, **AlloyDB for PostgreSQL** `FORCE ROW LEVEL SECURITY` DDL, and 3LO Jira actions. |
+| **4. Egress, Routing, and Data Layer** | `app/egress.py`, `app/data.py`, `app/schema.sql` | Local egress injection/DLP policy stub, per-tenant RPM/TPM quota bulkheads, governed **Gemini Helium / Gemini 4 Carbon** routing with shared immutable prefix keys, **AlloyDB for PostgreSQL** `FORCE ROW LEVEL SECURITY` DDL, and 3LO Jira actions. |
 | **Infrastructure** | `terraform/` | Issuer-bound **Workload Identity Federation (WIF)** providers, **Cloud KMS** signing and per-tenant CMEK keys, **Cloud Run** gateway service, and **Memory Bank in Gemini** `roles/aiplatform.memoryUser` IAM CEL conditions. |
 | **Entry points and tests** | `demo.py`, `app/main.py`, `tests/` | Interactive 6-checkpoint trace, FastAPI HTTP boundary, and automated isolation and RLS contract tests. |
 
@@ -77,7 +77,7 @@ Each module maps directly to a section of the Part 2 Pooled Architecture guide:
 | Layer | Local mode (default) | Google Cloud deployment |
 | --- | --- | --- |
 | **Cryptography (`DPoP`, `ctx+jwt`, AEAD)** | Real EC P-256 `ES256`, RFC 9449 DPoP, and AES-256-GCM with HMAC-derived keys. | Cloud KMS HSM `EC_SIGN_P256_SHA256` and per-tenant CMEK keys (`terraform/main.tf`). |
-| **Gemini models** | Deterministic local synthesis (no API calls). | Set `CYMBAL_LIVE_GEMINI=1` with `GOOGLE_GENAI_USE_VERTEXAI=true` and `GOOGLE_CLOUD_LOCATION=global` to call live `gemini-4-hydrogen` / `gemini-4-carbon` via `google-genai`. |
+| **Gemini models** | Deterministic local synthesis (no API calls). | Set `CYMBAL_LIVE_GEMINI=1` with `GOOGLE_GENAI_USE_VERTEXAI=true` and `GOOGLE_CLOUD_LOCATION=global` to call live `gemini-helium` / `gemini-4-carbon` via `google-genai`. |
 | **AlloyDB RLS and Memory Bank CEL** | In-process Python adapters enforcing the same predicates. | Apply `app/schema.sql` to AlloyDB for PostgreSQL and `terraform/wif_and_memory_cel.tf` to Cloud IAM. |
 | **Sandboxes and egress guardrails** | Local regex policy simulator (`IsolatedSandboxRunner`, `EgressGuardrails`); no arbitrary code execution. | **Agent sandboxes in Gemini** (gVisor), **Model Armor**, and **Cloud DLP**. |
 | **Session and quota stores** | In-memory dictionaries with immediate eviction hooks. | **Cloud Firestore** / **sessions in Gemini** and **Memorystore for Redis**. |
@@ -135,7 +135,7 @@ terraform -chdir=terraform apply
 This provisions the Cloud KMS keys, per-tenant service accounts, WIF issuer
 locks, Memory Bank IAM CEL policies, and the Cloud Run gateway configured with
 `CYMBAL_LIVE_GEMINI=1`, `GOOGLE_GENAI_USE_VERTEXAI=true`, and
-`GOOGLE_CLOUD_LOCATION=global` (`gemini-4-hydrogen` and `gemini-4-carbon`).
+`GOOGLE_CLOUD_LOCATION=global` (`gemini-helium` and `gemini-4-carbon`).
 
 3. Apply `app/schema.sql` to an existing **AlloyDB for PostgreSQL** (or Cloud
    SQL for PostgreSQL) cluster with `DATABASE_URL` set to create the
