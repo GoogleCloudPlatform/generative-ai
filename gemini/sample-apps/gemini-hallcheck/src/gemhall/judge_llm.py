@@ -1,7 +1,7 @@
 from google import genai
 from google.genai import types
 
-LLM_JUDGE_MODEL = "gemini-2.5-flash-lite"
+LLM_JUDGE_MODEL = "gemini-3.5-flash-lite"
 
 SYSTEM = (
     "You are a strict binary grader. Decide if the candidate answer is semantically "

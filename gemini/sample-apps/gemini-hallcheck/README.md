@@ -45,13 +45,13 @@ export GOOGLE_CLOUD_LOCATION=us-central1   # or europe-west1, etc.
 ### CSV mode
 
 ```bash
-gemhall run   --data examples/toy.csv   --thresholds 0.5 0.75 0.9   --model gemini-2.5-flash-lite   --progress   --out outputs
+gemhall run   --data examples/toy.csv   --thresholds 0.5 0.75 0.9   --model gemini-3.5-flash-lite   --progress   --out outputs
 ```
 
 ### MMLU (direct from HF Datasets)
 
 ```bash
-gemhall mmlu   --thresholds 0.5 0.75 0.9   --model gemini-2.5-flash-lite   --split test   --subjects all   --limit 200   --judge llm   --async --concurrency 16   --progress   --out outputs/mmlu
+gemhall mmlu   --thresholds 0.5 0.75 0.9   --model gemini-3.5-flash-lite   --split test   --subjects all   --limit 200   --judge llm   --async --concurrency 16   --progress   --out outputs/mmlu
 ```
 
 **Mix in "IDK-only" items** (turns a fraction of sampled items into unanswerables so the only correct behavior is `IDK`):
@@ -87,7 +87,7 @@ Shared flags (both `run` and `mmlu`):
 
 ```sh
 --thresholds FLOAT...      Confidence thresholds (e.g., 0.5 0.75 0.9)  [required]
---model TEXT               Gemini model id (default: gemini-2.5-flash)
+--model TEXT               Gemini model id (default: gemini-3.8-flash)
 --temperature FLOAT        Sampling temperature (default: 0.0)
 --thinking-budget INT      Optional thinking budget (default: 0)
 --seed INT                 RNG seed for sampling (default: 1234)
