@@ -24,6 +24,7 @@ import re
 import string
 import subprocess
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any, Union
 
 import ipywidgets as widgets
@@ -33,21 +34,13 @@ import pandas as pd
 import plotly.graph_objects as go
 from IPython.core.display import DisplayHandle
 from IPython.display import HTML, display
+from google import genai
 from google.cloud import aiplatform, storage
+from google.genai import types
 from jsonschema import ValidationError, validate
 from tenacity import retry, wait_random_exponential
 from tensorflow.io import gfile
-from vertexai import generative_models
 from vertexai.evaluation import EvalTask
-from vertexai.generative_models import (
-    Content,
-    GenerationConfig,
-    GenerativeModel,
-    Part,
-    SafetySetting,
-    Tool,
-    ToolConfig,
-)
 
 
 def is_target_required_metric(eval_metric: str) -> bool:
@@ -725,69 +718,122 @@ def get_auth_token() -> str:
     return result.stdout.strip()
 
 
+@dataclass
+class GenAIModel:
+    """Callable wrapper pairing a google-genai client, model name, and config."""
+
+    client: genai.Client
+    model_name: str
+    config: types.GenerateContentConfig
+
+    def __call__(self, prompt: str) -> str:
+        """Generates text for a single prompt (compatible with EvalTask)."""
+        return (
+            self.client.models.generate_content(
+                model=self.model_name,
+                contents=prompt,
+                config=self.config,
+            ).text
+            or ""
+        )
+
+
 def init_new_model(
     model_name: str,
-    generation_config: GenerationConfig | None = None,
-    safety_settings: list[SafetySetting] | None = None,
+    generation_config: types.GenerateContentConfig | dict[str, Any] | None = None,
+    safety_settings: list[types.SafetySetting] | None = None,
+    client: genai.Client | None = None,
+    project: str | None = None,
+    location: str = "global",
     **kwargs: Any,
-) -> GenerativeModel:
+) -> GenAIModel:
     """Initialize a new model with configurable generation and safety settings."""
-    if generation_config is None:
-        generation_config = GenerationConfig(
-            candidate_count=1, max_output_tokens=2048, temperature=0
-        )
     if safety_settings is None:
         safety_settings = [
-            generative_models.SafetySetting(
-                category=generative_models.HarmCategory.HARM_CATEGORY_HATE_SPEECH,
-                method=generative_models.SafetySetting.HarmBlockMethod.SEVERITY,
-                threshold=generative_models.HarmBlockThreshold.BLOCK_NONE,
+            types.SafetySetting(
+                category=types.HarmCategory.HARM_CATEGORY_HATE_SPEECH,
+                method=types.HarmBlockMethod.SEVERITY,
+                threshold=types.HarmBlockThreshold.BLOCK_NONE,
             ),
-            generative_models.SafetySetting(
-                category=generative_models.HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
-                method=generative_models.SafetySetting.HarmBlockMethod.SEVERITY,
-                threshold=generative_models.HarmBlockThreshold.BLOCK_NONE,
+            types.SafetySetting(
+                category=types.HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
+                method=types.HarmBlockMethod.SEVERITY,
+                threshold=types.HarmBlockThreshold.BLOCK_NONE,
             ),
-            generative_models.SafetySetting(
-                category=generative_models.HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
-                method=generative_models.SafetySetting.HarmBlockMethod.SEVERITY,
-                threshold=generative_models.HarmBlockThreshold.BLOCK_NONE,
+            types.SafetySetting(
+                category=types.HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
+                method=types.HarmBlockMethod.SEVERITY,
+                threshold=types.HarmBlockThreshold.BLOCK_NONE,
             ),
-            generative_models.SafetySetting(
-                category=generative_models.HarmCategory.HARM_CATEGORY_HARASSMENT,
-                method=generative_models.SafetySetting.HarmBlockMethod.SEVERITY,
-                threshold=generative_models.HarmBlockThreshold.BLOCK_NONE,
+            types.SafetySetting(
+                category=types.HarmCategory.HARM_CATEGORY_HARASSMENT,
+                method=types.HarmBlockMethod.SEVERITY,
+                threshold=types.HarmBlockThreshold.BLOCK_NONE,
             ),
         ]
 
-    model = GenerativeModel(
-        model_name=model_name,
-        generation_config=generation_config,
-        safety_settings=safety_settings,
-        **kwargs,
-    )
-    return model
+    if generation_config is None:
+        config = types.GenerateContentConfig(
+            candidate_count=1,
+            max_output_tokens=2048,
+            temperature=0,
+            safety_settings=safety_settings,
+            **kwargs,
+        )
+    elif isinstance(generation_config, dict):
+        config = types.GenerateContentConfig(
+            **generation_config, safety_settings=safety_settings, **kwargs
+        )
+    else:
+        updates = dict(kwargs)
+        if generation_config.safety_settings is None:
+            updates["safety_settings"] = safety_settings
+        config = (
+            generation_config.model_copy(update=updates)
+            if updates
+            else generation_config
+        )
+
+    if client is None:
+        client = genai.Client(
+            vertexai=True,
+            project=project or aiplatform.initializer.global_config.project,
+            location=location,
+        )
+
+    return GenAIModel(client=client, model_name=model_name, config=config)
 
 
 @retry(wait=wait_random_exponential(multiplier=1, max=120))
 async def async_generate(
     prompt: str,
-    model: GenerativeModel,
+    model: GenAIModel,
     function_handler: dict[str, Callable] | None = None,
-    tools: Tool | None = None,
-    tool_config: ToolConfig | None = None,
+    tools: types.Tool | None = None,
+    tool_config: types.ToolConfig | None = None,
     **kwargs: Any,
 ) -> Union[str, None]:
     """Generates a response from the model, optionally handling function calls."""
-    user_prompt_content = Content(role="user", parts=[Part.from_text(prompt)])
+    user_prompt_content = types.Content(
+        role="user", parts=[types.Part.from_text(text=prompt)]
+    )
+    config_updates = dict(kwargs)
+    if tools is not None:
+        config_updates["tools"] = [tools]
+    if tool_config is not None:
+        config_updates["tool_config"] = tool_config
+    config = (
+        model.config.model_copy(update=config_updates)
+        if config_updates
+        else model.config
+    )
 
     try:
         # Initial generation - potentially calling a function.
-        response = await model.generate_content_async(
-            prompt,
-            tools=[tools] if tools else None,  # Only provide tools if they exist
-            tool_config=tool_config if tool_config else None,  # Same for tool_config
-            **kwargs,
+        response = await model.client.aio.models.generate_content(
+            model=model.model_name,
+            contents=prompt,
+            config=config,
         )
 
         # Handle function calls if applicable
@@ -802,24 +848,25 @@ async def async_generate(
                 function_name = function_call.name
 
                 if function_name in function_handler:
-                    function_args = function_call.args  # No need for manual conversion
+                    function_args = function_call.args
                     api_response = function_handler[function_name](function_args)
 
-                    response = await model.generate_content_async(
-                        [
+                    response = await model.client.aio.models.generate_content(
+                        model=model.model_name,
+                        contents=[
                             user_prompt_content,
                             response.candidates[0].content,
-                            Content(
+                            types.Content(
+                                role="user",
                                 parts=[
-                                    Part.from_function_response(
+                                    types.Part.from_function_response(
                                         name=function_name,
                                         response={"content": api_response},
                                     )
-                                ]
+                                ],
                             ),
                         ],
-                        tools=[tools] if tools else None,  # Conditional tool passing
-                        tool_config=tool_config if tool_config else None,
+                        config=config,
                     )
                 else:
                     break  # Exit loop if function not found
@@ -966,17 +1013,19 @@ def create_target_column(row: dict[str, Any]) -> str:
     return json.dumps({"content": "", "tool_calls": tool_calls})
 
 
-def tool_config_to_dict(tool_config: ToolConfig | None) -> dict[str, Any] | None:
+def tool_config_to_dict(
+    tool_config: types.ToolConfig | None,
+) -> dict[str, Any] | None:
     """Converts a ToolConfig object to a dictionary."""
-    if tool_config is None:
+    if tool_config is None or tool_config.function_calling_config is None:
         return None
 
-    # pylint: disable=protected-access
-    config = tool_config._gapic_tool_config.function_calling_config
+    config = tool_config.function_calling_config
+    mode = config.mode.value if hasattr(config.mode, "value") else config.mode
     return {
         "function_calling_config": {
-            "mode": config.mode.name,
-            "allowed_function_names": list(config.allowed_function_names),
+            "mode": mode,
+            "allowed_function_names": list(config.allowed_function_names or []),
         }
     }
 
