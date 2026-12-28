@@ -26,7 +26,7 @@ from google.adk.models import Gemini
 from google.genai import types
 
 
-MODEL = "gemini-3.7-flash"
+MODEL = "gemini-helium"
 
 # A tiny, deterministic, offline currency rate table so the eval is cheap and
 # reproducible (no external network call). Rates are illustrative fixtures.

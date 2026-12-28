@@ -1,15 +1,13 @@
 # pylint: disable=broad-exception-caught,broad-exception-raised,invalid-name
-"""
-This module demonstrates the usage of the Gemini API in Vertex AI within a Streamlit application.
-"""
+"""This module demonstrates the usage of the Gemini API in Vertex AI within a Streamlit application."""
 
 import os
 
-from google import genai
 import google.auth
-from google.genai.types import GenerateContentConfig, Part, ThinkingConfig
 import httpx
 import streamlit as st
+from google import genai
+from google.genai.types import GenerateContentConfig, Part, ThinkingConfig
 
 
 def _project_id() -> str:
@@ -36,18 +34,15 @@ def _region() -> str:
 
 
 MODELS = {
-    "gemini-2.0-flash": "Gemini 2.0 Flash",
-    "gemini-2.0-flash-lite": "Gemini 2.0 Flash-Lite",
-    "gemini-2.5-flash-lite": "Gemini 2.5 Flash-Lite",
-    "gemini-2.5-pro": "Gemini 2.5 Pro",
-    "gemini-2.5-flash": "Gemini 2.5 Flash",
-    "model-optimizer-exp-04-09": "Model Optimizer",
+    "gemini-helium": "Gemini Helium",
+    "gemini-4-neon": "Gemini 4 Neon",
+    "gemini-3.8-flash": "Gemini 3.8 Flash",
+    "gemini-3.5-flash-lite": "Gemini 3.5 Flash-Lite",
 }
 
 THINKING_BUDGET_MODELS = {
-    "gemini-2.5-pro",
-    "gemini-2.5-flash",
-    "gemini-2.5-flash-lite",
+    "gemini-3.8-flash",
+    "gemini-3.5-flash-lite",
 }
 
 
@@ -71,11 +66,12 @@ def load_client() -> genai.Client:
         )
         LOCATION = "global"
 
+    if API_KEY:
+        return genai.Client(enterprise=True, api_key=API_KEY)
     return genai.Client(
-        vertexai=True,
+        enterprise=True,
         project=PROJECT_ID,
-        location=LOCATION,
-        api_key=API_KEY,
+        location="global",
     )
 
 
