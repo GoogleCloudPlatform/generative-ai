@@ -15,6 +15,7 @@
 /gemini/agentic-video/gemini-agentic-video-go @GoogleCloudPlatform/generative-ai-devrel @ghchinoy
 /gemini/agents/genai-experience-concierge @GoogleCloudPlatform/generative-ai-devrel @pablofgaeta
 /gemini/code-execution @GoogleCloudPlatform/generative-ai-devrel @koverholt
+/gemini/decisions/multimodal_content_moderation.ipynb @GoogleCloudPlatform/generative-ai-devrel @ashchauh
 /gemini/evaluation @GoogleCloudPlatform/generative-ai-devrel @inardini @jsondai
 /gemini/function-calling @GoogleCloudPlatform/generative-ai-devrel @koverholt
 /gemini/getting-started @GoogleCloudPlatform/generative-ai-devrel @gericdong @polong-lin
