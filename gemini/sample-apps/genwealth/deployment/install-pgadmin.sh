@@ -53,13 +53,15 @@ EOF
 )
 echo $sql | PGPASSWORD=${ALLOYDB_PASSWORD} psql -h "${ALLOYDB_IP}" -U postgres -d ragdemos
 
-# Register text-embedding-005 embedding model
+# Register gemini-embedding-001 embedding model (requires google_ml_integration >= 1.5.3
+# for built-in support without custom transform functions)
 sql=$(
   cat <<EOF
 CALL google_ml.create_model (
-	model_id => 'text-embedding-005',
+	model_id => 'gemini-embedding-001',
+	model_request_url => 'publishers/google/models/gemini-embedding-001',
 	model_provider => 'google',
-	model_qualified_name => 'text-embedding-005',
+	model_qualified_name => 'gemini-embedding-001',
 	model_type => 'text_embedding',
 	model_auth_type => 'alloydb_service_agent_iam'
 );
@@ -67,8 +69,8 @@ EOF
 )
 echo $sql | PGPASSWORD=${ALLOYDB_PASSWORD} psql -h "${ALLOYDB_IP}" -U postgres -d ragdemos
 
-# Register Gemini model
-GEMINI_ENDPOINT="https://${REGION}-aiplatform.googleapis.com/v1/projects/${PROJECT_ID}/locations/${REGION}/publishers/google/models/gemini-2.0-flash-001:generateContent"
+# Register Gemini model (gemini-helium requires global/us; global endpoint omits region prefix)
+GEMINI_ENDPOINT="https://aiplatform.googleapis.com/v1/projects/${PROJECT_ID}/locations/global/publishers/google/models/gemini-helium:generateContent"
 sql=$(
   cat <<EOF
 CALL
@@ -83,6 +85,10 @@ EOF
 echo $sql | PGPASSWORD=${ALLOYDB_PASSWORD} psql -h "${ALLOYDB_IP}" -U postgres -d ragdemos
 
 
+# NOTE: gemini-embedding-001 outputs 3072 dimensions by default. Columns below stay
+# VECTOR(768) for compatibility with pgvector HNSW (max 2000 dims for vector) and the
+# precomputed CSVs downloaded below (investments-005 / user_profiles-005). Configure
+# output_dimensionality=768 or migrate to VECTOR(3072)/halfvec(3072) and regenerate embeddings.
 # Create investments table and indexes
 echo "Creating tables"
 sql=$(
@@ -146,9 +152,9 @@ CREATE TABLE IF NOT EXISTS conversation_history (
     id SERIAL PRIMARY KEY,  
     user_id INTEGER, 
     user_prompt TEXT, 
-  user_prompt_embedding VECTOR(768) GENERATED ALWAYS AS (google_ml.embedding('text-embedding-005', user_prompt)::vector) STORED,
+  user_prompt_embedding VECTOR(768) GENERATED ALWAYS AS (google_ml.embedding('gemini-embedding-001', user_prompt)::vector) STORED,
     ai_response TEXT,
-  ai_response_embedding VECTOR(768) GENERATED ALWAYS AS (google_ml.embedding('text-embedding-005', ai_response)::vector) STORED,
+  ai_response_embedding VECTOR(768) GENERATED ALWAYS AS (google_ml.embedding('gemini-embedding-001', ai_response)::vector) STORED,
     datetime TIMESTAMP DEFAULT CURRENT_TIMESTAMP 
 );
 
@@ -242,7 +248,7 @@ sql=$(
   cat <<EOF
 CREATE OR REPLACE FUNCTION update_overview_embedding() RETURNS trigger AS \$\$
 BEGIN
-  NEW.overview_embedding := google_ml.embedding('text-embedding-005', NEW.overview)::vector;
+  NEW.overview_embedding := google_ml.embedding('gemini-embedding-001', NEW.overview)::vector;
   RETURN NEW;
 END;
 \$\$ LANGUAGE plpgsql;
@@ -255,7 +261,7 @@ EXECUTE PROCEDURE update_overview_embedding();
 -- Analysis overview and function
 CREATE OR REPLACE FUNCTION update_analysis_embedding() RETURNS trigger AS \$\$
 BEGIN
-  NEW.analysis_embedding := google_ml.embedding('text-embedding-005', NEW.analysis)::vector;
+  NEW.analysis_embedding := google_ml.embedding('gemini-embedding-001', NEW.analysis)::vector;
   RETURN NEW;
 END;
 \$\$ LANGUAGE plpgsql;

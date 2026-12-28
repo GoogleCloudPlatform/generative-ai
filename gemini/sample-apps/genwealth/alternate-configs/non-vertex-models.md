@@ -63,10 +63,13 @@ Use pgAdmin to connect to the `ragdemos` database in your new AlloyDB Omni clust
 1. Register the Vertex AI embedding model for backward compatibility.
 
     ```sql
+    -- NOTE: gemini-embedding-001 outputs 3072 dims by default (vs VECTOR(768)); requires google_ml_integration >= 1.5.3
+    -- for built-in support without custom transform functions.
     CALL google_ml.create_model (
-        model_id => 'text-embedding-005',
+        model_id => 'gemini-embedding-001',
+        model_request_url => 'publishers/google/models/gemini-embedding-001',
         model_provider => 'google',
-        model_qualified_name => 'text-embedding-005',
+        model_qualified_name => 'gemini-embedding-001',
         model_type => 'text_embedding',
         model_auth_type => 'alloydb_service_agent_iam'
     );

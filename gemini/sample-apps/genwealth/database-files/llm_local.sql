@@ -22,6 +22,8 @@
 -- DISCLAIMER:  This function is provided for demonstration purposes only and
 --              should not be used in production without sufficient testing.
 -- EXAMPLE USAGE:  SELECT * FROM llm(prompt => 'This is a simple prompt.');
+-- NOTE: gemini-embedding-001 outputs 3072 dims by default; schema in install-pgadmin.sh
+-- uses VECTOR(768) (configure output_dimensionality=768 or migrate to 3072 dims).
 CREATE OR REPLACE FUNCTION public.llm_local(
     set_debug boolean DEFAULT false,
     enable_history boolean DEFAULT false,
@@ -91,7 +93,7 @@ BEGIN
                 SELECT * FROM conversation_history
                 WHERE user_id = uid
                 AND id < (SELECT id FROM conversation_history WHERE user_id = uid ORDER BY datetime DESC LIMIT 1)
-                ORDER BY user_prompt_embedding <=> google_ml.embedding('text-embedding-005', prompt)::vector
+                ORDER BY user_prompt_embedding <=> google_ml.embedding('gemini-embedding-001', prompt)::vector
                 LIMIT 3
             )
             SELECT CONCAT(llm_prompt, E'<OTHER_INTERACTION_HISTORY>\n==========\n', STRING_AGG(CONCAT(E'**TIME**\n', datetime, E'\n\n**USER**\n ', user_prompt, E'\n\n**AI**\n', ai_response), E'\n==========\n<\OTHER_INTERACTION_HISTORY>\n\n'))
