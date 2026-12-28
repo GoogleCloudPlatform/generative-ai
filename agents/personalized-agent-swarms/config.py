@@ -44,35 +44,35 @@ LOCATION = os.environ.get("GOOGLE_CLOUD_LOCATION", "global")
 AGENT_MODEL = "gemini-3-flash-preview"
 
 # Simulated user in the harvest phase.
-USER_SIM_MODEL = "gemini-2.5-flash"
+USER_SIM_MODEL = "gemini-helium"
 
 # Assistant used during the harvest phase (cheaper than the runtime agent for
 # bulk history generation).
-HARVEST_ASSISTANT_MODEL = "gemini-2.5-flash"
+HARVEST_ASSISTANT_MODEL = "gemini-helium"
 
 # Simulated user during evaluation (stronger model than harvest for higher-
 # quality test turns).
 EVAL_USER_SIM_MODEL = "gemini-3-flash-preview"
 
 # Trigger matching: feature extraction + questionnaire eval.
-TRIGGER_MODEL = "gemini-2.5-flash"
+TRIGGER_MODEL = "gemini-helium"
 
 # Web-search sub-agent (currently unused; kept for parity).
-SEARCH_AGENT_MODEL = "gemini-2.5-flash"
+SEARCH_AGENT_MODEL = "gemini-helium"
 
 # Analysis / pattern extraction / swarm generation (with fallbacks).
 ANALYSIS_MODEL = "gemini-3.1-pro-preview"
-ANALYSIS_FALLBACKS = ["gemini-3-pro-preview", "gemini-2.5-pro"]
+ANALYSIS_FALLBACKS = ["gemini-4-argon", "gemini-4-neon"]
 
 # LLM-as-judge for evaluation (with fallbacks).
 JUDGE_MODEL = "gemini-3.1-pro-preview"
-JUDGE_FALLBACKS = ["gemini-2.5-pro"]
+JUDGE_FALLBACKS = ["gemini-4-neon"]
 
 # Higher-quality review/confirmation passes (eval sampler, trigger match check).
-REVIEW_MODEL = "gemini-2.5-pro"
+REVIEW_MODEL = "gemini-4-neon"
 
 # Text embeddings (semantic similarity everywhere).
-EMBED_MODEL = "text-embedding-005"
+EMBED_MODEL = "gemini-embedding-001"
 
 
 def new_client():

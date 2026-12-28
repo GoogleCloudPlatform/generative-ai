@@ -55,37 +55,37 @@ class ProposedRule:
 
 
 class _LLMClient:
-    """Lazy-initialized Agent Platform (Vertex AI) Gemini Pro client."""
+    """Lazy-initialized Agent Platform (Vertex AI) Gemini client."""
 
-    _model = None
+    _client = None
 
     @classmethod
-    def get_model(cls):
-        if cls._model is None:
-            from google.cloud import aiplatform
-            from vertexai.generative_models import (
-                GenerativeModel,
-            )
+    def get_client(cls):
+        if cls._client is None:
+            from google import genai
 
             project_id = get_llm_project_id()
             if not project_id:
                 raise ValueError("PROJECT_ID not set. Export it or add to .env file.")
-            aiplatform.init(project=project_id, location=get_llm_location())
-            cls._model = GenerativeModel(get_llm_model())
+            cls._client = genai.Client(
+                vertexai=True, project=project_id, location=get_llm_location()
+            )
             logger.info(f"Initialized {get_llm_model()} (project={project_id})")
-        return cls._model
+        return cls._client
 
     @classmethod
     def generate(cls, prompt: str) -> tuple[str, float]:
-        """Call Gemini Pro and return (response_text, latency_ms)."""
-        model = cls.get_model()
+        """Call Gemini and return (response_text, latency_ms)."""
+        client = cls.get_client()
         start = time.time()
-        response = model.generate_content(prompt)
+        response = client.models.generate_content(
+            model=get_llm_model(), contents=prompt
+        )
         latency_ms = (time.time() - start) * 1000
         call_delay = get_llm_call_delay()
         if call_delay > 0:
             time.sleep(call_delay)
-        return response.text.strip(), latency_ms
+        return (response.text or "").strip(), latency_ms
 
 
 # ---------------------------------------------------------------------------
